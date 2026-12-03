@@ -1,0 +1,272 @@
+# 🔌 ARSENAL — CHANTIER C60 · Commandabilité Zigbee2MQTT : détection, remédiation et réévaluation métier
+
+## 📌 Statut
+
+- **Ouvert (2026-12-03) — cadrage livré ; aucun runtime modifié. Arbitrages A1–A7 rendus par l'opérateur le 2026-12-03 (§7.1) ; A5bis et A8 ouverts (§7.2). Lot 0 en PR indépendante.**
+- **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
+- **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
+- **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
+- **Origine** : demande opérateur du 2026-12-03, après le second incident.
+
+---
+
+## 1. Constats établis
+
+Tous les constats ci-dessous ont été lus en direct sur le runtime, dans les journaux des add-ons Zigbee2MQTT et Mosquitto, les informations de débogage MQTT de Home Assistant et les traces d'automatisation. Ils n'ont **pas** été archivés hors ligne : leur niveau probatoire est celui d'une lecture de la base courante, non conservée.
+
+### 1.1 Incident 1 — du 2026-11-24 au 2026-11-26
+
+- Du 24/11 (redémarrage de HA à 10:37 UTC) au 26/11 au matin, `switch.prise_bouclage` n'a **jamais** changé d'état, alors que `binary_sensor.bouclage_autorise` est passé `on` plusieurs fois.
+- L'automatisation `10260000000004` s'est déclenchée à chaque front montant, sans erreur, et a appelé `switch.turn_on`.
+- Les informations de débogage MQTT de HA montrent dix publications `ON` sur `zigbee2mqtt/prise_bouclage/set` entre le 25/11 et le 26/11.
+- Zigbee2MQTT n'a exécuté aucune de ces commandes et ne répondait plus à `zigbee2mqtt/bridge/request/health_check`. Il continuait pourtant de publier les états des appareils toutes les 10 s.
+- `prise_lampe_chambre_enfants` (Sonoff S60ZBTPF) a ignoré une commande le même matin : le défaut n'est pas propre à un appareil ni à une marque.
+- **Retour au fonctionnement** après deux redémarrages de Zigbee2MQTT. Le premier n'a pas suffi.
+- **Réserve** : la remise sous tension du bouclage à 08:01:55 (heure locale) le 26/11 provenait d'un appui physique de l'opérateur, et non d'une commande HA. La reprise de la chaîne de commande n'a été prouvée qu'après coup, par un essai OFF puis ON exécuté en 0,1 s.
+
+### 1.2 Incident 2 — du 2026-12-02 au 2026-12-03
+
+- Le 03/12 à 05:44 UTC, `10260000000004` s'est déclenchée ; le bouclage n'a pas démarré.
+- Le 03/12 à 13:02 UTC, une commande `ON` sur `switch.prise_lampe_sejour` est restée sans effet. Selon l'opérateur, cette lampe n'était plus commandable depuis la veille.
+- Zigbee2MQTT ne répondait pas au `health_check` envoyé par MQTT.
+- **Un redémarrage propre de Zigbee2MQTT n'a rien changé** (« Zigbee2MQTT started! » à 16:13:33 UTC, toujours aucune réponse aux requêtes MQTT, y compris après 40 s d'attente).
+- **Le même `health_check`, envoyé par le websocket du frontend Zigbee2MQTT (ingress), a reçu une réponse immédiate** (`healthy: true`). Zigbee2MQTT, l'adaptateur et le réseau Zigbee fonctionnaient.
+- **Le redémarrage de l'add-on Mosquitto (`core_mosquitto`) a tout rétabli** : `health_check` par MQTT en 0,1 s, prise bouclage ON puis OFF exécutés en 0,1 s chacun.
+
+### 1.3 Ce que les deux incidents ont en commun
+
+1. **Le segment défaillant est la livraison broker → Zigbee2MQTT.** Le segment HA → broker est sain : un message retenu publié par HA est relu par HA. Le segment Zigbee2MQTT → broker est sain aussi : les états des appareils continuent d'arriver.
+2. **Aucun signal existant ne voit le défaut.** `binary_sensor.zigbee2mqtt_bridge_connection_state` reste `on`, puisque le pont est connecté et publie. Les entités des appareils restent disponibles et à jour.
+3. **La perte est silencieuse.** HA considère ses commandes comme transmises, et les automatisations de domaine terminent sans erreur.
+4. **Les décisions métier prises pendant l'incident sont perdues.** Le bouclage AUTO agit sur front de `bouclage_autorise`. Une fois le front passé, la décision n'est plus jamais rejouée, même après le rétablissement, tant qu'un nouveau front ou un redémarrage de HA ne survient pas.
+
+### 1.4 Défaut latent dans la chaîne de résilience existante
+
+La chaîne `10120000000010` ([`zigbee.yaml`](../../../../11_automations/system/reload_integrations/zigbee.yaml)) et son inscription au registre ([`resilience_integrations_registre.yaml`](../../../../scripts/arsenal_contracts/resilience_integrations_registre.yaml), bloc `Zigbee2MQTT`) redémarrent l'add-on **`a0d7b954_zigbee2mqtt`**.
+
+L'add-on installé sur le runtime est **`45df7312_zigbee2mqtt`**. Le 2026-11-26, la liste des add-ons du Supervisor ne contenait aucun autre add-on Zigbee. **Une perte réelle du pont ne serait donc pas remédiée** : l'appel cible un add-on absent. Ce défaut est indépendant des deux incidents, que cette chaîne ne pouvait de toute façon pas détecter (§1.3, point 2).
+
+---
+
+## 2. Ce qui n'est pas établi
+
+- **La cause racine** du blocage de la livraison broker → Zigbee2MQTT. Mosquitto ne journalise ni erreur, ni refus, ni déconnexion du client Zigbee2MQTT. Aucune ACL par topic n'est active (cf. [C52](../../REGISTRE_CHANTIERS.md)).
+- **Le lien avec le pilote d'adaptateur `ezsp`.** Ce pilote est déprécié (EmberZNet 6.10.3) et génère des centaines d'erreurs `changeSourceRouteHandler` par jour, mais l'incident 2 a montré Zigbee2MQTT et l'adaptateur sains pendant la panne. La migration vers le pilote `ember` reste une dette à part entière, **hors du périmètre de ce chantier** (§9).
+- **Le moment exact d'entrée en panne.** Les journaux de Zigbee2MQTT ne couvrent que quelques heures, et HA ne journalise pas l'absence de réponse.
+
+---
+
+## 3. Trois niveaux à ne jamais confondre
+
+| Niveau | Ce qui est prouvé | Observable | Ce que cela ne prouve pas |
+|---|---|---|---|
+| **N1 — Disponibilité déclarée** | Zigbee2MQTT est connecté au broker et se déclare en ligne | `binary_sensor.zigbee2mqtt_bridge_connection_state` ; disponibilité des entités | Que Zigbee2MQTT reçoive quoi que ce soit : N1 est resté vrai pendant les deux incidents |
+| **N2 — Communication effective avec le pont** | Une requête publiée par HA atteint Zigbee2MQTT, y est traitée, et la réponse corrélée revient | Réponse à `zigbee2mqtt/bridge/request/health_check` portant la `transaction` émise | Qu'un équipement donné exécute une commande : le chemin radio, le routage et l'appareil ne sont pas sollicités |
+| **N3 — Commandabilité d'un équipement** | Une commande donnée à un appareil est exécutée, et l'appareil en rapporte l'effet | Convergence de l'état rapporté par l'appareil vers l'état commandé | — |
+
+> **Règle C60-1.** Une réponse au `health_check` établit **N2, jamais N3**. Aucun indicateur, aucune notification, aucun journal ne peut présenter le rétablissement de N2 comme celui de la commandabilité des équipements.
+
+La chaîne générique de ce chantier observe et rétablit **N2**. **N3** relève des domaines, qui seuls savent quel état ils ont commandé (§5.6).
+
+---
+
+## 4. Objectif
+
+1. **Détecter** en deux à trois minutes la perte de N2, indépendamment de N1.
+2. **Remédier** automatiquement, de façon bornée, gardée, journalisée et conforme au contrat de résilience.
+3. **Faire converger les décisions métier** dès que N2 est rétabli, dans les deux sens (activation comme désactivation), chaque domaine réutilisant ses propres mécanismes de décision, sans duplication de règle métier.
+4. **Corriger** le défaut latent du §1.4 (lot 0, PR indépendante).
+
+---
+
+## 5. Architecture cible
+
+### 5.1 Principes
+
+- **Réutiliser avant de créer.** La chaîne existante `10120000000010` (exception Zigbee2MQTT, contrat de résilience §7), son timer de backoff, son compteur et ses notifications sont **étendus** d'un axe N2 ; aucune seconde chaîne concurrente n'est créée pour le même pont. La reprise post-boot réutilise `input_boolean.systeme_stable`. La réévaluation du bouclage réutilise `10260000000004` et `10260000000005`.
+- **Séparation observation / décision / action** (contrat de résilience §4, §9 ; doctrine [`separation_decision_action.md`](../../../architecture/03_doctrines/separation_decision_action.md)).
+- **La remédiation n'écrit jamais un actionneur de domaine** et ne rejoue aucune commande métier : ce serait recréer, hors des domaines, une vérité concurrente sur l'état voulu des appareils.
+- **Seuls les maintiens conditionnels se réévaluent ; les impulsions ne se rejouent jamais** (sirène, cycle manuel borné de bouclage, power-cycle des stations Netatmo).
+- **Le redémarrage de Mosquitto remédie, il n'identifie pas.** Son efficacité constatée (§1.2) ne vaut pas identification de la cause racine (arbitrage A1). Aucun document, journal ou notification ne présente la cause comme établie.
+
+### 5.2 Observation — sonde N2 et état persistant
+
+- **Sonde** : toutes les **60 s**, publication de `zigbee2mqtt/bridge/request/health_check` avec une `transaction` propre à Arsenal ; réponse attendue sous **10 s** sur `zigbee2mqtt/bridge/response/health_check`, **corrélée** à la transaction émise (une réponse non corrélée ne compte pas).
+- **État persistant** : `binary_sensor` de communication effective N2, à déclencheurs explicites (réponse corrélée, échéance, `event_template_reloaded` selon R-OBS-1, `homeassistant: start`), **restauré au démarrage**. Il passe en **KO après 2 échecs consécutifs**, soit une qualification en 2 min 10 s au plus, et revient **OK à la première réponse corrélée**.
+- **Horodatage** de la dernière réponse corrélée, exposé à l'UI : il date le début d'un incident, ce qui manquait pour instruire la cause racine (§2).
+- La sonde est **suspendue** pendant un redémarrage provoqué par la chaîne, pour ne pas compter comme échec une indisponibilité voulue.
+
+**Cadence d'une minute — analyse (arbitrage A2).**
+
+| Point examiné | Constat |
+|---|---|
+| Doctrine [`gestion_du_temps.md`](../../../architecture/03_doctrines/gestion_du_temps.md) | Usage « surveillance et résilience système », autorisé. L'interdit vise les boucles à la seconde ou sous la minute ; une minute n'en relève pas |
+| Contrat de résilience R-AXE3-5 | Exige une cadence « grossière ». **Une minute s'en écarte : dérogation à écrire au contrat (lot 1)**, avec son motif : l'absence de livraison d'un message ne produit **aucun événement** observable (seule une sonde active la révèle), et la latence de détection borne directement la perte métier (bouclage du matin) |
+| Couche décision | Inchangée : elle se déclenche sur la transition de l'état persistant, jamais sur le tick (invariant 10) |
+| Charge | 1 440 requêtes et réponses par jour. Négligeable pour le broker et pour Zigbee2MQTT, dont le journal en compte des dizaines de milliers par jour |
+| Recorder | Liste blanche (`include`) : ni la sonde ni ses entités ne sont enregistrées, sauf ajout explicite. Aucun churn (cf. [C43](c43_reduction_churn_recorder.md)) |
+| Traces | Rotation des 5 dernières traces de l'automatisation de sonde : sans conséquence, la sonde n'est pas une décision |
+
+Conclusion : **aucun inconvénient technique identifié** ; seule la dérogation au contrat est à écrire.
+
+### 5.3 Décision et action — échelle de remédiation
+
+| Échelon | Action | Fondement |
+|---|---|---|
+| E1 | Redémarrage de `core_mosquitto` | Seul remède constaté pour l'incident 2 |
+| E2 | Redémarrage de `45df7312_zigbee2mqtt`, si E1 n'a pas rétabli N2 | Remède de l'incident 1 (non discriminé à l'époque) |
+| Blocage | Arrêt des relances | Plafond (invariant 7) ; levée par retour constaté (R-RECOV-2) |
+
+Reprises telles quelles du contrat de résilience : `mode: single`, garde `systeme_stable`, inhibition en panne secteur, backoff borné, plafond, bail armé avant l'action (R-RECOV-4), reprise au démarrage (R-RECOV-5), retour constaté sur l'axe N2 lui-même et non sur l'action.
+
+**Discrimination préalable.** Avant E1, une boucle HA → broker → HA (message de contrôle relu par HA) vérifie que le broker accepte et livre les publications de HA. Si cette boucle échoue aussi, le défaut n'est pas dans le segment broker → Zigbee2MQTT : la chaîne journalise et notifie, sans redémarrer Zigbee2MQTT à l'aveugle.
+
+**Récidive.** Un nouvel épisode après un retour constaté dispose d'un budget neuf (R-RECOV-2). Deux épisodes ou plus sur 24 h font l'objet d'une notification dédiée : la remédiation masque alors un défaut structurel. Au plus **un redémarrage de Mosquitto par heure**, toutes causes confondues.
+
+### 5.4 Report borné de l'échelon Mosquitto (arbitrage A3)
+
+- E1 est **reporté** tant qu'une transaction de consigne chauffage ou ECS est en vol (helpers de requête des chantiers [C59](../ecs/c59_retry_transactionnel_ecs.md) et chauffage, à identifier au lot 2).
+- **Le report est borné à 5 minutes.** À l'échéance, E1 est exécuté quelle que soit la condition métier, et le report forcé est journalisé. Motif : pendant l'incident, la livraison broker → abonnés est elle-même suspecte ; attendre la fin d'une transaction qui ne peut peut-être pas aboutir n'a pas de sens au-delà de quelques minutes. **Aucune condition métier persistante ne peut empêcher indéfiniment le rétablissement de l'infrastructure.**
+- Les inhibitions de sécurité du contrat (panne secteur, `systeme_stable`) restent des inhibitions, non des reports. C'est leur levée qui réarme la tentative, et non un nouveau front : la dette [C56](c56_dette_inhibition_tentative_sans_reprise.md) ne doit pas se reproduire ici. Ce point est à vérifier au lot 3.
+
+### 5.5 Conséquences sur les domaines dépendants de MQTT (arbitrage A3)
+
+**Pendant une perte de N2** : toute commande vers un appareil Zigbee est perdue sans erreur. Il n'est **pas établi** que les autres abonnés du broker (pont chaudière, NAS) aient été épargnés pendant les incidents. Leurs propres mécanismes (accusés transactionnels du chauffage et de l'ECS, C59) sont les seuls à pouvoir le révéler.
+
+**Pendant un redémarrage de Mosquitto (E1, environ 10 s)** : tous les clients sont déconnectés puis se reconnectent. HA rend indisponibles ses entités MQTT puis les restaure, ce qui produit des transitions **indisponible → état** sur toutes les entités MQTT.
+
+**Pendant un redémarrage de Zigbee2MQTT (E2, environ 20 s)** : toutes les entités Zigbee passent indisponibles puis reviennent, avec les mêmes transitions.
+
+| Famille | Usage MQTT | Risque au redémarrage à analyser au lot 2 |
+|---|---|---|
+| Alarme | Contacts, mouvements, sirène (`10_scripts/alarme/sirene`) | **Faux déclenchement** sur une transition indisponible → `on` d'un contact ; toute commande sirène pendant la coupure |
+| Éclairage, boutons | Appareils Zigbee ; déclencheurs MQTT de boutons (`11_automations/boutons`, `eclairage`) | Action sur transition depuis l'indisponibilité ; appuis perdus pendant la coupure |
+| Bouclage, prises, VMC | Prises et commutateurs Zigbee | Décision prise pendant la coupure, perdue |
+| Chauffage, ECS | Pont chaudière (`application_consigne`, `appliquer_consigne_bridge`, courbe de chauffe) | Accusé perdu, retry transactionnel (C59) |
+| NAS | `nas_admission_demander_audit`, `..._release_diff`, `system/release_diff` | Requête ou réponse perdue |
+| Capteurs MQTT | `14_mqtt_sensors/`, `15_mqtt_binary_sensors/` | Transitions depuis l'indisponibilité sur les consommateurs |
+
+L'analyse s'appuie sur le corpus du chantier clos [C34](chantier_comportement_reboot_reload_domaines.md) (comportement au redémarrage et au rechargement), qui ne couvrait pas le redémarrage du broker. **Le lot 3 n'est pas activé tant que l'analyse de l'alarme n'a pas conclu à l'absence de faux déclenchement.**
+
+**Remarque sur le lot 0.** La chaîne `10120000000010` redémarre déjà Zigbee2MQTT après 5 min de pont hors ligne. Une fois son slug corrigé, elle le fera vraiment. Les entités étant déjà indisponibles depuis 5 min, la transition au retour est identique à celle d'un retour spontané : le lot 0 n'ajoute pas de risque nouveau.
+
+### 5.6 Convergence métier (arbitrages A5 et A6)
+
+**Source de la convergence — recommandation (A5bis).** L'événement HA dédié validé en A5 est conservé, mais il **n'est pas le seul support de la convergence** :
+
+| Support | Rôle | Pourquoi |
+|---|---|---|
+| **État persistant N2** (§5.2), transition KO → OK | **Déclencheur de réévaluation des domaines** | Produit par l'observation, indépendant de la chaîne de remédiation ; couvre le retour spontané, le redémarrage manuel par l'opérateur et la remédiation automatique ; restauré au démarrage ; visible à l'UI. C'est le patron déjà en usage dans Arsenal : `input_boolean.systeme_stable` est un état persistant dont la transition déclenche la réconciliation |
+| **Événement dédié** | Trace de la clôture d'un épisode, avec son contexte (échelon, durée, issue) ; journal et notification | Un événement n'est pas restauré : manqué pendant un rechargement des automatisations, il est perdu |
+| **`systeme_stable → on`** (existant) | Réconciliation après redémarrage de HA, y compris si N2 est revenu pendant l'arrêt | Déjà câblé sur `10260000000004` / `10260000000005` |
+
+Pour une même situation, un domaine peut donc être réveillé plusieurs fois. **La réévaluation est idempotente** : elle ne commande rien si l'état est déjà conforme. `10260000000004` ne commande `switch.turn_on` que si la prise est `off` (constaté sur trace le 2026-11-26).
+
+**Convergence dans les deux sens, sans duplication.** Le domaine n'écrit aucune règle nouvelle. Il ajoute **un déclencheur** à ses automatisations de décision existantes :
+- bouclage : la transition N2 KO → OK devient un déclencheur secondaire de `10260000000004` (sous condition `bouclage_autorise == on`) **et** de `10260000000005` (sous condition `bouclage_autorise == off`), sur le patron exact de `systeme_stable → on`. La règle de décision reste `binary_sensor.bouclage_autorise`, seule source.
+
+**Classement des domaines consommateurs** (inventaire exhaustif au lot 2, contrôlé en CI) :
+
+| Classe | Comportement au rétablissement de N2 | Exemples à confirmer |
+|---|---|---|
+| Maintien conditionnel | Réévaluation par ses propres automatisations de décision | Bouclage AUTO, VMC, éclairage du séjour |
+| Impulsion / commande ponctuelle | Aucune action, jamais de rejeu | Sirène, cycle manuel de bouclage, power-cycle Netatmo |
+| Commande utilisateur directe | Aucune action | Bascules UI brutes (souveraineté UI, contrat bouclage) |
+
+**N3 — rétablissement partiel (arbitrage A8).** N2 peut revenir alors qu'un équipement reste injoignable (réseau Zigbee, appareil défaillant). Seul le domaine peut le constater, en comparant l'état rapporté par l'appareil à l'état qu'il a commandé. Recommandation, limitée au bouclage dans ce chantier : après une commande de réévaluation, si l'état rapporté par la prise n'a pas convergé en 60 s, une ligne de journal et une notification persistante, **sans nouvelle tentative automatique**. L'extension à d'autres domaines se décidera sur constat.
+
+### 5.7 Journalisation et notifications (arbitrage A4)
+
+**Journalisation exhaustive** : une ligne `logbook.log` sans `entity_id`, sur le modèle du journal de l'action canon (contrat de résilience §13.3), pour :
+- chaque sonde en échec, et chaque transition de N1 ou de N2 ;
+- chaque qualification, report (avec son motif), report forcé, inhibition et levée d'inhibition ;
+- chaque action de remédiation et son issue, le blocage, le retour constaté et l'émission de l'événement ;
+- chaque réévaluation de domaine provoquée par le rétablissement, et chaque non-convergence N3.
+
+Les **sondes réussies** ne sont pas journalisées une à une : leur continuité est attestée par l'horodatage de la dernière réponse corrélée et par l'absence de ligne d'échec.
+
+**Notifications proportionnées** :
+
+| Situation | Notification persistante | Notification téléphonique |
+|---|---|---|
+| Épisode ouvert (N2 KO qualifié) | Oui, jusqu'à la clôture | Non |
+| Tentative E1 ou E2, report, report forcé | Mise à jour de la persistante | Non |
+| Épisode clos après remédiation automatique | Effacement de la persistante | **Oui, un message de synthèse** (durée, échelon efficace, rappel que la cause n'est pas établie) |
+| Blocage (plafond atteint) | Oui | **Oui** : intervention requise |
+| Récidive (2 épisodes ou plus sur 24 h) | Oui | **Oui** |
+| Non-convergence N3 (bouclage) | Oui | Non |
+
+Ce barème doit être confronté au contrat Notifications et à l'invariant 9 du contrat de résilience (notifications effectivement émises sur échec, blocage et retour) au lot 1.
+
+---
+
+## 6. Lots
+
+| Lot | Contenu | Prérequis |
+|---|---|---|
+| **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | Aucun : PR indépendante |
+| **1** | Contrats : axe N2 de l'exception Zigbee2MQTT (`resilience_integrations.md` §7), règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
+| **2** | Inventaire et classement des domaines consommateurs ; amendements des contrats concernés (bouclage d'abord) ; **analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité** ; identification des helpers de transaction en vol | Lot 1 |
+| **3** | Runtime : sonde, état persistant, extension de `10120000000010`, événement, déclencheurs de réévaluation du bouclage, contrôle N3 du bouclage, carte UI ; règles CI nouvelles | Lots 1–2 ; conclusion favorable de l'analyse alarme |
+| **4** | Déploiement, scénarios du §7, clôture (§8) | Lot 3 |
+
+---
+
+## 7. Arbitrages
+
+### 7.1 Rendus par l'opérateur le 2026-12-03
+
+| # | Décision |
+|---|---|
+| A1 | Échelle Mosquitto puis Zigbee2MQTT, **sans assimiler l'efficacité du redémarrage de Mosquitto à une identification de la cause racine** (§5.1) |
+| A2 | Sonde toutes les **60 s**, délai de réponse de 10 s, incident qualifié après **2 échecs consécutifs**, sous réserve d'absence d'inconvénient technique. Analysée au §5.2 : aucun inconvénient ; dérogation à R-AXE3-5 à écrire |
+| A3 | Report de l'échelon Mosquitto validé dans son principe, **impérativement borné** (§5.4) ; analyse des conséquences sur les domaines dépendants de MQTT exigée (§5.5) |
+| A4 | **Tout est journalisé** ; les notifications téléphoniques restent proportionnées (§5.7) |
+| A5 | Événement HA dédié validé ; la convergence **ne doit pas reposer exclusivement** sur cet événement ; étude d'un état persistant complémentaire demandée (§5.6) |
+| A6 | Réévaluation du bouclage validée, **dans les deux sens**, en réutilisant les mécanismes décisionnels existants sans dupliquer les règles métier (§5.6) |
+| A7 | Validation sur incident réel et essai contrôlé, **complétée** par les scénarios d'échec de remédiation, de récidive, d'inhibition, de réception multiple du signal et de rétablissement partiel (§8) |
+| — | Distinction rigoureuse entre disponibilité déclarée, communication effective et commandabilité (§3) ; réutilisation maximale de l'existant, sans complexité superflue (§5.1) |
+
+### 7.2 Ouverts
+
+| # | Question | Recommandation |
+|---|---|---|
+| **A5bis** | Les domaines se réévaluent-ils sur la transition de l'état persistant N2 plutôt que sur l'événement, ce dernier servant de trace d'épisode ? | **Oui** (§5.6) : seul ce choix ne fait pas dépendre la convergence d'un événement non restauré |
+| **A8** | Contrôle de convergence N3 du bouclage après réévaluation, sans nouvelle tentative automatique ? | **Oui**, limité au bouclage (§5.6) |
+
+---
+
+## 8. Validation et critères de clôture
+
+### 8.1 Scénarios d'essai
+
+L'échec de sonde est provoqué par un moyen d'essai **à définir au lot 1 et gardé par le contrat** (par exemple une transaction volontairement non corrélée, active seulement sous une bascule d'essai qui ne peut pas survivre à un redémarrage). Les échelons de remédiation provoqués sont, eux, **réels** : les essais se font donc sous supervision de l'opérateur, après la conclusion de l'analyse alarme (§5.5).
+
+| # | Scénario | Résultat attendu |
+|---|---|---|
+| S1 | Nominal : échec provoqué, E1 rétablit | Qualification ≤ 2 min 10 s ; E1 ; retour N2 ; événement ; réévaluation du bouclage dans le sens de `bouclage_autorise` ; synthèse téléphonique |
+| S2 | Échec de remédiation : E1 sans effet | Passage à E2, puis blocage au plafond ; notifications de blocage ; journal complet |
+| S3 | Récidive : nouvel échec après un retour constaté | Budget neuf ; pas plus d'un redémarrage de Mosquitto par heure ; notification de récidive au 2ᵉ épisode sur 24 h |
+| S4 | Inhibition : panne secteur, `systeme_stable = off`, transaction en vol | Aucune tentative sous inhibition, tentative à la levée ; report borné à 5 min puis E1 forcé et journalisé |
+| S5 | Réception multiple : transition N2, événement et `systeme_stable` pour une même situation | Une seule commande effective (idempotence) ; chaque réveil journalisé |
+| S6 | Rétablissement partiel : N2 revenu, prise du bouclage injoignable | Pas de faux succès N3 ; non-convergence journalisée et notifiée ; aucune boucle de commande |
+| S7 | Convergence dans les deux sens | Signal avec `bouclage_autorise == on` et prise `off` → prise `on` ; signal avec `bouclage_autorise == off` et prise `on` → prise `off` |
+| S8 | Incident réel | Détecté, remédié et clos sans intervention humaine ; bouclage convergé |
+
+### 8.2 Critères de clôture
+
+1. Lot 0 déployé : le slug ciblé est celui de l'add-on réellement installé, vérifié sur le runtime.
+2. Contrats amendés et contrôlés en CI (lot 1, lot 2), analyse des effets des redémarrages sur les domaines conclue.
+3. S1 à S7 exécutés et conformes.
+4. S8 constaté. **Réserve différée** au sens de [`solvabilite_probatoire.md`](../../../architecture/03_doctrines/solvabilite_probatoire.md) si aucun incident ne survient dans la fenêtre de validation ; S1 en tient lieu à titre provisoire.
+5. Preuves de S1 à S8 archivées dans `arsenal-runtime/analyses/`.
+
+---
+
+## 9. Hors périmètre
+
+- **Migration du pilote d'adaptateur `ezsp` → `ember`** (reflash EmberZNet ≥ 7.4 du Sonoff Dongle Plus V2, `adapter: ember`, miroir [`zigbee2mqtt/configuration.example.yaml`](../../../../zigbee2mqtt/configuration.example.yaml)). Dette réelle, sans lien établi avec les deux incidents (§2) ; elle se mène indépendamment.
+- **Recherche de la cause racine côté broker.** L'horodatage de la dernière réponse corrélée (§5.2) la rendra instructible au prochain incident.
+- **Contrôle N3 généralisé** à tous les domaines : décidé sur constat, après le bouclage.
+- **Remplacement de la prise Nous du bouclage.** Sa mesure de puissance reste à 0 W alors qu'elle est allumée, et son compteur d'énergie est figé. C'est un défaut de mesure, distinct de la commandabilité ; l'incident 1 a aussi touché une prise Sonoff.
+- **ACL du broker** : [C52](../../REGISTRE_CHANTIERS.md).
