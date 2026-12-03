@@ -1430,6 +1430,25 @@ def violations_essai(entite, bloc, duree_min):
     return probs
 
 
+def violations_variables_entite(doc):
+    """R21-h : aucune `variables:` d'entité ne lit `trigger` ni `this`.
+
+    Constat du déploiement du lot 3a (2026-12-03) : l'état N2, dont une
+    variable d'entité lisait `this`, restait `unknown`, alors que les
+    gabarits rejoués ici avec `this` disponible étaient conformes ; le
+    binaire d'essai, dont la variable ne lisait que `trigger`, était rendu.
+    `trigger` est interdit par prudence, sa disponibilité n'étant pas établie. Les variables d'entité
+    sont réservées aux constantes ; les expressions dépendant du déclencheur
+    ou de l'état précédent s'écrivent dans chaque gabarit."""
+    probs = []
+    for domaine in ("sensor", "binary_sensor"):
+        for e, _bloc in _entites_template(doc, domaine):
+            for nom, g in (e.get("variables") or {}).items():
+                if re.search(r"\b(trigger|this)\b", yaml.safe_dump(g, allow_unicode=True)):
+                    probs.append(f"{e.get('unique_id')} : variable d'entité « {nom} » lit trigger/this")
+    return probs
+
+
 def violations_scripts_essai(doc, axe):
     """R21-e : le démarrage de l'essai est refusé hors (inactif, N2 verifiee, système stable)."""
     probs = []
@@ -2003,6 +2022,10 @@ def main():
             ib = input_boolean_essai_present()
             if ib:
                 probs.append(f"moyen d'essai porté par un input_boolean ({ib}) — HINIT-002")
+            probs_h = violations_variables_entite(doc_obs)
+            record("Axe N2", "R21-h", FAIL if probs_h else PASS,
+                   " ; ".join(probs_h) if probs_h else
+                   "aucune variable d'entité ne lit trigger ni this")
             record("Axe N2", "R21-d", FAIL if probs else PASS,
                    " ; ".join(probs) if probs else
                    f"essai non persistant (off au démarrage et au rechargement), "
@@ -2205,6 +2228,12 @@ def selftest():
     volatil = copy.deepcopy(ent)
     volatil["attributes"]["derniere_sonde"] = "{{ now().isoformat() }}"
     assert violations_etat_n2(volatil, bloc),         "selftest R21-b: attribut volatil dans l'entité enregistrée non détecté"
+    assert violations_variables_entite(doc_obs) == [], "selftest R21-h: faux positif"
+    regression = copy.deepcopy(doc_obs)
+    for e, _b in _entites_template(regression, "sensor"):
+        if e.get("default_entity_id") == axe["etat_n2"]:
+            e["variables"] = {"resultat": "{{ trigger.event.data.get('resultat') }}"}
+    assert violations_variables_entite(regression),         "selftest R21-h: variable d'entité lisant trigger non détectée"
     enreg = {axe["etat_n2"]}
     assert violations_recorder_n2(axe, enreg) == [], "selftest R21-c: faux positif"
     assert violations_recorder_n2(axe, set()), "selftest R21-c: état N2 non enregistré non détecté"
@@ -2217,7 +2246,7 @@ def selftest():
     long["auto_off"] = "00:30:00"
     assert violations_essai(long, bloc_e, duree), "selftest R21-d: expiration allongée non détectée"
     persistant = copy.deepcopy(ess)
-    persistant["state"] = "{{ demarrer or this.state == 'on' }}"
+    persistant["state"] = "{{ trigger.id == 'commande' or this.state == 'on' }}"
     assert violations_essai(persistant, bloc_e, duree),         "selftest R21-d: essai survivant au démarrage non détecté"
 
     doc_scr = load_yaml(ROOT / axe["fichier_scripts_essai"])
