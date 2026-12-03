@@ -42,6 +42,31 @@
 > une dette de **cohérence d'acquisition** (sources brutes) et de **gouvernance**
 > (frontière non contractualisée), **sans incident actif**.
 
+### 1.1 Constat du 2026-12-03 — faux épisode au retour d'indisponibilité (D-PLU-1)
+
+Relevé par le chantier [C60](../../04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md)
+(§5.9.4, §5.10), et consigné ici sur arbitrage opérateur du 2026-12-03 (A11) : hors
+périmètre C60, sans changement de statut de C17. Constat lu en direct sur le runtime
+(traces d'automatisation, journal HA), non archivé.
+
+- **Faits.** `binary_sensor.zigbee_pluie_water_leak` était à `on` depuis 12:39 UTC,
+  pluviomètre Netatmo à 0. Au redémarrage de Zigbee2MQTT (16:13 UTC), le détecteur est
+  passé `unavailable` puis `on`. `binary_sensor.pluie_evidence_active` est repassée à
+  `on` à 16:13:35, ce qui a ouvert un épisode : `input_boolean.pluie_en_cours` →
+  `10160000000011`, branche absence, sans effet physique faute de volet cible. Au
+  redémarrage de Mosquitto (16:17:58), `10160000000005` (`to: on`, sans `from`) a émis
+  une seconde impulsion.
+- **Mécanisme.** La borne de fraîcheur de 10 min de l'évidence est datée par
+  `last_changed`, qu'une transition `unavailable → on` (ou `unknown → on` au démarrage
+  de HA) remet à zéro sans nouvelle observation.
+- **Écart.** Contraire à [`pluie_production.md`](../../../contrats/meteo/pluie_production.md)
+  §8 : un détecteur « mouillé prolongé, au-delà de la fenêtre de fraîcheur » est présumé
+  bloqué et « cesse d'être une évidence ». C'est un écart **métier**, indépendant du
+  défaut matériel du détecteur : un détecteur sain resté mouillé produirait le même
+  faux épisode à chaque coupure MQTT.
+- **Rattachement.** Relève de l'acquisition sécurisée (INV-PROD-8, lot 2 de C17). Aucun
+  correctif n'est engagé par ce constat.
+
 ---
 
 ## 2. Distinction structurante — chambres ≠ séjour (le pivot de ce cadrage)
