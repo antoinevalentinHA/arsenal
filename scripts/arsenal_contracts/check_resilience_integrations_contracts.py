@@ -1433,10 +1433,11 @@ def violations_essai(entite, bloc, duree_min):
 def violations_variables_entite(doc):
     """R21-h : aucune `variables:` d'entité ne lit `trigger` ni `this`.
 
-    Constat du déploiement du lot 3a (2026-12-03) : Home Assistant ne fournit
-    pas `trigger` au rendu des variables d'entité d'un template à
-    déclencheurs ; l'état N2 restait `unknown` alors que les gabarits rejoués
-    ici avec `trigger` disponible étaient conformes. Les variables d'entité
+    Constat du déploiement du lot 3a (2026-12-03) : l'état N2, dont une
+    variable d'entité lisait `this`, restait `unknown`, alors que les
+    gabarits rejoués ici avec `this` disponible étaient conformes ; le
+    binaire d'essai, dont la variable ne lisait que `trigger`, était rendu.
+    `trigger` est interdit par prudence, sa disponibilité n'étant pas établie. Les variables d'entité
     sont réservées aux constantes ; les expressions dépendant du déclencheur
     ou de l'état précédent s'écrivent dans chaque gabarit."""
     probs = []
@@ -2024,7 +2025,7 @@ def main():
             probs_h = violations_variables_entite(doc_obs)
             record("Axe N2", "R21-h", FAIL if probs_h else PASS,
                    " ; ".join(probs_h) if probs_h else
-                   "aucune variable d'entité ne lit trigger ni this (non fournis par HA)")
+                   "aucune variable d'entité ne lit trigger ni this")
             record("Axe N2", "R21-d", FAIL if probs else PASS,
                    " ; ".join(probs) if probs else
                    f"essai non persistant (off au démarrage et au rechargement), "

@@ -153,10 +153,10 @@
       default_entity_id: sensor.zigbee2mqtt_communication_effective
       icon: mdi:lan-check
 
-      # Pas de `variables:` d'entité ici : Home Assistant ne fournit pas
-      # `trigger` à leur rendu, et l'entité restait `unknown` (constat du
-      # déploiement du lot 3a, 2026-12-03). Les expressions sont donc
-      # écrites dans chaque gabarit. Contrôle CI : R21-h.
+      # Pas de `variables:` d'entité ici : une variable d'entité lisant
+      # `this` n'est pas rendue par Home Assistant, et l'entité restait
+      # `unknown` (constat du déploiement du lot 3a, 2026-12-03). Les
+      # expressions sont donc écrites dans chaque gabarit. Contrôle CI : R21-h.
       state: >
         {% set resultat = trigger.event.data.get('resultat', '') if trigger.id == 'sonde' else '' %}
         {% set echecs_avant = this.attributes.get('echecs_consecutifs', 0) | int(0) %}

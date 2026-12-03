@@ -133,9 +133,11 @@ Deux précisions de contrat sont apparues en réalisant 3a. Elles sont écrites 
 - `sensor.zigbee2mqtt_health_check_reponse` à `arsenal-n2-1796332920403` : la sonde publie et Zigbee2MQTT répond ;
 - `sensor.zigbee2mqtt_communication_derniere_reponse` à `2026-12-03T21:23:00+00:00` : les résultats `ok` de la sonde arrivent.
 
-Seules les entités dont les `variables:` d'entité lisent `trigger` ou `this` ne sont pas rendues : l'état N2 et le binaire d'essai. Tous les précédents du dépôt n'y placent que des constantes. **Cause établie par élimination, à confirmer par le déploiement du correctif** : Home Assistant ne fournit pas `trigger` au rendu des variables d'entité. La CI rejouait ces variables avec `trigger` disponible et ne pouvait pas le voir.
+Relevé complémentaire de l'opérateur : `binary_sensor.zigbee2mqtt_essai_sonde` à `off`, donc rendu.
 
-Correctif : les expressions sont écrites dans chaque gabarit, sans changement de comportement (R21-b inchangé). Nouvelle règle **R21-h** : aucune variable d'entité du fichier d'observation ne lit `trigger` ni `this`.
+Les deux entités du fichier portent des `variables:` d'entité ; tous les précédents du dépôt n'y placent que des constantes. Celle du binaire d'essai ne lit que `trigger`, et il est rendu. Celles de l'état N2 lisent aussi `this` (`this.attributes.get(...)`), et il ne l'est pas. **Cause établie par élimination, à confirmer par le déploiement du correctif** : `this` n'est pas disponible au rendu des variables d'entité, et l'appel échoue. Pour `trigger`, rien n'est établi : il est soit fourni, soit absent sans erreur dans ce gabarit. La CI rejouait ces variables avec `trigger` et `this` disponibles et ne pouvait pas voir le défaut.
+
+Correctif : les expressions sont écrites dans chaque gabarit, sans changement de comportement (R21-b inchangé). Nouvelle règle **R21-h** : aucune variable d'entité du fichier d'observation ne lit `trigger` ni `this`. `trigger` est inclus par prudence, sa disponibilité n'étant pas établie.
 
 **Ce que 3a ne fait pas.** Pas de suspension de la sonde pendant un redémarrage (R-Z2M-2) : en 3a, aucun redémarrage n'est provoqué sur l'axe N2. Un redémarrage de Zigbee2MQTT par la chaîne N1 existante produit `perdue`, ce qui est exact et sans conséquence, faute de consommateur de N2.
 
