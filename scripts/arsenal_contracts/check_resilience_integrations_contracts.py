@@ -1437,7 +1437,9 @@ def violations_variables_entite(doc):
     variable d'entité lisait `this`, restait `unknown`, alors que les
     gabarits rejoués ici avec `this` disponible étaient conformes ; le
     binaire d'essai, dont la variable ne lisait que `trigger`, était rendu.
-    `trigger` est interdit par prudence, sa disponibilité n'étant pas établie. Les variables d'entité
+    Cause prouvée par le journal HA : les variables d'entité sont rendues avec
+    les seules variables du coordinateur (`trigger`, pas `this`). `trigger`
+    reste interdit par prudence : ces variables sont réservées aux constantes. Les variables d'entité
     sont réservées aux constantes ; les expressions dépendant du déclencheur
     ou de l'état précédent s'écrivent dans chaque gabarit."""
     probs = []
