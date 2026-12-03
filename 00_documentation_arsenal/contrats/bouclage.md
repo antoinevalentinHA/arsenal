@@ -435,7 +435,7 @@ Justification de l'indépendance du cycle manuel :
 
 > **RBC-1 — déclencheur de rétablissement.** La transition de l'état N2 **vers `verifiee`, depuis toute autre valeur**, est un déclencheur secondaire de `10260000000004` et de `10260000000005`, sur le patron exact de `systeme_stable → on`.
 
-> **RBC-2 — rattrapage après rechargement.** L'événement `automation_reloaded` est un déclencheur secondaire des deux mêmes automatisations, **sous condition que l'état N2 soit `verifiee` et qu'il le soit devenu depuis moins de 2 minutes**. Un rechargement détruit et recrée les déclencheurs : une transition N2 survenue dans cette fenêtre n'a pas d'auditeur. La borne de 2 minutes limite ce rattrapage à la fenêtre où une transition a pu être manquée : un rechargement ordinaire, loin de tout rétablissement, ne réaligne pas l'actionneur.
+> **RBC-2 — rattrapage après rechargement.** L'événement `automation_reloaded` est un déclencheur secondaire des deux mêmes automatisations, **sous condition que l'état N2 soit `verifiee` et qu'il le soit devenu depuis moins de 2 minutes**. Un rechargement détruit et recrée les déclencheurs : une transition N2 survenue dans cette fenêtre n'a pas d'auditeur. La borne de 2 minutes est un **compromis borné entre convergence et souveraineté de l'UI**, et **non une garantie de rattrapage exhaustif** (R-Z2M-9) : elle couvre le cas d'un rechargement concomitant du rétablissement, et un rechargement ordinaire, loin de tout rétablissement, ne réaligne pas l'actionneur. Une transition manquée par un rechargement survenu plus de 2 minutes après le passage à `verifiee` n'est rattrapée qu'au point de resynchronisation suivant : prochain front de `bouclage_autorise`, prochain démarrage ou prochaine transition de N2.
 
 Règles communes :
 
@@ -443,23 +443,36 @@ Règles communes :
 - les conditions existantes s'appliquent : `10260000000004` sous `bouclage_autorise == on`, `10260000000005` sous `bouclage_autorise == off` ;
 - **idempotence** : l'actionneur n'est commandé que si son état diffère de la décision. Plusieurs réveils pour une même situation (RBC-1, RBC-2, `systeme_stable`) produisent au plus une commande effective ;
 - `10260000000004` ne teste jamais le flag de cycle manuel (invariant inchangé) ;
-- **sur RBC-1 et RBC-2, `10260000000005` ne coupe pas l'actionneur tant que `input_boolean.bouclage_ecs_5_minutes_en_cours == on`** : un cycle manuel ne s'achève qu'à la fin de son timer (machine d'état, transition 4) ;
-- le déclencheur `systeme_stable → on` existant est **conservé sans condition sur N2**. Au démarrage, N2 est forcé à `indeterminee` (R-Z2M-3) : la condition `verifiee` l'éteindrait toujours. La réconciliation post-démarrage sous N2 vérifiée est assurée par la transition `indeterminee → verifiee`, qui est un cas de RBC-1 ;
+- **sur RBC-1 et RBC-2, `10260000000005` ne coupe pas l'actionneur pendant un cycle manuel** : un cycle manuel ne s'achève qu'à la fin de son timer (machine d'état, transition 4). La garde porte sur `timer.bouclage_ecs_5_minutes` **et** sur `input_boolean.bouclage_ecs_5_minutes_en_cours`, et elle est évaluée **au moment de la commande**, dans la même condition que l'état de la prise, et non au déclenchement (voir *Concurrence avec le cycle manuel*) ;
+- le déclencheur `systeme_stable → on` existant est la **resynchronisation post-démarrage préexistante** admise sans condition sur N2 par R-Z2M-9 (contrat de résilience v3.7). La réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee`, qui est un cas de RBC-1 ;
 - la chaîne de remédiation **n'écrit jamais** `switch.prise_bouclage` ; l'événement de clôture d'épisode n'est **pas** un déclencheur du domaine (R-Z2M-9) ;
-- chaque réévaluation provoquée par RBC-1 ou RBC-2 fait l'objet d'une ligne de journal (`logbook.log`).
+- chaque réévaluation provoquée par RBC-1 ou RBC-2 fait l'objet d'une ligne de journal (`logbook.log`), qui indique si une commande a été émise ;
+- les comportements nominaux sont **inchangés** : front de `bouclage_autorise`, `systeme_stable`, cycle manuel et fin de cycle gardent leurs déclencheurs, leurs conditions et leurs actions. La garde du cycle manuel ne s'applique qu'aux déclencheurs RBC-1 et RBC-2.
+
+**Concurrence avec le cycle manuel.** `script.bouclage_ecs_5_minutes` démarre le timer, puis lève le flag, puis allume la prise. Une prise allumée par le cycle manuel implique donc un timer déjà actif. Avec une garde évaluée au moment de la commande, sur la prise, le timer et le flag ensemble :
+
+| Ordre d'exécution | Résultat |
+|---|---|
+| Cycle manuel lancé avant la réévaluation | Timer actif, garde fermée : aucune coupure |
+| Réévaluation achevée avant le lancement du cycle | Coupure, puis allumage par le cycle : le cycle s'exécute |
+| Réévaluation constatant une prise `off` | Aucune commande, quel que soit le cycle |
+| Garde évaluée avant `timer.start`, coupure publiée après l'allumage du cycle | Seul entrelacement non couvert, de l'ordre de la milliseconde. Il n'est pas silencieux : RBC-3 attend `on` (cycle en cours) et constate la prise `off`, d'où journal et notification persistante |
+
+`10260000000004` n'a pas de conflit avec le cycle manuel : tous deux veulent la prise `on`. La fin de cycle (`10260000000002`) ne coupe que sous `bouclage_autorise == off`, condition sous laquelle `10260000000004` n'agit pas.
 
 ### Vérification de convergence N3
 
 > **RBC-3 — vérification, sans nouvelle tentative.** Après une réévaluation provoquée par RBC-1 ou RBC-2, le domaine attend **60 s**, puis compare l'état rapporté par `switch.prise_bouclage` à la **décision courante relue à cet instant**, jamais à celle qui a motivé la commande :
 >
 > - état attendu `on` si `bouclage_autorise == on` ou si un cycle manuel est en cours (`input_boolean.bouclage_ecs_5_minutes_en_cours == on`) ; `off` sinon ;
-> - **conforme** : une ligne de journal ;
+> - **conforme, après une commande émise par la réévaluation** : la convergence de l'état rapporté vers l'état commandé établit la commandabilité de la prise **pour cette commande** (N3). Ligne de journal ;
+> - **conforme, sans commande émise** (la prise était déjà dans l'état attendu) : la conformité est constatée, mais elle **ne démontre pas** la commandabilité de la prise (R-Z2M-1, R-Z2M-9). Ligne de journal qui le dit ;
 > - **non conforme**, y compris une prise `unavailable` ou `unknown` : une ligne de journal et une **notification persistante** dédiée, sans notification téléphonique, **sans nouvelle tentative automatique**. La notification est effacée dès que l'état rapporté rejoint la décision courante ;
 > - si l'état N2 n'est plus `verifiee` au moment de la vérification, celle-ci est journalisée comme **non concluante**, sans notification : l'épisode relève alors de la chaîne de remédiation.
 >
 > La vérification **n'écrit jamais** l'actionneur. Un cycle manuel dont la commande a été perdue pendant la panne apparaît comme une non-convergence : c'est un constat, il n'est pas rejoué.
 
-Une réponse au `health_check` établit N2, jamais N3 (R-Z2M-1) : seule RBC-3 constate la commandabilité de la prise.
+Une réponse au `health_check` établit N2, jamais N3 (R-Z2M-1). RBC-3 n'établit N3 que si la réévaluation a émis une commande et que l'état rapporté a convergé. Même alors, elle porte sur l'**état rapporté par la prise** (relais), pas sur la circulation effective de l'eau, qu'aucune mesure ne constate (la mesure de puissance de la prise actuelle n'est pas fiable).
 
 ---
 
@@ -510,7 +523,7 @@ Interdits :
 - l'automation AUTO de démarrage ne teste jamais le flag de cycle manuel,
 - le rétablissement de la communication Zigbee2MQTT réévalue le seul maintien conditionnel AUTO ; le cycle manuel et les commandes UI ne sont jamais rejoués (RBC-1, RBC-2),
 - la réévaluation au rétablissement n'interrompt jamais un cycle manuel en cours,
-- la vérification de convergence N3 n'écrit jamais l'actionneur et ne déclenche aucune nouvelle tentative (RBC-3).
+- la vérification de convergence N3 n'écrit jamais l'actionneur et ne déclenche aucune nouvelle tentative ; une conformité sans commande émise n'est jamais présentée comme une preuve de commandabilité (RBC-3).
 
 `binary_sensor.bouclage_autorise` ne pilote jamais directement l'actionneur.
 Les écrivains habilités sur `switch.prise_bouclage` sont exclusivement :
@@ -616,7 +629,7 @@ Une divergence constatée par RBC-3 après un rétablissement est **signalée**,
 
 ### v2.4.0
 - **Origine** : chantier C60, lot 2 (commandabilité Zigbee2MQTT). Deux incidents (2026-11-24→26, 2026-12-02→03) ont privé le foyer du bouclage du matin : la commande AUTO émise pendant la perte de communication avec le pont était perdue, sans rejeu.
-- **§ Rétablissement de la communication Zigbee2MQTT** (nouveau) : classement R-Z2M-9 (AUTO = maintien conditionnel ; cycle manuel = impulsion bornée ; UI = commande directe) ; **RBC-1** (transition N2 → `verifiee` comme déclencheur secondaire de `…0004` / `…0005`) ; **RBC-2** (rattrapage sur `automation_reloaded`, borné à 2 min après le passage à `verifiee`) ; **RBC-3** (vérification de convergence N3 à 60 s contre la décision courante, journal et notification persistante, sans nouvelle tentative).
+- **§ Rétablissement de la communication Zigbee2MQTT** (nouveau) : classement R-Z2M-9 (AUTO = maintien conditionnel ; cycle manuel = impulsion bornée ; UI = commande directe) ; **RBC-1** (transition N2 → `verifiee` comme déclencheur secondaire de `…0004` / `…0005`) ; **RBC-2** (rattrapage sur `automation_reloaded`, borné à 2 min après le passage à `verifiee` : compromis borné, non garantie de rattrapage exhaustif) ; garde du cycle manuel évaluée au moment de la commande, analyse de concurrence ; **RBC-3** (vérification à 60 s contre la décision courante ; une conformité sans commande émise ne démontre pas la commandabilité ; journal et notification persistante, sans nouvelle tentative). Cohérence normative assurée avec le contrat de résilience v3.7 (R-Z2M-9).
 - **§ Écrivains officiels** : `…0004` et `…0005` gagnent RBC-1 et RBC-2 ; `…0005` ne coupe pas pendant un cycle manuel sur ces déclencheurs ; ajout de la vérification RBC-3 parmi les automatisations non écrivaines.
 - **§ Règle inter-domaines** : énumération limitative des points de resynchronisation (démarrage, existant ; rétablissement de N2) où un état imposé par l'UI peut être réaligné. Hors de ces points, règle inchangée.
 - **§ Invariants, § Interdits, § Observabilité** : compléments correspondants.

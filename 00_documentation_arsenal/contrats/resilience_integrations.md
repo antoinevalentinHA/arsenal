@@ -1,7 +1,7 @@
 # ARSENAL — Contrat de résilience des intégrations
 
 **Composant :** `arsenal-ha`
-**Version :** v3.6
+**Version :** v3.7
 **Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée) ; pour Zigbee2MQTT, communication effective avec le pont (§7.1).
 **Maille de couverture :** l'**entrée de configuration** (*config entry*) — voir §12.
 **Mode d'application :** report-only — voir §10 et le registre.
@@ -245,7 +245,7 @@ Une intégration peut déroger au canon d'âge si elle dispose d'un signal de di
 
 **Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1.
 
-### 7.1 Zigbee2MQTT — communication effective avec le pont (v3.6, chantier C60)
+### 7.1 Zigbee2MQTT — communication effective avec le pont (v3.6, amendé en v3.7, chantier C60)
 
 **Motif.** Les 2026-11-24→26 et 2026-12-02→03, Zigbee2MQTT a cessé de recevoir les requêtes MQTT tout en continuant à publier les états des appareils. `binary_sensor.zigbee2mqtt_bridge_connection_state` est resté `on`, les entités sont restées disponibles et à jour, et les commandes de Home Assistant ont été perdues sans erreur. Aucun des axes de ce contrat ne pouvait voir ce défaut. Détail et preuves : [chantier C60](../audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md).
 
@@ -303,12 +303,13 @@ Une intégration peut déroger au canon d'âge si elle dispose d'un signal de di
 
 > **R-Z2M-9 (opposable) — support de convergence et non-rejeu.** Le support de la convergence métier est l'**état N2**, non un événement :
 > - un domaine qui se réévalue au rétablissement de la communication le fait sur la transition de N2 **vers `verifiee`, depuis toute autre valeur** ;
-> - il se réconcilie aussi sur `input_boolean.systeme_stable` → `on` et sur `automation_reloaded`, **sous condition N2 = `verifiee`**, la transition ayant pu survenir hors de toute écoute ;
+> - il se réconcilie aussi sur `automation_reloaded`, **sous condition N2 = `verifiee`**, la transition ayant pu survenir hors de toute écoute. Le contrat du domaine **peut borner ce rattrapage dans le temps** après le passage de N2 à `verifiee`, pour ne pas réaligner ses actionneurs à chaque rechargement ordinaire. Une telle borne est un **compromis** entre convergence et souveraineté de l'UI, et **non une garantie de rattrapage exhaustif** : une transition manquée hors de la borne n'est rattrapée qu'au point de resynchronisation suivant du domaine ;
+> - **au démarrage**, N2 est forcé à `indeterminee` (R-Z2M-3) : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee`, qui est un cas du premier alinéa. Une **resynchronisation post-démarrage préexistante** du domaine (`input_boolean.systeme_stable` → `on`), idempotente, **reste admise sans condition sur N2** : elle ne s'appuie pas sur la communication avec le pont, et une commande qu'elle émettrait sans effet est reprise par la transition `indeterminee → verifiee` ;
 > - la réévaluation **réutilise les automatisations de décision existantes du domaine**, qui gagnent un déclencheur sans dupliquer de règle métier ; elle converge dans les deux sens et est **idempotente**, sans commande si l'état est déjà conforme ;
 > - seuls les domaines à **maintien conditionnel** se réévaluent ; une impulsion ou une commande ponctuelle n'est **jamais** rejouée ;
 > - la chaîne de remédiation **n'écrit jamais un actionneur de domaine**.
 >
-> Le classement de chaque domaine et sa vérification de N3 (comparaison de l'état constaté à la **décision métier courante au moment de la vérification**) appartiennent à son contrat.
+> Le classement de chaque domaine et sa vérification de N3 (comparaison de l'état constaté à la **décision métier courante au moment de la vérification**) appartiennent à son contrat. Une conformité constatée sans qu'aucune commande ait été émise **ne démontre pas** la commandabilité de l'équipement (R-Z2M-1) : seule une commande émise, suivie de la convergence de l'état rapporté, l'établit pour cette commande.
 >
 > À la clôture d'un épisode par retour constaté, la chaîne émet un **événement dédié**, trace de l'épisode (échelon efficace, durée, issue). **Aucun domaine ne fonde sa convergence sur cet événement.**
 
@@ -1032,6 +1033,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
+- **v3.7** — **Cohérence avec les contrats de domaine** (chantier C60, lot 2 ; contrat bouclage v2.4.0). R-Z2M-9 : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee` (N2 étant forcé à `indeterminee` au démarrage, R-Z2M-3, la condition `verifiee` sur `systeme_stable` était inopérante) ; une resynchronisation post-démarrage préexistante et idempotente reste admise sans condition sur N2. Le contrat de domaine peut borner dans le temps le rattrapage sur `automation_reloaded` ; la borne est un compromis, non une garantie de rattrapage exhaustif. Une conformité constatée sans commande émise ne démontre pas la commandabilité (N3). Aucun changement de runtime.
 - **v3.6** — **Communication effective avec le pont Zigbee2MQTT** (chantier C60, lot 1). Ajout du **§7.1** et des règles **R-Z2M-1 à R-Z2M-10**. Les incidents du 2026-11-24→26 et du 2026-12-02→03 ont montré un pont déclaré en ligne qui ne recevait plus aucune requête : les commandes étaient perdues sans erreur, et aucun axe du contrat ne pouvait le voir. Le contrat distingue désormais disponibilité déclarée (N1), communication effective avec le pont (N2) et commandabilité d'un équipement (N3), et ne prend en charge que N1 et N2 ; N3 relève des contrats de domaine. Il définit une sonde `health_check` corrélée toutes les 60 s, seule dérogation motivée à la cadence grossière de R-AXE3-5 ; un état N2 à trois valeurs, jamais prouvé par restauration ; une reprise sur `automation_reloaded` ; une échelle unique (Mosquitto, puis Zigbee2MQTT) qui remédie sans prétendre diagnostiquer ; des gardes de sécurité opposables, distinctes des gardes de convenance reportables au plus 5 min ; la reprise à la levée d'une garde, qui exclut pour cette chaîne le défaut de la dette C56 ; et une convergence des domaines fondée sur l'état N2, l'événement dédié n'étant qu'une trace d'épisode. Il fixe aussi le journal exhaustif et des notifications proportionnées. **Aucun runtime n'est modifié par cette version** : la chaîne actuelle reste conforme à son seul axe N1 jusqu'au lot 3 de C60.
 - **v3.5** — **Rechargement par `entry_id` (Home Assistant 2027.4) et défauts de résilience liés** (chantier C55). Le ciblage HA par `target`, prescrit par R-ANCRAGE-5/8, est déprécié et cesse de fonctionner en 2027.4 : l'action de 8 chaînes sur 10 serait devenue inopérante en silence. Ajout du **§12.5.3** — **R-ANCRAGE-10** (résolution à l'exécution sur la liste déclarée, équivalente au ciblage sur groupe plat), **R-ANCRAGE-11** (refus entier pour entrée hors domaine attendu), **R-ANCRAGE-12** (contrôle d'ancrage sur un chemin de résolution distinct). R-ANCRAGE-5 distingue désormais le principe du moyen ; la preuve terrain du 2026-08-24 est requalifiée en preuve historique. Ajout de **R-RECOV-4** (bail), **R-RECOV-5** (reprise après stabilisation), **R-RECOV-6** (deux blocages, compteur jamais détourné), **R-RECOV-7** (exclusivité par chaîne, appelant authentifié par contexte). Invariants 7, 9 et 11 amendés (blocage au 5ᵉ échec, notifications effectivement émises — le blocage au plafond passait par un auto-appel refusé par HA et n'était jamais notifié) ; ajout des invariants **16** (exclusivité) et **17** (séparation plan / résultat technique / observation / décision). Cinq interdictions ajoutées (§6). Journal `logbook.log` qualifié au §13.3, sans niveau probatoire présumé. Ajout de **R20** au checker. *Complément du 2026-10-11 (C55, #868), sans changement de règle* : contrôle **R20-champs**, ajouté après une `UndefinedError` constatée en production sur `seuil_minutes`, champ non transmis par les chaînes à `axe_fraicheur: false`.
 - **v3.4** — Ajout de **R-COUVERTURE-4** (§10.2) : une dérogation de couverture se déclare par **entité témoin**, jamais par titre ni par motif de nommage. Conséquence directe de R-ANCRAGE-9 (v3.3) — le contrôle de couverture indexait encore par titre, alors que les deux stations HomeKit prouvent qu'un titre n'est pas une clé ; une dérogation pouvait en dérober deux en silence. Un motif aurait été pire : il auto-dérogerait les entrées futures **et** manquerait celles hors convention. Le mode de défaillance d'un témoin est bruyant par construction — un témoin disparu rend l'entrée non couverte, donc visible — et le détail du contrôle nomme désormais le témoin mort.
@@ -1055,4 +1057,4 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ---
 
-*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.6*
+*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.7*
