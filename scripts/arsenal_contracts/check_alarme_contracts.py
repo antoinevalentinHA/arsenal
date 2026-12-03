@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from jinja2 import Environment
 
 # ---------------------------------------------------------------------------
 # Racine du repo Arsenal
@@ -129,6 +130,10 @@ SCRIPT_TRAITEMENT_CLAVIER = "traitement_code_clavier"
 
 # Qualificatif d'ouverture retiré du garde de fin de délai (CH-1 / B2)
 QUALIFICATIF_OUVERTURE = "ouverture_qualifiee_maison"
+
+# Signaux d'ouverture d'entrée (51 → contrats/ouvertures/alarme.md)
+F_OUVRANTS_ENTREE        = DIR_TEMPLATES / "alarme/ouvrants_entree.yaml"
+SIGNAUX_OUVERTURE_ENTREE = ["alarme_ouverture_entree", "alarme_ouverture_garage"]
 
 ERRORS: list[str] = []
 
@@ -1049,6 +1054,141 @@ def test_badge_ignore_codes_pin() -> None:
 
 
 # ---------------------------------------------------------------------------
+# §51 — Ouvrants d'entrée (renvoi : contrats/ouvertures/alarme.md)
+# ---------------------------------------------------------------------------
+
+class _EtatPrecedent:
+    """Équivalent minimal de `this` dans un template HA : état précédent de l'entité."""
+
+    def __init__(self, state: str, attributes: dict) -> None:
+        self.state = state
+        self.attributes = attributes
+
+
+def _signaux_ouverture_entree() -> dict:
+    """unique_id → (définition de l'entité, entités du déclencheur, dans l'ordre)."""
+    blocs = yaml.safe_load(read(F_OUVRANTS_ENTREE)) or []
+    signaux = {}
+    for bloc in blocs:
+        if not isinstance(bloc, dict):
+            continue
+        declencheurs = []
+        for t in bloc.get("trigger", []) or []:
+            ids = t.get("entity_id", []) if isinstance(t, dict) else []
+            declencheurs.extend([ids] if isinstance(ids, str) else ids)
+        for entite in bloc.get("binary_sensor", []) or []:
+            if entite.get("unique_id") in SIGNAUX_OUVERTURE_ENTREE:
+                signaux[entite["unique_id"]] = (entite, declencheurs)
+    return signaux
+
+
+def _rejouer_signal(entite: dict, src_a: str, src_b: str, pas: list) -> list:
+    """Rejoue une séquence d'états (source A, source B) sur les gabarits de
+    production, en réinjectant à chaque pas l'état et les attributs précédents."""
+    env = Environment()
+    variables = dict(entite.get("variables") or {})
+    this = _EtatPrecedent("unknown", {})
+    sortie = []
+    for a, b in pas:
+        etats = {src_a: a, src_b: b}
+
+        def rendre(gabarit: str) -> str:
+            return env.from_string(str(gabarit)).render(
+                states=lambda e: etats.get(e, "unknown"),
+                is_state=lambda e, v: etats.get(e, "unknown") in (v if isinstance(v, list) else [v]),
+                this=this, **variables
+            ).strip()
+
+        brut = rendre(entite["state"]).lower()
+        etat = {"true": "on", "false": "off"}.get(brut, brut)
+        attributs = {k: rendre(v) for k, v in (entite.get("attributes") or {}).items()}
+        sortie.append(etat)
+        this = _EtatPrecedent(etat, attributs)
+    return sortie
+
+
+# (libellé, séquence (A, B), états attendus du signal à chaque pas)
+CAS_SIGNAL_OUVERTURE = [
+    ("coupure MQTT, porte vue ouverte par A seule (C60 §5.9.2)",
+     [("on", "off"), ("unavailable", "off"), ("on", "off")], ["on", "on", "on"]),
+    ("coupure MQTT des deux sources, porte ouverte",
+     [("on", "on"), ("unavailable", "unavailable"), ("on", "on")], ["on", "on", "on"]),
+    ("coupure MQTT des deux sources, porte fermée",
+     [("off", "off"), ("unavailable", "unavailable"), ("off", "off")], ["off", "off", "off"]),
+    ("ouverture survenue pendant la coupure : changement réel, vu au retour",
+     [("off", "off"), ("unavailable", "unavailable"), ("on", "off")], ["off", "off", "on"]),
+    ("fermeture survenue pendant la coupure : changement réel, vu au retour",
+     [("on", "off"), ("unavailable", "unavailable"), ("off", "off")], ["on", "on", "off"]),
+    ("réinitialisation seulement quand les deux sources sont à off",
+     [("on", "on"), ("off", "unavailable"), ("off", "off")], ["on", "on", "off"]),
+    ("une source indisponible n'inhibe pas l'autre",
+     [("off", "off"), ("unavailable", "off"), ("unavailable", "on")], ["off", "off", "on"]),
+    ("unknown / unavailable sans historique ne valent pas ouverture",
+     [("unknown", "unavailable")], ["off"]),
+    ("une source à on suffit, sans priorité (A)",
+     [("on", "off")], ["on"]),
+    ("une source à on suffit, sans priorité (B)",
+     [("off", "on")], ["on"]),
+]
+
+
+def test_signal_ouverture_entree_absence_information() -> None:
+    """51 → ouvertures/alarme.md § Réinitialisation, § États non valides — une source
+    unknown / unavailable est une absence d'information : elle ne réinitialise pas
+    le signal, et son retour n'est pas une nouvelle ouverture (C60 §5.9.2)."""
+    if not F_OUVRANTS_ENTREE.is_file():
+        ERRORS.append(
+            f"N8 — Fichier des signaux d'ouverture d'entrée introuvable : "
+            f"{F_OUVRANTS_ENTREE.relative_to(REPO_ROOT)}"
+        )
+        return
+    signaux = _signaux_ouverture_entree()
+    ok = True
+    for uid in SIGNAUX_OUVERTURE_ENTREE:
+        if uid not in signaux:
+            ok = False
+            ERRORS.append(f"N8 — binary_sensor '{uid}' absent de {F_OUVRANTS_ENTREE.name}")
+            continue
+        entite, declencheurs = signaux[uid]
+        variables = entite.get("variables") or {}
+        src_a, src_b = variables.get("src_a"), variables.get("src_b")
+        if not src_a or not src_b:
+            # Gabarit sans variables : sources prises dans l'ordre du déclencheur,
+            # pour que les cas de comportement s'appliquent quelle que soit la forme.
+            if len(declencheurs) != 2:
+                ok = False
+                ERRORS.append(
+                    f"N8 — '{uid}' : sources non identifiables (ni src_a / src_b, "
+                    f"ni déclencheur à deux entités)"
+                )
+                continue
+            src_a, src_b = declencheurs
+        if {src_a, src_b} != set(declencheurs):
+            ok = False
+            ERRORS.append(
+                f"N8 — '{uid}' : les sources lues ({sorted([src_a, src_b])}) diffèrent "
+                f"des entités du déclencheur ({sorted(declencheurs)})"
+            )
+        for libelle, pas, attendu in CAS_SIGNAL_OUVERTURE:
+            try:
+                obtenu = _rejouer_signal(entite, src_a, src_b, pas)
+            except Exception as exc:  # gabarit non rendu = non conforme
+                ok = False
+                ERRORS.append(f"N8 — '{uid}' : gabarit non évaluable ({exc})")
+                break
+            if obtenu != attendu:
+                ok = False
+                ERRORS.append(
+                    f"N8 — '{uid}', cas « {libelle} » : séquence {pas} → signal "
+                    f"{obtenu}, attendu {attendu} (ouvertures/alarme.md § Réinitialisation, "
+                    f"§ États non valides) : {F_OUVRANTS_ENTREE.relative_to(REPO_ROOT)}"
+                )
+    if ok:
+        print("✔ N8 — Signaux d'ouverture d'entrée : indisponibilité = absence d'information "
+              f"({len(CAS_SIGNAL_OUVERTURE)} cas × {len(SIGNAUX_OUVERTURE_ENTREE)} signaux)")
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -1077,6 +1217,8 @@ TESTS = [
     test_ouvrants_entree_hors_chemin_immediat,
     test_delai_fin_sans_qualificatif_ouverture,
     test_delai_fin_chemin_sonore_unique,
+    # §51 Ouvrants d'entrée (renvoi ouvertures/alarme.md) — C60 lot 2-A
+    test_signal_ouverture_entree_absence_information,
     # §60 Blocage
     test_blocage_sans_delay,
     # §61 Watchdog

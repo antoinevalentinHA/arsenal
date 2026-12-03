@@ -14,6 +14,12 @@
 #   - 1 source a on suffit a poser le signal a on
 #   - retour a off uniquement si les 2 sources sont a off
 #   - unknown / unavailable ne valent jamais ouverture
+#     ni fermeture : absence d'information. Une source
+#     invalide conserve sa derniere contribution valide
+#     (attributs contribution_a / contribution_b)
+#   - le retour d'une source apres indisponibilite n'est
+#     une transition que si sa valeur differe de sa
+#     derniere contribution valide
 #   - aucune priorite entre sources
 #
 # 📥 Entrees
@@ -34,10 +40,16 @@
 #     le delai d'entree sur front montant off -> on
 #   - Un etat restaure a on au redemarrage ne vaut pas
 #     nouvelle ouverture
+#   - Une coupure MQTT (redemarrage du broker ou de
+#     Zigbee2MQTT) rend les sources indisponibles puis les
+#     restaure : sans conservation de la contribution, une
+#     porte vue ouverte produisait un faux front off -> on
+#     au retour, donc un faux delai d'entree (C60, §5.9.2)
 #
 # 📎 Contrat
-#   - 00_documentation_arsenal/contrats/alarme/
-#     51_ouvrants_entree_alarme.md
+#   - 00_documentation_arsenal/contrats/ouvertures/alarme.md
+#     (renvoi : contrats/alarme/51_ouvrants_entree.md)
+#   - Controle CI : check_alarme_contracts.py, N8
 # ==========================================================
 
 - trigger:
@@ -45,6 +57,10 @@
       entity_id:
         - binary_sensor.contact_entree_porte_1
         - binary_sensor.contact_entree_porte_2
+    # Initialise contribution_a / contribution_b des le rechargement des
+    # modeles, sans attendre un changement d'etat de source.
+    - platform: event
+      event_type: event_template_reloaded
 
   binary_sensor:
     # ----------------------------------------------------------
@@ -54,21 +70,42 @@
     - name: "Alarme ouverture entree"
       unique_id: alarme_ouverture_entree
       device_class: door
+      variables:
+        src_a: binary_sensor.contact_entree_porte_1
+        src_b: binary_sensor.contact_entree_porte_2
 
-      state: >
-        {{ is_state('binary_sensor.contact_entree_porte_1', 'on')
-           or is_state('binary_sensor.contact_entree_porte_2', 'on') }}
+      # Contribution d'une source : son etat s'il est valide,
+      # sinon sa derniere contribution valide (absence
+      # d'information), et 'off' faute de tout historique.
+      state: &ouverture_entree_state >
+        {% set a = states(src_a) %}
+        {% set b = states(src_b) %}
+        {% set pa = this.attributes.get('contribution_a', 'off') %}
+        {% set pb = this.attributes.get('contribution_b', 'off') %}
+        {% set ca = a if a in ['on', 'off'] else (pa if pa in ['on', 'off'] else 'off') %}
+        {% set cb = b if b in ['on', 'off'] else (pb if pb in ['on', 'off'] else 'off') %}
+        {{ ca == 'on' or cb == 'on' }}
 
-      attributes:
+      attributes: &ouverture_entree_attributes
         source_a: >
-          {{ states('binary_sensor.contact_entree_porte_1') }}
+          {{ states(src_a) }}
 
         source_b: >
-          {{ states('binary_sensor.contact_entree_porte_2') }}
+          {{ states(src_b) }}
+
+        contribution_a: >
+          {% set a = states(src_a) %}
+          {% set pa = this.attributes.get('contribution_a', 'off') %}
+          {{ a if a in ['on', 'off'] else (pa if pa in ['on', 'off'] else 'off') }}
+
+        contribution_b: >
+          {% set b = states(src_b) %}
+          {% set pb = this.attributes.get('contribution_b', 'off') %}
+          {{ b if b in ['on', 'off'] else (pb if pb in ['on', 'off'] else 'off') }}
 
         divergence: >
-          {% set a = states('binary_sensor.contact_entree_porte_1') %}
-          {% set b = states('binary_sensor.contact_entree_porte_2') %}
+          {% set a = states(src_a) %}
+          {% set b = states(src_b) %}
           {{ a in ['on', 'off'] and b in ['on', 'off'] and a != b }}
 
 - trigger:
@@ -76,6 +113,8 @@
       entity_id:
         - binary_sensor.contact_garage_1
         - binary_sensor.contact_garage_2
+    - platform: event
+      event_type: event_template_reloaded
 
   binary_sensor:
     # ----------------------------------------------------------
@@ -85,19 +124,10 @@
     - name: "Alarme ouverture garage"
       unique_id: alarme_ouverture_garage
       device_class: garage_door
+      variables:
+        src_a: binary_sensor.contact_garage_1
+        src_b: binary_sensor.contact_garage_2
 
-      state: >
-        {{ is_state('binary_sensor.contact_garage_1', 'on')
-           or is_state('binary_sensor.contact_garage_2', 'on') }}
+      state: *ouverture_entree_state
 
-      attributes:
-        source_a: >
-          {{ states('binary_sensor.contact_garage_1') }}
-
-        source_b: >
-          {{ states('binary_sensor.contact_garage_2') }}
-
-        divergence: >
-          {% set a = states('binary_sensor.contact_garage_1') %}
-          {% set b = states('binary_sensor.contact_garage_2') %}
-          {{ a in ['on', 'off'] and b in ['on', 'off'] and a != b }}
+      attributes: *ouverture_entree_attributes
