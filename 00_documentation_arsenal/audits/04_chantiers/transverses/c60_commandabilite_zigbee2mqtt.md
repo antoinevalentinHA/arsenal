@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) ; analyse fusionnée (#893) ; lot 2-A (correctif runtime et contrôle CI N8) livré en PR indépendante, **non encore déployé** : la conclusion défavorable reste opposable jusqu'à son déploiement et sa relecture sur le runtime.**
+- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) ; analyse fusionnée (#893) ; lot 2-A (correctif runtime et contrôle CI N8) fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03**, ce qui lève la conclusion défavorable du §5.9 ; reste du lot 2 livré : inventaire et classement (§5.11), contrat bouclage v2.4.0 (RBC-1 à RBC-3), gardes de convenance identifiées ; arbitrages A12 à A15 à rendre avant le lot 3 (§7.4).**
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
@@ -125,7 +125,7 @@ Reprises telles quelles du contrat de résilience : `mode: single`, garde `syste
 
 ### 5.4 Gardes de sécurité et gardes de convenance (arbitrage A3)
 
-- **Deux classes de gardes** (contrat R-Z2M-7). Les **gardes de sécurité** (panne secteur, démarrage `systeme_stable`, bornes anti-boucle, et toute garde qu'un contrat de domaine qualifiera comme telle ; l'analyse alarme du §5.9 n'en ajoute **aucune**, et recommande au contraire de ne pas faire de l'armement une garde, arbitrage A10) restent **opposables sans limite de durée**. Les **gardes de convenance** (transaction de consigne chauffage ou ECS en vol, helpers à identifier au lot 2, cf. [C59](../ecs/c59_retry_transactionnel_ecs.md)) **reportent** l'échelon.
+- **Deux classes de gardes** (contrat R-Z2M-7). Les **gardes de sécurité** (panne secteur, démarrage `systeme_stable`, bornes anti-boucle, et toute garde qu'un contrat de domaine qualifiera comme telle ; l'analyse alarme du §5.9 n'en ajoute **aucune**, et recommande au contraire de ne pas faire de l'armement une garde, arbitrage A10) restent **opposables sans limite de durée**. Les **gardes de convenance** (transaction de consigne chauffage ou ECS en vol, identifiées au §5.11.3, cf. [C59](../ecs/c59_retry_transactionnel_ecs.md)) **reportent** l'échelon.
 - **Seul le report de convenance est borné à 5 minutes.** À l'échéance, l'échelon est exécuté et le report forcé journalisé : pendant l'incident, la livraison broker → abonnés est elle-même suspecte, attendre la fin d'une transaction qui ne peut peut-être pas aboutir n'a pas de sens au-delà de quelques minutes. **Ce délai n'est pas une dérogation générale aux protections d'Arsenal** : il ne lève jamais une garde de sécurité. Une garde non classée est traitée comme une garde de sécurité.
 - **Reprise à la levée** : une tentative arrêtée par une garde, ou reportée, reprend à la levée de la garde ou à l'échéance du report, sans attendre une nouvelle transition (contrat R-Z2M-8). Recouvrement avec C56 : §5.8.
 
@@ -171,15 +171,15 @@ Pour une même situation, un domaine peut donc être réveillé plusieurs fois. 
 **Convergence dans les deux sens, sans duplication.** Le domaine n'écrit aucune règle nouvelle. Il ajoute **un déclencheur** à ses automatisations de décision existantes :
 - bouclage : la transition N2 KO → OK devient un déclencheur secondaire de `10260000000004` (sous condition `bouclage_autorise == on`) **et** de `10260000000005` (sous condition `bouclage_autorise == off`), sur le patron exact de `systeme_stable → on`. La règle de décision reste `binary_sensor.bouclage_autorise`, seule source.
 
-**Classement des domaines consommateurs** (inventaire exhaustif au lot 2, contrôlé en CI) :
+**Classement des domaines consommateurs** (principe ; inventaire du lot 2 au §5.11, contrôle CI au lot 3) :
 
-| Classe | Comportement au rétablissement de N2 | Exemples à confirmer |
+| Classe | Comportement au rétablissement de N2 | Exemples (confirmés au §5.11) |
 |---|---|---|
 | Maintien conditionnel | Réévaluation par ses propres automatisations de décision | Bouclage AUTO, VMC, éclairage du séjour |
 | Impulsion / commande ponctuelle | Aucune action, jamais de rejeu | Sirène, cycle manuel de bouclage, power-cycle Netatmo |
 | Commande utilisateur directe | Aucune action | Bascules UI brutes (souveraineté UI, contrat bouclage) |
 
-**N3 — rétablissement partiel (arbitrage A8 rendu).** N2 peut revenir alors qu'un équipement reste injoignable. La vérification de convergence **relève du domaine bouclage, non de la chaîne de remédiation**. Elle compare l'état rapporté par la prise à la **décision métier courante au moment de la vérification** (`bouclage_autorise` relu à cet instant), jamais à la décision qui a motivé la commande, potentiellement obsolète. En cas de non-convergence après 60 s : une ligne de journal et une notification persistante, **sans nouvelle tentative automatique dans le périmètre de C60**. Elle sera écrite au contrat bouclage (lot 2).
+**N3 — rétablissement partiel (arbitrage A8 rendu).** N2 peut revenir alors qu'un équipement reste injoignable. La vérification de convergence **relève du domaine bouclage, non de la chaîne de remédiation**. Elle compare l'état rapporté par la prise à la **décision métier courante au moment de la vérification** (`bouclage_autorise` relu à cet instant), jamais à la décision qui a motivé la commande, potentiellement obsolète. En cas de non-convergence après 60 s : une ligne de journal et une notification persistante, **sans nouvelle tentative automatique dans le périmètre de C60**. Écrite au contrat bouclage v2.4.0 (RBC-3, lot 2).
 
 ### 5.7 Journalisation et notifications (arbitrage A4)
 
@@ -318,6 +318,54 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | D-MVT-1 | Mouvements | La normalisation N1 des mouvements (`12_template_sensors/mouvements/capteurs_base.yaml`) ramène une source indisponible à `off`, sans maintien : une occupation `on` au moment d'une coupure produit un front `off → on` au retour. Sans conséquence relevée en `armed_away` (§5.9.1) ; effet sur les autres consommateurs (éclairage sur mouvement) non instruit | Candidate, à qualifier par le domaine ; le maintien n'est pas transposable tel quel à une occupation, qui est transitoire |
 | D-TRV-1 | Transverse | 31 gabarits de `12_template_sensors` lisent `last_changed`, dont 13 en chauffage et 4 en météo. Beaucoup portent sur des entités non MQTT ou sur des durées d'état légitimes | Candidat, non qualifié ; à instruire si le principe est élevé en doctrine |
 
+### 5.11 Inventaire et classement des domaines consommateurs (lot 2)
+
+**Méthode.** Relevé du 2026-12-03 sur le dépôt. Parc : 73 appareils au miroir versionné de Zigbee2MQTT ([`configuration.example.yaml`](../../../../zigbee2mqtt/configuration.example.yaml)). Écrivains : services appelés sur les entités commandables dans `10_scripts/` et `11_automations/`, plus les publications directes sur `zigbee2mqtt/*/set`. L'UI (`18_lovelace/`, `19_button_card_templates/`) relève de la classe « commande utilisateur directe ». Les appareils seulement observés (contacts, mouvements, capteurs météo, boutons en entrée) n'ont pas de commande à réévaluer : leurs effets au retour relèvent du §5.10.
+
+#### 5.11.1 Actionneurs Zigbee commandés par le runtime
+
+| Actionneur | Écrivains runtime | Classe | Au rétablissement de N2 |
+|---|---|---|---|
+| `switch.prise_bouclage` | `10260000000004` / `…0005` (AUTO), `script.bouclage_ecs_5_minutes` (cycle manuel, appelé aussi par la désinfection ECS), `…0002` (fin de cycle) | **Maintien conditionnel** (AUTO) ; impulsion bornée (cycle manuel) | **Réévalué** (contrat bouclage v2.4.0, RBC-1 à RBC-3) ; cycle manuel jamais rejoué |
+| `switch.vmc_l1` / `switch.vmc_l2` | `10190000000001` (gestion, sur changement de décision, `systeme_stable`), scripts VMC, `10190000000003` (watchdog), `10190000000004` (synchronisation) | **Maintien conditionnel** ; N3 déjà observable (`binary_sensor.vmc_conformite_decision`, notification de non-conformité à 3 min) | Candidat (A12) ; aujourd'hui, réapplication seulement au prochain changement de décision ou au démarrage |
+| `switch.prise_jardin` | Activation matin et soir (`10070000000001`, `…0003`, sur cycles binaires), extinction (`…0004`, échéances, démarrage, rechargement), bouton cuisine, scripts | Maintien conditionnel (cycle actif) ; commande utilisateur (bouton) | Candidat de faible enjeu (A12) |
+| `switch.prise_lampe_sejour` | Allumage sur mouvement (`10070000000014`), extinctions sur échéance et luminosité (`…0015`, `…0035`, démarrage, rechargement), scénario du soir | Réaction événementielle (allumage) ; maintien conditionnel (extinction échue) | Allumage : jamais rejoué. Extinction : candidat de faible enjeu (A12) |
+| `switch.lumiere_entree`, `switch.lumiere_garage` | Allumage sur mouvement (`10070000000026`), extinction sur échéance (`…0027`, démarrage, rechargement), boutons, simulation de présence (`…0028`) | Réaction événementielle ; maintien conditionnel (extinction, simulation) | Idem |
+| `switch.prise_sejour_baies_vitrees` (guirlande) | `10070000000018` / `…0019` (mouvement séjour) | Réaction événementielle | Jamais rejoué |
+| `switch.prise_lampe_parents` | Simulation de présence | Maintien conditionnel (plage) | Candidat de faible enjeu (A12) |
+| `switch.prise_lampe_chambre_enfants` | Bascule par bouton (`toggle_chambre_enfants`) | Commande utilisateur directe | Jamais rejouée |
+| `switch.prise_sejour_placard` | `10080000000005` (extinction après cycle borné) | Impulsion bornée | Jamais rejouée |
+| `switch.prise_chambre_enfants`, `switch.prise_salle_de_jeux` | Redémarrage des stations Netatmo (`10160000000007` et suivantes) | Impulsion (power-cycle) | Jamais rejouée |
+| `switch.prise_palier` | Escalade power-cycle du pont iDiamant (`10120000000030`) | Impulsion (power-cycle) | Jamais rejouée |
+| `switch.prise_box` | `script.redemarrage_box` | Impulsion (power-cycle) | Jamais rejouée |
+| Sirène (`zigbee2mqtt/sirene/set`) | Scripts sirène (contrat alarme 70) | Impulsion (en l'état du contrat, §5.9.3) | Jamais rejouée ; classement relevant de l'alarme (D-ALM-2) |
+
+Hors inventaire : `switch.deshumidificateur` est un SwitchBot, et non un appareil Zigbee (la prise Zigbee du déshumidificateur ne sert qu'à la mesure). Les prises sans écrivain runtime (réfrigérateur, onduleur, lave-vaisselle, buanderie, cage d'escalier, salle de bain enfants) n'ont aucun écrivain runtime.
+
+#### 5.11.2 Conclusion du classement
+
+- **Seul le bouclage AUTO est réévalué dans C60** (RBC-1 à RBC-3). C'est le domaine des deux incidents, et le seul dont la perte est à la fois silencieuse et quotidienne.
+- La **VMC** est le candidat le plus fondé : même mode de perte, enjeu réel, et une vérification N3 déjà en place. Son traitement, comme celui des candidats de faible enjeu (éclairage échu, jardin, simulation de présence), est soumis à l'arbitrage A12. Il ne fait pas partie du lot 3 par défaut, ce qui est conforme au §9 (contrôle N3 généralisé, décidé sur constat).
+- Les impulsions, réactions événementielles et commandes utilisateur ne sont **jamais** rejouées (R-Z2M-9).
+
+#### 5.11.3 Gardes de convenance : transactions MQTT en vol
+
+Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler impose de l'écrire avant la publication et de le vider à toute fin de transaction ([`consommation_ack.md`](../../../contrats/boiler/consommation_ack.md) §3) ; les registres repartent vides au démarrage (`initial: ""`).
+
+| Registre | Transaction |
+|---|---|
+| `input_text.boiler_req_heating_set_temperature` | Consigne de chauffage |
+| `input_text.boiler_req_heating_set_curve_shift` | Décalage de courbe de chauffe |
+| `input_text.boiler_req_heating_set_curve_slope` | Pente de courbe de chauffe |
+| `input_text.boiler_req_dhw_set_setpoint` | Consigne ECS |
+| `input_text.nas_admission_req_audit` | Audit NAS (C51) |
+| `input_text.nas_admission_req_release_diff` | Release diff NAS (C51) |
+
+- Le contrat de résilience cite la consigne de chauffage ou d'ECS (R-Z2M-7) ; les deux transactions NAS passent par le même broker et sont proposées dans la même classe (A13).
+- **Risque connu, borné par construction** : un registre peut rester plein après une publication refusée (incident ECS déjà rencontré : publication refusée par le broker, registre jamais vidé). Le report de convenance étant borné à 5 minutes (R-Z2M-7), un registre figé ne bloque jamais la remédiation au-delà.
+- Non retenus : `input_boolean.chauffage_retry_pending` et `input_boolean.ecs_retry_pending` (une relance programmée n'est pas une transaction en vol ; elle aboutira après le rétablissement) ; `input_boolean.chauffage_application_en_cours` et `input_boolean.ecs_pipeline_en_cours` (portée plus large que la transaction MQTT, attentes incluses) ; les transactions SwitchBot (hors MQTT).
+- La déclaration des gardes au registre de résilience est faite au lot 3 (R-Z2M-7).
+
 ---
 
 ## 6. Lots
@@ -326,9 +374,9 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 |---|---|---|
 | **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé et relu sur le runtime le 2026-12-03 |
 | **1** ✅ | **Livré** : contrat de résilience v3.6, §7.1, R-Z2M-1 à R-Z2M-10. Contenu : axe N2 de l'exception Zigbee2MQTT, règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
-| **2** | Inventaire et classement des domaines consommateurs ; amendements des contrats concernés (bouclage d'abord) ; **analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité** ; identification des helpers de transaction en vol | Lot 1. **Analyse alarme livrée (§5.9)** ; le reste est en cours |
-| **2-A** | **Correctif du domaine ouvertures** désigné par le §5.9.2 : mise en conformité de `ouvrants_entree.yaml` avec [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md), lu avec l'invariant N1 de `global.md` §2.2 ; contrôle CI comportemental (`check_alarme_contracts.py`, N8). **Contrat inchangé** (A9). Porté par le domaine ouvertures, hors chaîne de remédiation, en PR indépendante | A9 rendu ; **préalable impératif** au lot 3. **Livré** : runtime et CI en PR indépendante. Reste : fusion, déploiement (rechargement des entités template), relecture des attributs `contribution_a` / `contribution_b` sur le runtime |
-| **3** | Runtime : sonde, état persistant, extension de `10120000000010`, événement, déclencheurs de réévaluation du bouclage, contrôle N3 du bouclage, carte UI ; règles CI nouvelles | Lots 1–2 ; **lot 2-A déployé**, ce qui lève la conclusion défavorable du §5.9 |
+| **2** ✅ | Inventaire et classement des domaines consommateurs (§5.11) ; amendement du contrat bouclage (v2.4.0 : RBC-1 à RBC-3) ; analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité (§5.9) ; identification des gardes de convenance (§5.11.3) | Lot 1. **Livré** : analyse alarme (#893) ; inventaire, contrat bouclage et gardes de convenance (PR du reste du lot 2) |
+| **2-A** | **Correctif du domaine ouvertures** désigné par le §5.9.2 : mise en conformité de `ouvrants_entree.yaml` avec [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md), lu avec l'invariant N1 de `global.md` §2.2 ; contrôle CI comportemental (`check_alarme_contracts.py`, N8). **Contrat inchangé** (A9). Porté par le domaine ouvertures, hors chaîne de remédiation, en PR indépendante | ✅ Fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03** |
+| **3** | Runtime : sonde, état persistant, extension de `10120000000010` (dont gardes de convenance du §5.11.3), événement, RBC-1 à RBC-3 du contrat bouclage, carte UI ; règles CI nouvelles (dont contrôle du classement du §5.11) | Lots 1, 2 et 2-A ✅ ; arbitrages A12 à A15 (§7.4) |
 | **4** | Déploiement, scénarios du §7, clôture (§8) | Lot 3 |
 
 ---
@@ -366,6 +414,16 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | A10 | **Validé** : l'armement de l'alarme ne constitue pas, **à lui seul**, une garde bloquante de la remédiation. Constat consigné : indisponibilité silencieuse de la capacité d'actionnement de la sirène ; distinction examinée entre non-rejeu d'une commande passée et actionnement sur une condition d'alarme encore active au rétablissement (§5.9.3, D-ALM-1, D-ALM-2) |
 | A11 | **Validé** : hors périmètre C60 ; anomalie métier du faux épisode pluvieux **consignée formellement**, indépendamment du défaut matériel du détecteur (§5.9.4, D-PLU-1) |
 | — | Instruction du principe « le retour de disponibilité d'une observation n'est pas une nouvelle observation du monde physique », de portée possiblement transverse, **sans dériver du périmètre de C60** : dettes connexes identifiées et consignées, non résolues ici (§5.10) |
+
+
+### 7.4 À rendre avant le lot 3 (issus du reste du lot 2)
+
+| # | Question | Recommandation |
+|---|---|---|
+| **A12** | La réévaluation au rétablissement de N2 s'étend-elle, dans C60, à d'autres maintiens conditionnels que le bouclage (VMC ; éclairage échu, jardin, simulation de présence) ? | **Non dans C60** : bouclage seul au lot 3, conformément au §9. La VMC est le premier candidat, à décider sur constat après S8 ; sa non-conformité est déjà signalée en 3 min, contrairement à celle du bouclage |
+| **A13** | Les transactions NAS (`nas_admission_req_audit`, `…_release_diff`) sont-elles des gardes de convenance, au même titre que les consignes chauffage et ECS ? | **Oui** : même broker, même perte en cas de redémarrage, même borne de 5 min |
+| **A14** | Points de resynchronisation du bouclage : un état imposé par l'UI peut-il être réaligné au rétablissement de N2 (RBC-1), comme il l'est déjà au démarrage ? | **Oui**, exception bornée et énumérée au contrat bouclage v2.4.0 (§ Règle inter-domaines). Sans elle, la réévaluation ne pourrait pas distinguer un état imposé par l'UI d'une commande perdue, et le défaut des deux incidents subsisterait |
+| **A15** | Rattrapage sur `automation_reloaded` borné à 2 minutes après le passage de N2 à `verifiee` (RBC-2), plutôt qu'à chaque rechargement sous N2 vérifiée ? | **Oui** : la borne couvre la seule fenêtre où une transition a pu être manquée, et évite qu'un déploiement ordinaire réaligne l'actionneur contre l'UI. Elle précise R-Z2M-9 sans en changer l'objet |
 
 ---
 
