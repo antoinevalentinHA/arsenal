@@ -1,7 +1,7 @@
 # 🧠 ARSENAL — CONTRAT NORMATIF · ECS — BOUCLAGE
 
-**Version :** 2.3.1  
-**Statut :** Actif  
+**Version :** 2.4.0  
+**Statut :** Actif — § Rétablissement de la communication Zigbee2MQTT : contrat en avance sur le runtime, implémentation au lot 3 du chantier C60  
 **Rupture :** Abandon des plages horaires au profit d'un maintien conditionnel opportuniste (AUTO) + cycle manuel borné par timer (5 min)  
 **Migration :** `binary_sensor.bouclage_autorise` conservé — migrations sémantiques contrôlées :
 - v1 → v2 : plage horaire + présence → disponibilité thermique + présence unifiée
@@ -279,11 +279,13 @@ Conséquence normative :
 - `automation 10260000000004` — Bouclage AUTO : démarrage → ON  
   Déclencheur : front montant de `binary_sensor.bouclage_autorise`  
   Déclencheur secondaire : `input_boolean.systeme_stable → on` (re-synchronisation post-boot, sous condition `bouclage_autorise == on`)  
+  Déclencheurs de réévaluation au rétablissement de la communication Zigbee2MQTT : RBC-1 et RBC-2 (§ Rétablissement, C60)  
   **Règle : ne teste jamais `input_boolean.bouclage_ecs_5_minutes_en_cours`. Le cycle manuel ne constitue pas un verrou d'entrée AUTO.**
 
 - `automation 10260000000005` — Bouclage AUTO : extinction → OFF  
   Déclencheur : front descendant de `binary_sensor.bouclage_autorise`  
-  Déclencheur secondaire : `input_boolean.systeme_stable → on` (re-synchronisation post-boot, sous condition `bouclage_autorise == off`)
+  Déclencheur secondaire : `input_boolean.systeme_stable → on` (re-synchronisation post-boot, sous condition `bouclage_autorise == off`)  
+  Déclencheurs de réévaluation au rétablissement de la communication Zigbee2MQTT : RBC-1 et RBC-2, **sous condition supplémentaire qu'aucun cycle manuel ne soit en cours** (§ Rétablissement, C60)
 
 - `script.bouclage_ecs_5_minutes` → ON + flag
   **Règle : indépendant de `input_boolean.bouclage_auto_active`. Un cycle manuel reste déclenchable même lorsque le sous-système AUTO est désarmé.**
@@ -302,6 +304,9 @@ Listées ici pour la traçabilité (rattachement ID ↔ rôle). Elles n'écriven
 
 - `automation 10260000000007` — Purge flag manuel au démarrage : `systeme_stable → on` + timer idle + flag `on` → flag `off`.  
   Statut : **PURGE D'ÉTAT LOGIQUE (flag)** — ne touche jamais `switch.prise_bouclage`, conformément au § Flag.
+
+- Vérification de convergence N3 (RBC-3, § Rétablissement ; identifiant attribué au lot 3 de C60).  
+  Statut : **OBSERVABILITÉ** — compare, journalise et notifie ; n'écrit jamais l'actionneur.
 
 > **Note de réconciliation post-boot.** Les automations AUTO (`…0004` / `…0005`) re-synchronisent l'actionneur sur `bouclage_autorise` au démarrage via le déclencheur `input_boolean.systeme_stable → on`. Ce mécanisme matérialise le maintien conditionnel après redémarrage ; il est distinct de la purge du flag (`…0007`), qui ne touche pas l'actionneur.
 
@@ -331,6 +336,8 @@ Conséquences :
 - aucune lutte d'autorité,
 - aucune oscillation corrective,
 - aucune reprise de main automatique.
+
+**Points de resynchronisation (exception bornée).** Le maintien conditionnel AUTO réaligne l'actionneur sur `binary_sensor.bouclage_autorise` en des points limitativement énumérés : le démarrage (`systeme_stable → on`, existant) et le rétablissement de la communication Zigbee2MQTT (RBC-1, avec son rattrapage RBC-2, § Rétablissement). En ces seuls points, un état imposé par l'UI peut être réaligné, comme il l'est déjà au démarrage. Hors de ces points, la règle ci-dessus est inchangée : ECS ne corrige jamais un état imposé par l'UI.
 
 ---
 
@@ -410,6 +417,65 @@ Justification de l'indépendance du cycle manuel :
 
 ---
 
+## 🔌 RÉTABLISSEMENT DE LA COMMUNICATION ZIGBEE2MQTT (C60)
+
+**Origine.** Les 2026-11-24→26 et 2026-12-02→03, Zigbee2MQTT a cessé de recevoir les commandes de HA sans qu'aucun signal ne le révèle. Le bouclage AUTO agit sur front de `bouclage_autorise` : la commande émise pendant la perte était perdue, et la décision n'était plus jamais rejouée avant un nouveau front ou un redémarrage. Le contrat de résilience ([`resilience_integrations.md`](resilience_integrations.md) §7.1, R-Z2M-1 à R-Z2M-10) définit l'**état N2** (communication effective avec le pont : `verifiee`, `perdue`, `indeterminee`), et laisse au domaine son classement et sa vérification de N3 (R-Z2M-9).
+
+**Implémentation : lot 3 du chantier [C60](../audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md).** Jusque-là, le runtime ne porte ni RBC-1, ni RBC-2, ni RBC-3.
+
+### Classement (R-Z2M-9)
+
+| Objet | Classe | Au rétablissement de N2 |
+|---|---|---|
+| Bouclage AUTO (`binary_sensor.bouclage_autorise`) | **Maintien conditionnel** | Réévalué par `10260000000004` et `10260000000005` |
+| Cycle manuel 5 min (`script.bouclage_ecs_5_minutes`) | **Impulsion bornée** | **Jamais rejoué** ; jamais interrompu par la réévaluation |
+| Toggle UI brut | **Commande utilisateur directe** | **Jamais rejoué** |
+
+### Réévaluation
+
+> **RBC-1 — déclencheur de rétablissement.** La transition de l'état N2 **vers `verifiee`, depuis toute autre valeur**, est un déclencheur secondaire de `10260000000004` et de `10260000000005`, sur le patron exact de `systeme_stable → on`.
+
+> **RBC-2 — rattrapage après rechargement.** L'événement `automation_reloaded` est un déclencheur secondaire des deux mêmes automatisations, **sous condition que l'état N2 soit `verifiee` et qu'il le soit devenu depuis moins de 2 minutes**. Un rechargement détruit et recrée les déclencheurs : une transition N2 survenue dans cette fenêtre n'a pas d'auditeur. La borne de 2 minutes est un **compromis borné entre convergence et souveraineté de l'UI**, et **non une garantie de rattrapage exhaustif** (R-Z2M-9) : elle couvre le cas d'un rechargement concomitant du rétablissement, et un rechargement ordinaire, loin de tout rétablissement, ne réaligne pas l'actionneur. Une transition manquée par un rechargement survenu plus de 2 minutes après le passage à `verifiee` n'est rattrapée qu'au point de resynchronisation suivant : prochain front de `bouclage_autorise`, prochain démarrage ou prochaine transition de N2.
+
+Règles communes :
+
+- la décision reste **exclusivement** `binary_sensor.bouclage_autorise` : aucune règle métier n'est ajoutée ni dupliquée ;
+- les conditions existantes s'appliquent : `10260000000004` sous `bouclage_autorise == on`, `10260000000005` sous `bouclage_autorise == off` ;
+- **idempotence** : l'actionneur n'est commandé que si son état diffère de la décision. Plusieurs réveils pour une même situation (RBC-1, RBC-2, `systeme_stable`) produisent au plus une commande effective ;
+- `10260000000004` ne teste jamais le flag de cycle manuel (invariant inchangé) ;
+- **sur RBC-1 et RBC-2, `10260000000005` ne coupe pas l'actionneur pendant un cycle manuel** : un cycle manuel ne s'achève qu'à la fin de son timer (machine d'état, transition 4). La garde porte sur `timer.bouclage_ecs_5_minutes` **et** sur `input_boolean.bouclage_ecs_5_minutes_en_cours`, et elle est évaluée **au moment de la commande**, dans la même condition que l'état de la prise, et non au déclenchement (voir *Concurrence avec le cycle manuel*) ;
+- le déclencheur `systeme_stable → on` existant est la **resynchronisation post-démarrage préexistante** admise sans condition sur N2 par R-Z2M-9 (contrat de résilience v3.7). La réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee`, qui est un cas de RBC-1 ;
+- la chaîne de remédiation **n'écrit jamais** `switch.prise_bouclage` ; l'événement de clôture d'épisode n'est **pas** un déclencheur du domaine (R-Z2M-9) ;
+- chaque réévaluation provoquée par RBC-1 ou RBC-2 fait l'objet d'une ligne de journal (`logbook.log`), qui indique si une commande a été émise ;
+- les comportements nominaux sont **inchangés** : front de `bouclage_autorise`, `systeme_stable`, cycle manuel et fin de cycle gardent leurs déclencheurs, leurs conditions et leurs actions. La garde du cycle manuel ne s'applique qu'aux déclencheurs RBC-1 et RBC-2.
+
+**Concurrence avec le cycle manuel.** `script.bouclage_ecs_5_minutes` démarre le timer, puis lève le flag, puis allume la prise. Une prise allumée par le cycle manuel implique donc un timer déjà actif. Avec une garde évaluée au moment de la commande, sur la prise, le timer et le flag ensemble :
+
+| Ordre d'exécution | Résultat |
+|---|---|
+| Cycle manuel lancé avant la réévaluation | Timer actif, garde fermée : aucune coupure |
+| Réévaluation achevée avant le lancement du cycle | Coupure, puis allumage par le cycle : le cycle s'exécute |
+| Réévaluation constatant une prise `off` | Aucune commande, quel que soit le cycle |
+| Garde évaluée avant `timer.start`, coupure publiée après l'allumage du cycle | Seul entrelacement non couvert, de l'ordre de la milliseconde. Il n'est pas silencieux : RBC-3 attend `on` (cycle en cours) et constate la prise `off`, d'où journal et notification persistante |
+
+`10260000000004` n'a pas de conflit avec le cycle manuel : tous deux veulent la prise `on`. La fin de cycle (`10260000000002`) ne coupe que sous `bouclage_autorise == off`, condition sous laquelle `10260000000004` n'agit pas.
+
+### Vérification de convergence N3
+
+> **RBC-3 — vérification, sans nouvelle tentative.** Après une réévaluation provoquée par RBC-1 ou RBC-2, le domaine attend **60 s**, puis compare l'état rapporté par `switch.prise_bouclage` à la **décision courante relue à cet instant**, jamais à celle qui a motivé la commande :
+>
+> - état attendu `on` si `bouclage_autorise == on` ou si un cycle manuel est en cours (`input_boolean.bouclage_ecs_5_minutes_en_cours == on`) ; `off` sinon ;
+> - **conforme, après une commande émise par la réévaluation** : la convergence de l'état rapporté vers l'état commandé établit la commandabilité de la prise **pour cette commande** (N3). Ligne de journal ;
+> - **conforme, sans commande émise** (la prise était déjà dans l'état attendu) : la conformité est constatée, mais elle **ne démontre pas** la commandabilité de la prise (R-Z2M-1, R-Z2M-9). Ligne de journal qui le dit ;
+> - **non conforme**, y compris une prise `unavailable` ou `unknown` : une ligne de journal et une **notification persistante** dédiée, sans notification téléphonique, **sans nouvelle tentative automatique**. La notification est effacée dès que l'état rapporté rejoint la décision courante ;
+> - si l'état N2 n'est plus `verifiee` au moment de la vérification, celle-ci est journalisée comme **non concluante**, sans notification : l'épisode relève alors de la chaîne de remédiation.
+>
+> La vérification **n'écrit jamais** l'actionneur. Un cycle manuel dont la commande a été perdue pendant la panne apparaît comme une non-convergence : c'est un constat, il n'est pas rejoué.
+
+Une réponse au `health_check` établit N2, jamais N3 (R-Z2M-1). RBC-3 n'établit N3 que si la réévaluation a émis une commande et que l'état rapporté a convergé. Même alors, elle porte sur l'**état rapporté par la prise** (relais), pas sur la circulation effective de l'eau, qu'aucune mesure ne constate (la mesure de puissance de la prise actuelle n'est pas fiable).
+
+---
+
 ## 🧠 ORCHESTRATION CLIENT
 
 ### Script client officiel
@@ -454,7 +520,10 @@ Interdits :
 - aucun script ne décide,
 - aucun moteur ECS ne corrige un domaine externe,
 - `input_boolean.bouclage_ecs_5_minutes_en_cours` ne peut jamais survivre à un timer idle,
-- l'automation AUTO de démarrage ne teste jamais le flag de cycle manuel.
+- l'automation AUTO de démarrage ne teste jamais le flag de cycle manuel,
+- le rétablissement de la communication Zigbee2MQTT réévalue le seul maintien conditionnel AUTO ; le cycle manuel et les commandes UI ne sont jamais rejoués (RBC-1, RBC-2),
+- la réévaluation au rétablissement n'interrompt jamais un cycle manuel en cours,
+- la vérification de convergence N3 n'écrit jamais l'actionneur et ne déclenche aucune nouvelle tentative ; une conformité sans commande émise n'est jamais présentée comme une preuve de commandabilité (RBC-3).
 
 `binary_sensor.bouclage_autorise` ne pilote jamais directement l'actionneur.
 Les écrivains habilités sur `switch.prise_bouclage` sont exclusivement :
@@ -485,7 +554,11 @@ Sont strictement interdits :
 - réintroduire `binary_sensor.presence_famille_unifiee` comme composante de `bouclage_autorise` — sa sémantique de périmètre Confort (incluant l'approche) est inappropriée pour qualifier un usage ECS,
 - soumettre le cycle manuel à `input_boolean.bouclage_auto_active` — l'interrupteur ne gouverne que le mode AUTO,
 - utiliser `input_boolean.bouclage_auto_active` pour piloter directement `switch.prise_bouclage` — sa propagation passe exclusivement par `bouclage_autorise` et l'automation 10260000000005,
-- piloter `switch.prise_bouclage` depuis tout script autre que `script.bouclage_ecs_5_minutes`.
+- piloter `switch.prise_bouclage` depuis tout script autre que `script.bouclage_ecs_5_minutes`,
+- rejouer un cycle manuel ou une commande UI au rétablissement de la communication Zigbee2MQTT,
+- fonder la réévaluation sur l'événement de clôture d'épisode de la chaîne de remédiation plutôt que sur l'état N2,
+- retenter automatiquement une commande après une non-convergence N3,
+- réaligner l'actionneur sur `automation_reloaded` hors de la fenêtre de 2 minutes qui suit le passage de N2 à `verifiee`.
 
 ---
 
@@ -539,16 +612,28 @@ Sources officielles :
 | `timer.bouclage_ecs_5_minutes` | Borne temporelle du cycle manuel |
 | `input_boolean.bouclage_ecs_5_minutes_en_cours` | État cycle manuel actif |
 | `switch.prise_bouclage` | État physique actionneur |
+| État N2 Zigbee2MQTT (entité définie au lot 3 de C60, contrat de résilience §7.1) | Communication effective avec le pont : support de RBC-1 et RBC-2 |
+| Notification persistante de non-convergence N3 (lot 3 de C60) | Constat RBC-3 : prise non conforme à la décision courante |
 
 Toute divergence entre état logique et état physique est :
 
 - volontaire,
 - inter-domaine,
-- non corrigée.
+- non corrigée, hors des points de resynchronisation énumérés au § Règle inter-domaines.
+
+Une divergence constatée par RBC-3 après un rétablissement est **signalée**, jamais corrigée automatiquement.
 
 ---
 
 ## 📋 CHANGELOG
+
+### v2.4.0
+- **Origine** : chantier C60, lot 2 (commandabilité Zigbee2MQTT). Deux incidents (2026-11-24→26, 2026-12-02→03) ont privé le foyer du bouclage du matin : la commande AUTO émise pendant la perte de communication avec le pont était perdue, sans rejeu.
+- **§ Rétablissement de la communication Zigbee2MQTT** (nouveau) : classement R-Z2M-9 (AUTO = maintien conditionnel ; cycle manuel = impulsion bornée ; UI = commande directe) ; **RBC-1** (transition N2 → `verifiee` comme déclencheur secondaire de `…0004` / `…0005`) ; **RBC-2** (rattrapage sur `automation_reloaded`, borné à 2 min après le passage à `verifiee` : compromis borné, non garantie de rattrapage exhaustif) ; garde du cycle manuel évaluée au moment de la commande, analyse de concurrence ; **RBC-3** (vérification à 60 s contre la décision courante ; une conformité sans commande émise ne démontre pas la commandabilité ; journal et notification persistante, sans nouvelle tentative). Cohérence normative assurée avec le contrat de résilience v3.7 (R-Z2M-9).
+- **§ Écrivains officiels** : `…0004` et `…0005` gagnent RBC-1 et RBC-2 ; `…0005` ne coupe pas pendant un cycle manuel sur ces déclencheurs ; ajout de la vérification RBC-3 parmi les automatisations non écrivaines.
+- **§ Règle inter-domaines** : énumération limitative des points de resynchronisation (démarrage, existant ; rétablissement de N2) où un état imposé par l'UI peut être réaligné. Hors de ces points, règle inchangée.
+- **§ Invariants, § Interdits, § Observabilité** : compléments correspondants.
+- **Statut** : contrat en avance sur le runtime ; implémentation au lot 3 de C60. Aucun changement de runtime dans cette révision.
 
 ### v2.3.1
 - **Réalignement documentaire sur le runtime (R — aucun changement de comportement).** Le runtime est la référence ; seul le contrat est corrigé.
