@@ -1,0 +1,80 @@
+# ==========================================================
+# 🧠 ARSENAL — SCRIPTS
+#     Zigbee2MQTT — moyen d'essai de la sonde N2 (R-Z2M-11)
+# ==========================================================
+#
+# 📌 STATUT
+#     Moyen d'essai contractuel : resilience_integrations.md
+#     v3.8 §7.1.7 (R-Z2M-11) ; chantier C60, lot 3a.
+#
+# 🎯 RÔLE
+#     Armer ou désarmer binary_sensor.zigbee2mqtt_essai_sonde,
+#     par l'événement zigbee2mqtt_essai_commande. Pendant
+#     l'essai, la sonde publie une transaction volontairement
+#     non corrélée : la sonde échoue par le chemin réel de
+#     corrélation, et l'état N2 passe à `perdue` en 2 sondes.
+#
+# 🧱 GARANTIES
+#     - Non persistant : le binaire est forcé à `off` au
+#       démarrage et au rechargement des modèles.
+#     - Borné : expiration automatique à 8 min (auto_off),
+#       doublée d'un contrôle intrinsèque par la sonde.
+#     - Non prolongeable : le démarrage est refusé si un essai
+#       est déjà actif ; seul un nouveau geste, après la fin,
+#       arme un nouvel essai.
+#     - Démarrage refusé si N2 n'est pas `verifiee` ou si
+#       systeme_stable n'est pas `on` : un essai ne se superpose
+#       ni à un incident réel, ni au démarrage.
+#     - Aucune garde, aucune borne de remédiation n'est levée
+#       par un essai (R-Z2M-11).
+#     - Chaque geste, accepté ou refusé, est journalisé. Les
+#       débuts et fins d'essai effectifs sont journalisés par
+#       l'automatisation de journal N2.
+# ==========================================================
+
+zigbee2mqtt_essai_sonde_demarrer:
+  alias: "Système - Zigbee2MQTT essai sonde N2 - démarrer"
+  description: >
+    Arme l'essai de la sonde N2 pour 8 min au plus : la sonde publie une
+    transaction non corrélée et échoue. Refusé si un essai est déjà actif,
+    si N2 n'est pas verifiee ou si systeme_stable n'est pas on.
+  mode: single
+  max_exceeded: silent
+  icon: mdi:flask-outline
+  sequence:
+    - variables:
+        essai_actif: "{{ is_state('binary_sensor.zigbee2mqtt_essai_sonde', 'on') }}"
+        n2: "{{ states('sensor.zigbee2mqtt_communication_effective') }}"
+        stable: "{{ is_state('input_boolean.systeme_stable', 'on') }}"
+    - if:
+        - condition: template
+          value_template: "{{ not essai_actif and n2 == 'verifiee' and stable }}"
+      then:
+        - event: zigbee2mqtt_essai_commande
+          event_data:
+            action: demarrer
+            cause: operateur
+      else:
+        - service: logbook.log
+          data:
+            name: "Zigbee2MQTT N2 [ESSAI]"
+            message: >
+              axe=n2 op=essai_refuse essai=oui
+              motif={{ 'essai_deja_actif' if essai_actif
+                       else ('n2_' ~ n2 if n2 != 'verifiee' else 'systeme_instable') }}
+
+zigbee2mqtt_essai_sonde_arreter:
+  alias: "Système - Zigbee2MQTT essai sonde N2 - arrêter"
+  description: >
+    Désarme l'essai de la sonde N2. Sans effet si aucun essai n'est actif.
+  mode: single
+  max_exceeded: silent
+  icon: mdi:flask-off-outline
+  sequence:
+    - condition: state
+      entity_id: binary_sensor.zigbee2mqtt_essai_sonde
+      state: "on"
+    - event: zigbee2mqtt_essai_commande
+      event_data:
+        action: arreter
+        cause: operateur

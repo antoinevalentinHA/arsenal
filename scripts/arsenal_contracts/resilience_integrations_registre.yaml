@@ -501,6 +501,29 @@ integrations:
       motif: "Disponibilité native via bridge MQTT ; action addon_restart inline ; ne suit pas le canon d'âge."
       reload_direct_autorise: true
       invariants_applicables: [backoff, plafond, anti_boucle, garde_systeme_stable, observabilite]
+    # ------------------------------------------------------
+    # AXE N2 — communication effective avec le pont (contrat §7.1,
+    # v3.8 ; chantier C60). Lot 3a : OBSERVATION SEULE. Décision et
+    # action (extension de 10120000000010, gardes R-Z2M-7, slugs
+    # des add-ons) : lot 3b. Contrôle CI : R21.
+    # ------------------------------------------------------
+    axe_communication_effective:
+      statut: observation_seule
+      fichier_observation: 12_template_sensors/system/integrations/zigbee2mqtt_communication.yaml
+      etat_n2: sensor.zigbee2mqtt_communication_effective
+      derniere_reponse: sensor.zigbee2mqtt_health_check_reponse
+      horodatage_reponse_correlee: sensor.zigbee2mqtt_communication_derniere_reponse
+      moyen_essai: binary_sensor.zigbee2mqtt_essai_sonde
+      duree_essai_min: 8
+      evenement_sonde: zigbee2mqtt_sonde_resultat
+      evenement_essai: zigbee2mqtt_essai_commande
+      topic_requete: zigbee2mqtt/bridge/request/health_check
+      topic_reponse: zigbee2mqtt/bridge/response/health_check
+      scripts_essai: [script.zigbee2mqtt_essai_sonde_demarrer, script.zigbee2mqtt_essai_sonde_arreter]
+      fichier_scripts_essai: 10_scripts/system/zigbee2mqtt_essai_sonde.yaml
+      # IDs attribués par l'opérateur le 2026-12-03 (C60, lot 3a).
+      sonde:   { id: "10120000000033", alias: "Système - Zigbee2MQTT sonde N2", fichier: 11_automations/system/zigbee2mqtt_communication.yaml }
+      journal: { id: "10120000000034", alias: "Système - Zigbee2MQTT journal N2", fichier: 11_automations/system/zigbee2mqtt_communication.yaml }
     exceptions_temporaires: []
 
   # ========================================================

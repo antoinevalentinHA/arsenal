@@ -1,0 +1,236 @@
+# ==========================================================
+#  🧠 ARSENAL — AUTOMATIONS :
+#     Zigbee2MQTT — communication effective avec le pont (N2)
+#     Couche OBSERVATION — sonde et journal
+#
+#  IDs : 10120000000033 (sonde) · 10120000000034 (journal)
+#        attribués par l'opérateur le 2026-12-03 (C60, lot 3a)
+# ----------------------------------------------------------
+#  🎯 RÔLE
+#     Observer N2 sans jamais agir : aucune remédiation, aucun
+#     actionneur. La décision et l'action (extension de la
+#     chaîne 10120000000010) relèvent du lot 3b de C60.
+#
+#  📐 CONTRAT — resilience_integrations.md v3.8 §7.1
+#     - R-Z2M-2  : sonde toutes les 60 s, transaction propre à
+#                  Arsenal, réponse corrélée attendue 10 s.
+#                  Cadence dérogatoire motivée (§7.1.2) ; elle
+#                  n'appartient pas à la couche décision
+#                  (invariant 10, R-AXE3-5).
+#     - R-Z2M-3  : l'état N2 est agrégé par
+#                  sensor.zigbee2mqtt_communication_effective,
+#                  à partir de l'événement émis ici.
+#     - R-Z2M-10 : chaque sonde en échec et chaque transition de
+#                  N1 ou de N2 écrit une ligne logbook.log sans
+#                  entity_id ; les sondes réussies ne sont pas
+#                  journalisées une à une.
+#     - R-Z2M-11 : pendant un essai, la sonde publie une
+#                  transaction volontairement non corrélée et
+#                  attend son ÉCHO. Écho reçu : échec simulé
+#                  (essai=oui), la communication réelle est
+#                  établie. Pas d'écho : échec RÉEL (essai=non),
+#                  même pendant l'essai. La fin de la simulation
+#                  n'est donc jamais confondue avec la fin d'un
+#                  incident.
+#
+#  🧱 CORRÉLATION
+#     La réponse est lue sur sensor.zigbee2mqtt_health_check_reponse,
+#     qui CONSERVE la dernière réponse reçue. Un abonnement ouvert
+#     après l'envoi pourrait manquer une réponse plus rapide que
+#     lui, et compter un faux échec.
+#
+#  🧱 GARDE-FOUS
+#     - Sonde gardée par systeme_stable : pendant le démarrage,
+#       aucune sonde n'est concluante et N2 reste `indeterminee`.
+#     - Services admis : mqtt.publish (requête health_check),
+#       logbook.log, émission d'événements. Contrôle CI : R21-f/g.
+# ==========================================================
+
+- id: "10120000000033"
+  alias: "Système - Zigbee2MQTT sonde N2"
+  description: >
+    Toutes les 60 s, publie une requête health_check à Zigbee2MQTT avec une
+    transaction propre et attend 10 s la réponse corrélée. Émet
+    zigbee2mqtt_sonde_resultat (ok / echec, essai). Pendant un essai, la
+    transaction publiée est volontairement non corrélée ; l'écho reçu qualifie
+    l'échec de simulé, son absence d'échec réel. Observation seule.
+
+  mode: single
+  max_exceeded: silent
+
+  trigger:
+    - platform: time_pattern
+      minutes: "/1"
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.systeme_stable
+      state: "on"
+
+  action:
+    - variables:
+        essai_arme: "{{ is_state('binary_sensor.zigbee2mqtt_essai_sonde', 'on') }}"
+        # Contrôle intrinsèque de l'échéance (R-Z2M-11.3) : indépendant
+        # de l'auto_off du binaire.
+        essai: >
+          {% set j = state_attr('binary_sensor.zigbee2mqtt_essai_sonde', 'jusqua') %}
+          {{ essai_arme and j is string and as_timestamp(now()) < as_timestamp(j, 0) }}
+        transaction: "arsenal-n2-{{ (as_timestamp(now()) * 1000) | int }}"
+        publiee: "{{ transaction ~ ('-essai' if essai else '') }}"
+
+    # Essai armé mais échu : la simulation s'arrête ici, quel que soit
+    # l'état de la communication réelle.
+    - if:
+        - condition: template
+          value_template: "{{ essai_arme and not essai }}"
+      then:
+        - event: zigbee2mqtt_essai_commande
+          event_data:
+            action: arreter
+            cause: expiration_sonde
+
+    - service: mqtt.publish
+      continue_on_error: true
+      data:
+        topic: zigbee2mqtt/bridge/request/health_check
+        qos: 0
+        retain: false
+        payload: >-
+          {"transaction": "{{ publiee }}"}
+
+    # Écho de la transaction publiée. Hors essai, c'est la réponse
+    # corrélée ; pendant un essai, c'est la preuve que la communication
+    # réelle fonctionne et que l'échec est seulement simulé.
+    - wait_template: "{{ states('sensor.zigbee2mqtt_health_check_reponse') == publiee }}"
+      timeout: "00:00:10"
+      continue_on_timeout: true
+
+    - variables:
+        echo: "{{ wait.completed }}"
+        resultat: "{{ 'ok' if (echo and not essai) else 'echec' }}"
+        simule: "{{ essai and echo }}"
+
+    - event: zigbee2mqtt_sonde_resultat
+      event_data:
+        resultat: "{{ resultat }}"
+        transaction: "{{ transaction }}"
+        essai: "{{ simule }}"
+
+    - if:
+        - condition: template
+          value_template: "{{ resultat == 'echec' }}"
+      then:
+        - service: logbook.log
+          data:
+            name: "{{ 'Zigbee2MQTT N2 [ESSAI]' if simule else 'Zigbee2MQTT N2' }}"
+            message: >
+              axe=n2 op=sonde issue=echec essai={{ 'oui' if simule else 'non' }}
+              {% if essai %}essai_actif=oui communication_reelle={{ 'etablie' if echo else 'sans_reponse' }}{% endif %}
+              transaction={{ publiee }}
+
+- id: "10120000000034"
+  alias: "Système - Zigbee2MQTT journal N2"
+  description: >
+    Journalise (logbook.log, sans entity_id) les transitions de N1 et de N2, la
+    requalification d'une perte simulée en perte réelle, le début et la fin
+    d'un essai, et l'état au démarrage. Observation seule.
+
+  mode: queued
+  max: 20
+
+  trigger:
+    # `to: ~` : changements d'état seulement, jamais les changements
+    # d'attributs seuls (echecs_consecutifs, jusqua, fin).
+    - platform: state
+      entity_id: sensor.zigbee2mqtt_communication_effective
+      to: ~
+      id: n2
+    - platform: state
+      entity_id: sensor.zigbee2mqtt_communication_effective
+      attribute: essai
+      id: n2_essai
+    - platform: state
+      entity_id: binary_sensor.zigbee2mqtt_bridge_connection_state
+      to: ~
+      id: n1
+    - platform: state
+      entity_id: binary_sensor.zigbee2mqtt_essai_sonde
+      to: ~
+      id: essai
+    - platform: homeassistant
+      event: start
+      id: demarrage
+
+  action:
+    - variables:
+        n2: "{{ states('sensor.zigbee2mqtt_communication_effective') }}"
+        n2_essai: "{{ state_attr('sensor.zigbee2mqtt_communication_effective', 'essai') | bool(false) }}"
+        de: "{{ trigger.from_state.state if trigger.from_state is defined and trigger.from_state else 'aucun' }}"
+        vers: "{{ trigger.to_state.state if trigger.to_state is defined and trigger.to_state else 'aucun' }}"
+
+    - choose:
+        - conditions: "{{ trigger.id == 'n2' }}"
+          sequence:
+            - service: logbook.log
+              data:
+                name: "{{ 'Zigbee2MQTT N2 [ESSAI]' if n2_essai else 'Zigbee2MQTT N2' }}"
+                message: >
+                  axe=n2 op=transition de={{ de }} vers={{ vers }}
+                  essai={{ 'oui' if n2_essai else 'non' }}
+                  {% if vers == 'indeterminee' %}motif=forcage_demarrage_ou_rechargement{% endif %}
+
+        # Perte qualifiée sous essai, puis échec RÉEL sans retour de la
+        # communication : l'incident continue, il n'est plus simulé.
+        - conditions: >
+            {{ trigger.id == 'n2_essai'
+               and trigger.from_state is defined and trigger.from_state
+               and trigger.from_state.state == 'perdue' and vers == 'perdue'
+               and (trigger.from_state.attributes.get('essai') | bool(false))
+               and not (trigger.to_state.attributes.get('essai') | bool(false)) }}
+          sequence:
+            - service: logbook.log
+              data:
+                name: "Zigbee2MQTT N2"
+                message: >
+                  axe=n2 op=requalification de=perte_simulee vers=perte_reelle
+                  essai=non
+
+        - conditions: "{{ trigger.id == 'n1' }}"
+          sequence:
+            - service: logbook.log
+              data:
+                name: "Zigbee2MQTT N1"
+                message: >
+                  axe=n1 op=transition de={{ de }} vers={{ vers }}
+
+        - conditions: "{{ trigger.id == 'essai' and vers == 'on' }}"
+          sequence:
+            - service: logbook.log
+              data:
+                name: "Zigbee2MQTT N2 [ESSAI]"
+                message: >
+                  axe=n2 op=essai_debut essai=oui
+                  jusqua={{ state_attr('binary_sensor.zigbee2mqtt_essai_sonde', 'jusqua') }}
+                  n2={{ n2 }}
+
+        # Fin de SIMULATION, pas fin d'incident : l'état N2 courant est
+        # rappelé ; seul son retour à `verifiee` clôt une perte.
+        - conditions: "{{ trigger.id == 'essai' and de == 'on' and vers == 'off' }}"
+          sequence:
+            - service: logbook.log
+              data:
+                name: "Zigbee2MQTT N2 [ESSAI]"
+                message: >
+                  axe=n2 op=essai_fin essai=oui
+                  cause={{ state_attr('binary_sensor.zigbee2mqtt_essai_sonde', 'fin') or 'expiration' }}
+                  n2={{ n2 }}
+
+        - conditions: "{{ trigger.id == 'demarrage' }}"
+          sequence:
+            - service: logbook.log
+              data:
+                name: "Zigbee2MQTT N2"
+                message: >
+                  axe=n2 op=demarrage n2={{ n2 }}
+                  n1={{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') }}
+                  essai={{ states('binary_sensor.zigbee2mqtt_essai_sonde') }}
