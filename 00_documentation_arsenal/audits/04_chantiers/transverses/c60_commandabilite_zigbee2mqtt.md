@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime (arbitrages A9 à A11 à rendre, §7.3).**
+- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) : correctif porté par le lot 2-A, PR indépendante.**
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
@@ -220,7 +220,7 @@ C60 ne résorbe donc **pas** C56 : la dette reste ouverte pour les chaînes du s
 
 **Méthode.** Lecture du code des chaînes de détection, de délai et de sirène, et des contrats [`50_intrusion_detection.md`](../../../contrats/alarme/50_intrusion_detection.md) et [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md) ; confrontation aux redémarrages réels de Zigbee2MQTT (16:13 UTC) et de Mosquitto (16:17 UTC) du 2026-12-03 (journal HA, traces d'automatisation, `last_changed` des entités). Les contacts n'étant pas enregistrés par le recorder (liste blanche), leur passage par l'indisponibilité est établi par la coïncidence de leur `last_changed` avec le redémarrage, et non par un historique. Niveau probatoire : lecture directe du runtime, non archivée (comme au §1).
 
-**Conclusion : défavorable en l'état.** Une remédiation E1 ou E2 peut provoquer un faux délai d'entrée, puis un déclenchement de l'alarme avec sirène (§5.9.2). La cause est un écart d'implémentation au contrat ouvertures, antérieur à C60 et déjà exposé à tout retour du pont. Il doit être corrigé avant toute activation du lot 3 (arbitrage A9). À l'inverse, la perte de N2 rend elle-même la sirène inopérante (§5.9.3) : la remédiation sert aussi la sécurité, et l'armement ne doit pas la bloquer (arbitrage A10).
+**Conclusion : défavorable en l'état.** Une remédiation E1 ou E2 peut provoquer un faux délai d'entrée, puis un déclenchement de l'alarme avec sirène (§5.9.2). La cause est un écart d'implémentation au contrat ouvertures, antérieur à C60 et déjà exposé à tout retour du pont. Il doit être corrigé avant toute activation du lot 3 (arbitrage A9). À l'inverse, la sirène dépend du chemin même que la perte de N2 coupe (§5.9.3) : la remédiation sert aussi la sécurité, et l'armement ne doit pas, à lui seul, la bloquer (arbitrage A10).
 
 #### 5.9.1 Chaînes robustes à une coupure MQTT
 
@@ -246,24 +246,77 @@ Enchaînement si une porte d'entrée ou de garage est vue ouverte pendant l'arme
 
 **Exposition réelle.** L'armement automatique (`binary_sensor.armement_alarme_possible`) ne vérifie pas les ouvrants. Une source restée `on` pendant l'armement n'a rien d'exceptionnel : au moment de l'analyse, `contact_garage_1` était `on` et `contact_garage_2` `off` (divergence visible au diagnostic de redondance), et `alarme_ouverture_garage` valait donc `on`. Le même défaut se produit déjà sur tout retour du pont, spontané ou provoqué par la chaîne existante.
 
-**Correctif désigné (arbitrage A9).** Il relève du **domaine ouvertures**, et non de C60 : la chaîne de remédiation ne touche à aucune entité de domaine (§5.1). Il consiste à mettre `ouvrants_entree.yaml` en conformité avec son contrat : une source indisponible conserve sa dernière contribution valide, et son retour n'est pas une transition. Le contrat est précisé dans le même mouvement. Le moyen technique est à choisir dans le domaine : le patron de « maintien » de la couche de normalisation existe déjà (`12_template_sensors/ouvertures/capteurs_base.yaml`).
+**Précédent.** Le défaut appartient à la classe déjà corrigée en juin 2026 par OUV-R1 (registre, ⑤ Clos récents) : la couche de normalisation N1 forçait `unavailable → off` et fabriquait un front à la reconnexion d'un ouvrant resté ouvert. L'invariant N1 de [`ouvertures/global.md`](../../../contrats/ouvertures/global.md) §2.2 impose depuis le **maintien du dernier état valide**, avec repli `off` à froid. Les signaux du délai d'entrée lisent les sources brutes N0 (consommation historique admise par §2.1, sans obligation rétroactive) : OUV-R1 ne les a pas couverts.
 
-#### 5.9.3 Sirène inopérante pendant une perte de N2
+**Correctif (arbitrage A9 rendu).** Il relève du **domaine ouvertures**, et non de la chaîne de remédiation, qui ne touche à aucune entité de domaine (§5.1). Porté par le **lot 2-A**, en PR indépendante : mise en conformité du runtime et renforcement de la CI. Une source invalide conserve sa dernière contribution valide, et son retour ne produit une transition que si sa valeur a changé. **Le contrat n'est pas amendé** : ses clauses de réinitialisation et d'états non valides, lues avec l'invariant N1, suffisent à fonder ce comportement. Aucune insuffisance normative n'est avérée.
 
-Les scripts de sirène (`bip`, `bip_bip`, `brutale`, `stop`, `test`) publient sur `zigbee2mqtt/sirene/set`. Dans le mode de défaillance des deux incidents, la livraison broker → Zigbee2MQTT est bloquée : **la sirène n'aurait pas retenti**, alors que la détection (Zigbee2MQTT → HA) fonctionnait, que le panneau passait à `triggered` et que la notification téléphonique, qui ne passe pas par MQTT, partait. La perte est aussi silencieuse que pour le bouclage (§1.3).
+#### 5.9.3 Capacité d'actionnement de la sirène pendant une perte de N2
 
-Conséquences :
+**Établi.** Les scripts de sirène (`bip`, `bip_bip`, `brutale`, `stop`, `test`) publient uniquement sur `zigbee2mqtt/sirene/set`, c'est-à-dire par le chemin HA → broker → Zigbee2MQTT. Pendant les deux incidents, ce chemin n'a livré aucune des commandes observées : prises de deux marques, lampe, requêtes `health_check`.
 
-- l'état `armed_away` **ne doit pas devenir une garde de sécurité** de la remédiation : la bloquer pendant l'armement prolongerait l'indisponibilité de la sirène, c'est-à-dire de l'action terminale de sécurité (arbitrage A10) ;
+**Déduit, non vérifié sur la sirène.** Une commande de sirène émise pendant ces fenêtres aurait été perdue de la même façon. Aucune commande de sirène n'a été relevée pendant les incidents, et la sirène n'y a pas été essayée. Hors incident, la sirène fonctionne : le constat du 2026-10-03 (C54) en atteste. Qu'elle reste silencieuse sous le mode test ne dit rien de N2 : le verrou C54 coupe toute émission sonore de la chaîne alarme, quel que soit l'état du pont.
+
+**Constat consigné (A10) : indisponibilité silencieuse de la capacité d'actionnement.** Pendant une perte de N2, la détection (Zigbee2MQTT → HA), le passage du panneau à `triggered` et la notification téléphonique, qui ne passe pas par MQTT, restent opérants. Seule l'action terminale physique est atteinte. Aucun signal du domaine alarme ne le révèle : l'armement se fait, et l'alarme se croit complète. La perte est aussi silencieuse que pour le bouclage (§1.3). Cette lacune d'observabilité appartient au domaine alarme et n'est pas résolue par C60. L'état N2 du lot 3 en sera l'observable, consommable par l'alarme. Dette consignée au §5.10 (D-ALM-1).
+
+**Non-rejeu d'une commande passée, ou actionnement sur une condition encore active ?** Examen au regard des contrats :
+
+| Point | Constat |
+|---|---|
+| Déclenchement de la sirène forte | `10020000000011` réagit à la **transition** du panneau vers `triggered` ; `script.sirene_brutale` émet `warning/burglar` avec une durée portée par l'appareil (`number.sirene_max_duration`, 60 s) ([`70_sirene_actions_terminales.md`](../../../contrats/alarme/70_sirene_actions_terminales.md)) |
+| Condition d'alarme | Le panneau reste `triggered` pendant `trigger_time` (180 s), puis revient à son état armé |
+| Règle C60 | R-Z2M-9 : une impulsion ou une commande ponctuelle n'est **jamais** rejouée ; seuls les domaines à **maintien conditionnel** se réévaluent, et ce **classement appartient au contrat du domaine** |
+| Contrat alarme | Le contrat 70 ne classe pas la sirène forte, et ne dit rien d'un actionnement au rétablissement du chemin de commande |
+
+Distinction retenue :
+
+- **rejouer** la commande perdue d'un épisode clos (panneau revenu à l'état armé) est interdit. Ce serait faire hurler la sirène pour une condition qui n'existe plus ;
+- **actionner** la sirène parce que la condition d'alarme (`triggered`) est **encore active** au moment du retour de N2 serait une réévaluation, et non un rejeu. Elle n'est admissible que si le contrat alarme classe la sirène forte comme **maintien conditionnel borné**, et pour la durée restante de la condition seulement.
+
+En l'état du contrat, la sirène forte est une impulsion sur front : **aucun actionnement au rétablissement**. La fenêtre concernée est courte (180 s au plus), mais non nulle : une reprise à la levée d'une garde ou une récidive peut rétablir N2 pendant un déclenchement. La décision de classement appartient au domaine alarme, hors C60. Dette consignée au §5.10 (D-ALM-2).
+
+**Conséquences pour C60** :
+
+- l'état `armed_away` **ne constitue pas, à lui seul, une garde bloquante** de la remédiation (arbitrage A10 rendu) : la bloquer pendant l'armement prolongerait la perte de l'action terminale de sécurité, sans protéger contre le faux déclenchement, que seul le lot 2-A corrige ;
 - la coupure E1 crée une fenêtre aveugle de 11 à 12 s, E2 une fenêtre de quelques dizaines de secondes, pendant lesquelles un changement de contact n'est vu qu'au rapport suivant (§5.5). Le budget d'au plus un redémarrage de Mosquitto par heure (§5.3) borne cette exposition, que la détection de mouvement continue de couvrir dès le retour.
 
 #### 5.9.4 Constats hors alarme, relevés pendant l'analyse
 
 | Domaine | Constat du 2026-12-03 | Effet |
 |---|---|---|
-| Météo (pluie) | `binary_sensor.zigbee_pluie_water_leak` était figé à `on` depuis 12:39 UTC (pluviomètre Netatmo à 0). Le retour d'indisponibilité remet à zéro son `last_changed`, que `binary_sensor.pluie_evidence_active` utilise comme preuve de fraîcheur (600 s) | Faux épisode de pluie à 16:13:35 UTC : `pluie_en_cours` → `10160000000011` a pris la branche absence, sans effet physique cette fois faute de volet cible. Seconde impulsion `10160000000005` à 16:17:58. C'est l'illustration, dans un autre domaine, de la réserve A5bis : une valeur restaurée n'est pas une observation fraîche (arbitrage A11) |
+| Météo (pluie) | `binary_sensor.zigbee_pluie_water_leak` était figé à `on` depuis 12:39 UTC (pluviomètre Netatmo à 0). Le retour d'indisponibilité remet à zéro son `last_changed`, que `binary_sensor.pluie_evidence_active` utilise comme preuve de fraîcheur (600 s) | Faux épisode de pluie à 16:13:35 UTC : `pluie_en_cours` → `10160000000011` a pris la branche absence, sans effet physique cette fois faute de volet cible. Seconde impulsion `10160000000005` à 16:17:58. **Écart au contrat** [`pluie_production.md`](../../../contrats/meteo/pluie_production.md) §8 : un détecteur « mouillé prolongé, au-delà de la fenêtre de fraîcheur » est présumé bloqué et « cesse d'être une évidence ». L'anomalie est métier, **indépendante du défaut matériel du détecteur** : un détecteur sain resté mouillé produirait le même faux épisode. Consignée hors C60 (arbitrage A11 rendu, §5.10, D-PLU-1) |
 | VMC | `10190000000004` resynchronise `input_boolean.vmc_haute_vitesse` sur l'état réel des relais au retour | Sans conséquence : idempotent, reflète le terrain |
 | Arrosage | `10270000000001` et `10270000000003` réagissent à la perte puis au retour du pont Rain Bird | Sans conséquence : alerte puis retour |
+
+### 5.10 Principe transverse — le retour de disponibilité n'est pas une nouvelle observation
+
+Instruction demandée par l'opérateur le 2026-12-03, en marge des arbitrages A9 à A11. **Elle ne sort pas du périmètre de C60** : elle énonce le principe, en relève les occurrences connues et consigne les dettes connexes, sans les résoudre.
+
+**Énoncé proposé.** Le retour de disponibilité d'une observation ne constitue pas, par lui-même, une nouvelle observation du monde physique. Une valeur qui reparaît après une indisponibilité :
+
+- **identique** à la dernière valeur valide : aucune information nouvelle. Ni front, ni regain de fraîcheur ;
+- **différente** : observation **tardive** d'un changement réel survenu pendant la coupure. Le changement est légitime, mais il est daté au retour, et non au moment où il s'est produit.
+
+**Mécanique Home Assistant en cause.** Une transition `unavailable → X` remet à zéro `last_changed`, que la valeur `X` soit nouvelle ou non. Un déclencheur `to: X` sans `from` ni `not_from` s'y déclenche, et une fraîcheur datée par `last_changed` y regagne sa validité. Une coupure MQTT, un redémarrage de Zigbee2MQTT ou de Home Assistant (`unknown → X`) produisent ces transitions sur toutes les entités concernées (§5.5).
+
+**Occurrences déjà codifiées dans Arsenal** :
+
+| Où | Forme |
+|---|---|
+| [`ouvertures/global.md`](../../../contrats/ouvertures/global.md) §2.2 (OUV-R1, juin 2026) | Invariant N1 : maintien du dernier état valide, repli `off` à froid, pour ne pas fabriquer de front à la reconnexion |
+| [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) R-Z2M-3 (C60, lot 1) | Une valeur N2 restaurée conserve un résultat, pas sa fraîcheur |
+| [`pluie_production.md`](../../../contrats/meteo/pluie_production.md) §8 | Borne de fraîcheur du détecteur de pluie : énoncée, mais contournée par la mécanique ci-dessus (D-PLU-1) |
+
+Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé commun ni contrôle transverse. **L'élever en doctrine** (`architecture/03_doctrines/`) est une décision opérateur, distincte de C60.
+
+**Dettes connexes consignées** (relevé du 2026-12-03, borné et non exhaustif ; aucune n'est traitée par C60) :
+
+| # | Domaine | Constat | Statut |
+|---|---|---|---|
+| D-ALM-1 | Alarme | Indisponibilité silencieuse de la capacité d'actionnement de la sirène pendant une perte de N2 (§5.9.3) : aucun signal du domaine ne la révèle | Ouverte, domaine alarme ; l'observable sera l'état N2 du lot 3 |
+| D-ALM-2 | Alarme | Classement de la sirène forte au regard de R-Z2M-9 : impulsion (état actuel, aucun actionnement au rétablissement) ou maintien conditionnel borné à la durée restante de `triggered` (§5.9.3) | Ouverte, décision du domaine alarme |
+| D-PLU-1 | Météo (pluie) | Faux épisode de pluie au retour d'indisponibilité : la fraîcheur du détecteur de pluie est datée par `last_changed`, contre `pluie_production.md` §8 ; le déclencheur `to: on` de `10160000000005` se déclenche aussi depuis `unavailable` (§5.9.4) | Consignée dans le cadrage de [C17](../../02_conception/meteo/cadrage_autorite_unique_precipitations.md) (acquisition sécurisée) |
+| D-MVT-1 | Mouvements | La normalisation N1 des mouvements (`12_template_sensors/mouvements/capteurs_base.yaml`) ramène une source indisponible à `off`, sans maintien : une occupation `on` au moment d'une coupure produit un front `off → on` au retour. Sans conséquence relevée en `armed_away` (§5.9.1) ; effet sur les autres consommateurs (éclairage sur mouvement) non instruit | Candidate, à qualifier par le domaine ; le maintien n'est pas transposable tel quel à une occupation, qui est transitoire |
+| D-TRV-1 | Transverse | 31 gabarits de `12_template_sensors` lisent `last_changed`, dont 13 en chauffage et 4 en météo. Beaucoup portent sur des entités non MQTT ou sur des durées d'état légitimes | Candidat, non qualifié ; à instruire si le principe est élevé en doctrine |
 
 ---
 
@@ -274,7 +327,7 @@ Conséquences :
 | **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé et relu sur le runtime le 2026-12-03 |
 | **1** ✅ | **Livré** : contrat de résilience v3.6, §7.1, R-Z2M-1 à R-Z2M-10. Contenu : axe N2 de l'exception Zigbee2MQTT, règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
 | **2** | Inventaire et classement des domaines consommateurs ; amendements des contrats concernés (bouclage d'abord) ; **analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité** ; identification des helpers de transaction en vol | Lot 1. **Analyse alarme livrée (§5.9)** ; le reste est en cours |
-| **2-A** | **Correctif du domaine ouvertures** désigné par le §5.9.2 : mise en conformité de `ouvrants_entree.yaml` avec [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md), précision du contrat sur le retour d'indisponibilité. Porté par le domaine ouvertures, hors chaîne de remédiation | Arbitrage A9 |
+| **2-A** | **Correctif du domaine ouvertures** désigné par le §5.9.2 : mise en conformité de `ouvrants_entree.yaml` avec [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md), lu avec l'invariant N1 de `global.md` §2.2 ; contrôle CI comportemental (`check_alarme_contracts.py`, N8). **Contrat inchangé** (A9). Porté par le domaine ouvertures, hors chaîne de remédiation, en PR indépendante | A9 rendu ; **préalable impératif** au lot 3 |
 | **3** | Runtime : sonde, état persistant, extension de `10120000000010`, événement, déclencheurs de réévaluation du bouclage, contrôle N3 du bouclage, carte UI ; règles CI nouvelles | Lots 1–2 ; **lot 2-A déployé**, ce qui lève la conclusion défavorable du §5.9 |
 | **4** | Déploiement, scénarios du §7, clôture (§8) | Lot 3 |
 
@@ -305,13 +358,14 @@ Conséquences :
 | — | L'analyse des conséquences sur l'alarme est un **préalable impératif** à l'activation du runtime (§5.5) |
 | — | Recouvrement avec C56 à vérifier explicitement (§5.8) |
 
-### 7.3 À rendre (issus de l'analyse alarme, §5.9)
+### 7.3 Rendus par l'opérateur le 2026-12-03 (troisième tour, issus de l'analyse alarme §5.9)
 
-| # | Question | Recommandation |
-|---|---|---|
-| **A9** | Le correctif du signal de délai d'entrée (§5.9.2) est-il porté dans le cadre de C60 (lot 2-A, PR dédiée au domaine ouvertures, contrat d'abord), ou par un chantier propre au domaine ouvertures, dont C60 attendrait la livraison ? | **Lot 2-A de C60** : le défaut est antérieur, mais c'est C60 qui en multiplie l'exposition, et son activation en dépend. La PR reste propre au domaine (contrat ouvertures, `ouvrants_entree.yaml`) et ne touche pas la chaîne de remédiation |
-| **A10** | L'état `armed_away` est-il une garde de sécurité de la remédiation ? | **Non** (§5.9.3) : la perte de N2 rend la sirène inopérante. Bloquer la remédiation pendant l'armement prolongerait la perte de l'action terminale de sécurité, sans protéger contre le faux déclenchement, que seul le lot 2-A corrige |
-| **A11** | La fausse fraîcheur du détecteur de pluie (§5.9.4) est-elle traitée par C60 ? | **Non** : sans enjeu de sécurité, elle relève du domaine météo. À consigner comme constat pour un traitement par ce domaine, sans bloquer le lot 3. Le détecteur figé à `on` relève, lui, de la maintenance |
+| # | Décision |
+|---|---|
+| A9 | **Validé** : lot 2-A en PR indépendante, **préalable impératif** à l'activation du lot 3. S'agissant de la violation d'un contrat existant, **mise en conformité du runtime et renforcement de la CI** ; le contrat n'est amendé qu'en cas d'insuffisance normative avérée ; aucune ne l'est (§5.9.2) |
+| A10 | **Validé** : l'armement de l'alarme ne constitue pas, **à lui seul**, une garde bloquante de la remédiation. Constat consigné : indisponibilité silencieuse de la capacité d'actionnement de la sirène ; distinction examinée entre non-rejeu d'une commande passée et actionnement sur une condition d'alarme encore active au rétablissement (§5.9.3, D-ALM-1, D-ALM-2) |
+| A11 | **Validé** : hors périmètre C60 ; anomalie métier du faux épisode pluvieux **consignée formellement**, indépendamment du défaut matériel du détecteur (§5.9.4, D-PLU-1) |
+| — | Instruction du principe « le retour de disponibilité d'une observation n'est pas une nouvelle observation du monde physique », de portée possiblement transverse, **sans dériver du périmètre de C60** : dettes connexes identifiées et consignées, non résolues ici (§5.10) |
 
 ---
 
