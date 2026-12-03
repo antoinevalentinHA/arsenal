@@ -57,6 +57,10 @@
       entity_id:
         - binary_sensor.contact_entree_porte_1
         - binary_sensor.contact_entree_porte_2
+    # Initialise contribution_a / contribution_b des le rechargement des
+    # modeles, sans attendre un changement d'etat de source.
+    - platform: event
+      event_type: event_template_reloaded
 
   binary_sensor:
     # ----------------------------------------------------------
@@ -109,6 +113,8 @@
       entity_id:
         - binary_sensor.contact_garage_1
         - binary_sensor.contact_garage_2
+    - platform: event
+      event_type: event_template_reloaded
 
   binary_sensor:
     # ----------------------------------------------------------
