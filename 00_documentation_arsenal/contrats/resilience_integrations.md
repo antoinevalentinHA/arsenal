@@ -1,8 +1,8 @@
 # ARSENAL — Contrat de résilience des intégrations
 
 **Composant :** `arsenal-ha`
-**Version :** v3.5
-**Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée).
+**Version :** v3.6
+**Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée) ; pour Zigbee2MQTT, communication effective avec le pont (§7.1).
 **Maille de couverture :** l'**entrée de configuration** (*config entry*) — voir §12.
 **Mode d'application :** report-only — voir §10 et le registre.
 **Dépendances :**
@@ -243,7 +243,83 @@ l'épisode, elles ne le referment pas.
 
 Une intégration peut déroger au canon d'âge si elle dispose d'un signal de disponibilité natif et d'une action propre, **à condition d'être inscrite au registre** avec son motif. L'exception ne dispense pas des invariants 6 à 10, ni des invariants 12, 13 et 15.
 
-**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge.
+**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1.
+
+### 7.1 Zigbee2MQTT — communication effective avec le pont (v3.6, chantier C60)
+
+**Motif.** Les 2026-11-24→26 et 2026-12-02→03, Zigbee2MQTT a cessé de recevoir les requêtes MQTT tout en continuant à publier les états des appareils. `binary_sensor.zigbee2mqtt_bridge_connection_state` est resté `on`, les entités sont restées disponibles et à jour, et les commandes de Home Assistant ont été perdues sans erreur. Aucun des axes de ce contrat ne pouvait voir ce défaut. Détail et preuves : [chantier C60](../audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md).
+
+#### 7.1.1 Trois niveaux
+
+| Niveau | Ce qui est prouvé | Observable |
+|---|---|---|
+| **N1 — Disponibilité déclarée** | Le pont est connecté au broker et se déclare en ligne | `binary_sensor.zigbee2mqtt_bridge_connection_state` ; disponibilité des entités |
+| **N2 — Communication effective avec le pont** | Une requête publiée par HA atteint Zigbee2MQTT, y est traitée, et la réponse corrélée revient | Réponse à `zigbee2mqtt/bridge/request/health_check` portant la `transaction` émise |
+| **N3 — Commandabilité d'un équipement** | Une commande donnée à un appareil est exécutée, et l'appareil en rapporte l'effet | Convergence de l'état rapporté par l'appareil vers l'état commandé par le domaine |
+
+> **R-Z2M-1 (opposable).** N1 ne prouve pas N2 ; N2 ne prouve pas N3. Une réponse au `health_check` établit la communication avec le pont, **jamais** la commandabilité d'un équipement. Aucun indicateur, aucune notification, aucune ligne de journal ne présente le rétablissement de N2 comme celui de N3. Ce contrat observe et rétablit N1 et N2 ; **N3 relève exclusivement des contrats de domaine** (R-Z2M-9).
+
+#### 7.1.2 Observation
+
+> **R-Z2M-2 (opposable) — sonde.** La couche observation publie `zigbee2mqtt/bridge/request/health_check` **toutes les 60 s**, avec une `transaction` propre à Arsenal, et attend la réponse sur `zigbee2mqtt/bridge/response/health_check` pendant **10 s**. Seule une réponse portant la transaction émise compte ; une réponse non corrélée est ignorée. La sonde est suspendue pendant un redémarrage provoqué par la chaîne. Elle ne déclenche aucune action (R-AXE3-5).
+>
+> **Dérogation de cadence à R-AXE3-5, motivée.** R-AXE3-5 exige une cadence grossière. La sonde N2 y déroge à 60 s pour deux raisons, propres à cet axe : l'absence de livraison d'un message ne produit **aucun événement** observable, seule une requête active la révèle ; et la latence de détection borne directement la perte des décisions métier. La dérogation ne s'étend à aucun autre capteur. Elle reste dans le champ de la doctrine [`gestion_du_temps.md`](../architecture/03_doctrines/gestion_du_temps.md), qui n'interdit que les boucles à la seconde ou sous la minute ; son coût a été examiné au chantier C60 §5.2 (aucun enregistrement en base, le recorder étant en liste blanche).
+
+> **R-Z2M-3 (opposable) — état N2 à trois valeurs, jamais prouvé par restauration.** L'état N2 prend l'une de trois valeurs :
+> - **`verifiee`** : une réponse corrélée a été reçue depuis le dernier démarrage ou le dernier rechargement des modèles, et aucun échec n'est survenu depuis ;
+> - **`perdue`** : **deux échecs consécutifs** ont été observés depuis le dernier démarrage ou rechargement des modèles ;
+> - **`indeterminee`** : aucune sonde concluante depuis le dernier démarrage ou rechargement des modèles.
+>
+> Au démarrage de Home Assistant et au rechargement des modèles (`event_template_reloaded`, R-OBS-1), l'état est **forcé à `indeterminee`**. Une valeur restaurée n'est **jamais** une preuve : la restauration conserve un résultat, pas sa fraîcheur. Seule une sonde postérieure fait passer l'état à `verifiee` ou à `perdue`. L'horodatage de la dernière réponse corrélée est exposé ; il date le début d'un incident.
+
+#### 7.1.3 Décision et action
+
+> **R-Z2M-4 (opposable) — déclenchement et reprise.** La décision se déclenche sur la transition de l'état N2 vers `perdue`, jamais sur le tick de la sonde (invariant 10). Une transition survenue pendant un rechargement des automatisations n'a pas d'auditeur et une exécution en cours est interrompue par ce rechargement : la chaîne se réévalue donc, outre `input_boolean.systeme_stable` → `on` (R-RECOV-5), sur l'événement **`automation_reloaded`**. Une chaîne en incident confirmé, sans timer actif et sous plafond, est alors traitée comme une tentative ; un timer actif n'est jamais préempté.
+
+> **R-Z2M-5 (opposable) — échelle.** Une chaîne unique, l'actuelle chaîne Zigbee2MQTT étendue, porte les deux axes : aucune seconde chaîne n'agit sur le même pont. Sur N2 `perdue` :
+> 1. **Discrimination** : une boucle HA → broker → HA (message de contrôle publié et relu par HA) vérifie que le broker accepte et livre les publications de HA. En cas d'échec, la chaîne journalise et notifie, sans redémarrer d'add-on.
+> 2. **E1** : redémarrage de l'add-on Mosquitto, **au plus une fois par heure**, toutes causes confondues.
+> 3. **E2** : si N2 n'est pas `verifiee` après E1, redémarrage de l'add-on Zigbee2MQTT.
+> 4. **Blocage** au plafond de la chaîne (invariant 7, R-RECOV-6), levé par retour constaté (R-RECOV-2).
+>
+> Le **retour constaté** est la transition de N2 vers `verifiee`, jamais l'exécution d'une action : un redémarrage ne prouve rien. Le bail est armé avant chaque action (R-RECOV-4). Les slugs des add-ons ciblés sont ceux du runtime, inscrits au registre.
+
+> **R-Z2M-6 (opposable) — remédier n'est pas diagnostiquer.** L'efficacité constatée d'un échelon ne vaut pas identification de la cause racine. Aucun document, journal ou notification ne présente la cause comme établie du seul fait qu'un échelon a rétabli N2.
+
+#### 7.1.4 Gardes : sécurité et convenance
+
+> **R-Z2M-7 (opposable).** Les gardes de la chaîne se répartissent en deux classes, déclarées au registre :
+>
+> | Classe | Exemples | Effet |
+> |---|---|---|
+> | **Sécurité** | Panne secteur (invariant 8) ; démarrage (`systeme_stable`) ; bornes anti-boucle (backoff, plafond, un redémarrage de Mosquitto par heure) ; toute garde qu'un contrat de domaine qualifie comme telle | **Opposable sans limite de durée.** Aucune temporisation, aucun report forcé ne la lève |
+> | **Convenance** | Transaction de consigne chauffage ou ECS en vol | **Report borné à 5 min**, puis exécution de l'échelon et journalisation du report forcé |
+>
+> Le délai de 5 min ne s'applique **qu'aux gardes de convenance**. Il ne constitue **pas** une dérogation générale aux protections d'Arsenal. Une garde non classée est traitée comme une garde de sécurité.
+
+> **R-Z2M-8 (opposable) — reprise à la levée d'une garde.** Une tentative arrêtée par une garde de sécurité, ou reportée par une garde de convenance, **est reprise à la levée de la garde ou à l'échéance du report**. Elle ne dépend ni d'une nouvelle transition de N2, ni de l'expiration d'un backoff qui n'a pas été réarmé. Ce défaut est celui de la dette [C56](../audits/04_chantiers/transverses/c56_dette_inhibition_tentative_sans_reprise.md) pour les chaînes du script canon : R-Z2M-8 l'exclut pour la chaîne Zigbee2MQTT, sans modifier le script canon ni le périmètre de C56.
+
+#### 7.1.5 Convergence des domaines
+
+> **R-Z2M-9 (opposable) — support de convergence et non-rejeu.** Le support de la convergence métier est l'**état N2**, non un événement :
+> - un domaine qui se réévalue au rétablissement de la communication le fait sur la transition de N2 **vers `verifiee`, depuis toute autre valeur** ;
+> - il se réconcilie aussi sur `input_boolean.systeme_stable` → `on` et sur `automation_reloaded`, **sous condition N2 = `verifiee`**, la transition ayant pu survenir hors de toute écoute ;
+> - la réévaluation **réutilise les automatisations de décision existantes du domaine**, qui gagnent un déclencheur sans dupliquer de règle métier ; elle converge dans les deux sens et est **idempotente**, sans commande si l'état est déjà conforme ;
+> - seuls les domaines à **maintien conditionnel** se réévaluent ; une impulsion ou une commande ponctuelle n'est **jamais** rejouée ;
+> - la chaîne de remédiation **n'écrit jamais un actionneur de domaine**.
+>
+> Le classement de chaque domaine et sa vérification de N3 (comparaison de l'état constaté à la **décision métier courante au moment de la vérification**) appartiennent à son contrat.
+>
+> À la clôture d'un épisode par retour constaté, la chaîne émet un **événement dédié**, trace de l'épisode (échelon efficace, durée, issue). **Aucun domaine ne fonde sa convergence sur cet événement.**
+
+#### 7.1.6 Journal et notifications
+
+> **R-Z2M-10 (opposable).** Une ligne `logbook.log` sans `entity_id` (§13.3) est écrite pour : chaque sonde en échec ; chaque transition de N1 ou de N2 ; chaque qualification, report (avec son motif), report forcé, inhibition et levée d'inhibition ; chaque échelon et son issue ; le blocage ; le retour constaté ; l'émission de l'événement. Les sondes réussies ne sont pas journalisées une à une : leur continuité est attestée par l'horodatage de la dernière réponse corrélée.
+>
+> Les notifications satisfont l'invariant 9 et restent proportionnées. Une **notification persistante** suit l'épisode, de son ouverture à sa clôture. Une **notification téléphonique** est émise seulement pour :
+> - la clôture après remédiation automatique (synthèse rappelant que la cause n'est pas établie, R-Z2M-6) ;
+> - le blocage ;
+> - la récidive, à partir de deux épisodes en 24 h.
 
 ---
 
@@ -779,7 +855,7 @@ La preuve est l'état de l'entrée, lu par `config_entry_attr(entry_id, 'state')
 > La formulation initiale de cette règle n'exigeait que les deux derniers réveils. Elle était **incomplète** : aucun des deux ne tire au rechargement des modèles, si bien qu'un capteur conforme à la lettre restait `unknown` après chaque déploiement. C'est ce trou que R-OBS-1 ferme, pour l'axe 3 comme pour le reste de la couche observation.
 
 > **R-AXE3-5.** Ce réveil périodique appartient à la **couche observation**. Il ne déclenche aucune action : la couche décision continue de se déclencher sur la **transition d'état du binaire**, jamais sur le tick. L'invariant 10 (« pas de `time_pattern` en couche décision ») demeure donc **intact**.
-> Cet usage est celui explicitement autorisé par [`gestion_du_temps.md`](../architecture/03_doctrines/gestion_du_temps.md) — rubrique « surveillance et résilience système », et règle « tick pour déclencher l'évaluation quand le seuil est atteint sans événement ». La fréquence doit rester **grossière** ; une cadence fine serait du polling déguisé.
+> Cet usage est celui explicitement autorisé par [`gestion_du_temps.md`](../architecture/03_doctrines/gestion_du_temps.md) — rubrique « surveillance et résilience système », et règle « tick pour déclencher l'évaluation quand le seuil est atteint sans événement ». La fréquence doit rester **grossière** ; une cadence fine serait du polling déguisé. **Seule dérogation** : la sonde de communication effective de Zigbee2MQTT (60 s), motivée au §7.1.2 (R-Z2M-2).
 
 > **R-AXE3-6.** Est **interdit** un capteur qui énumérerait les entrées par balayage de l'ensemble des entités du système : un tel capteur s'abonne à **tous** les changements d'état, ce qui est un coût permanent injustifiable pour une observation rare. **L'énumération des entrées à surveiller est déclarative** : elle vient du registre (§12.1), jamais d'un balayage runtime.
 
@@ -956,6 +1032,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
+- **v3.6** — **Communication effective avec le pont Zigbee2MQTT** (chantier C60, lot 1). Ajout du **§7.1** et des règles **R-Z2M-1 à R-Z2M-10**. Les incidents du 2026-11-24→26 et du 2026-12-02→03 ont montré un pont déclaré en ligne qui ne recevait plus aucune requête : les commandes étaient perdues sans erreur, et aucun axe du contrat ne pouvait le voir. Le contrat distingue désormais disponibilité déclarée (N1), communication effective avec le pont (N2) et commandabilité d'un équipement (N3), et ne prend en charge que N1 et N2 ; N3 relève des contrats de domaine. Il définit une sonde `health_check` corrélée toutes les 60 s, seule dérogation motivée à la cadence grossière de R-AXE3-5 ; un état N2 à trois valeurs, jamais prouvé par restauration ; une reprise sur `automation_reloaded` ; une échelle unique (Mosquitto, puis Zigbee2MQTT) qui remédie sans prétendre diagnostiquer ; des gardes de sécurité opposables, distinctes des gardes de convenance reportables au plus 5 min ; la reprise à la levée d'une garde, qui exclut pour cette chaîne le défaut de la dette C56 ; et une convergence des domaines fondée sur l'état N2, l'événement dédié n'étant qu'une trace d'épisode. Il fixe aussi le journal exhaustif et des notifications proportionnées. **Aucun runtime n'est modifié par cette version** : la chaîne actuelle reste conforme à son seul axe N1 jusqu'au lot 3 de C60.
 - **v3.5** — **Rechargement par `entry_id` (Home Assistant 2027.4) et défauts de résilience liés** (chantier C55). Le ciblage HA par `target`, prescrit par R-ANCRAGE-5/8, est déprécié et cesse de fonctionner en 2027.4 : l'action de 8 chaînes sur 10 serait devenue inopérante en silence. Ajout du **§12.5.3** — **R-ANCRAGE-10** (résolution à l'exécution sur la liste déclarée, équivalente au ciblage sur groupe plat), **R-ANCRAGE-11** (refus entier pour entrée hors domaine attendu), **R-ANCRAGE-12** (contrôle d'ancrage sur un chemin de résolution distinct). R-ANCRAGE-5 distingue désormais le principe du moyen ; la preuve terrain du 2026-08-24 est requalifiée en preuve historique. Ajout de **R-RECOV-4** (bail), **R-RECOV-5** (reprise après stabilisation), **R-RECOV-6** (deux blocages, compteur jamais détourné), **R-RECOV-7** (exclusivité par chaîne, appelant authentifié par contexte). Invariants 7, 9 et 11 amendés (blocage au 5ᵉ échec, notifications effectivement émises — le blocage au plafond passait par un auto-appel refusé par HA et n'était jamais notifié) ; ajout des invariants **16** (exclusivité) et **17** (séparation plan / résultat technique / observation / décision). Cinq interdictions ajoutées (§6). Journal `logbook.log` qualifié au §13.3, sans niveau probatoire présumé. Ajout de **R20** au checker. *Complément du 2026-10-11 (C55, #868), sans changement de règle* : contrôle **R20-champs**, ajouté après une `UndefinedError` constatée en production sur `seuil_minutes`, champ non transmis par les chaînes à `axe_fraicheur: false`.
 - **v3.4** — Ajout de **R-COUVERTURE-4** (§10.2) : une dérogation de couverture se déclare par **entité témoin**, jamais par titre ni par motif de nommage. Conséquence directe de R-ANCRAGE-9 (v3.3) — le contrôle de couverture indexait encore par titre, alors que les deux stations HomeKit prouvent qu'un titre n'est pas une clé ; une dérogation pouvait en dérober deux en silence. Un motif aurait été pire : il auto-dérogerait les entrées futures **et** manquerait celles hors convention. Le mode de défaillance d'un témoin est bruyant par construction — un témoin disparu rend l'entrée non couverte, donc visible — et le détail du contrôle nomme désormais le témoin mort.
 - **v3.3** — **Ciblage par défaut.** Ajout de **R-ANCRAGE-8** (§12.5.2) : sur un périmètre éligible, l'action DOIT cibler le périmètre ; `entry_id` n'est retenu que là où la **détection** en exige déjà un — aujourd'hui l'axe échec de configuration seul. Motif décisif : la justesse d'un `entry_id` n'est **vérifiable par personne**, aucun contrôle ne pouvant lire `secrets.yaml` ; une chaîne pouvait observer une entrée et en réparer une autre sans qu'un seul indicateur bouge. Ajout de **R-ANCRAGE-9** : le titre d'une entrée n'est ni stable ni unique — les deux stations HomeKit portent le même — et ne doit jamais servir de clé. Réserve « entrée sans entité intargetable » **levée et bornée** : une entité `unavailable` reste ciblable (mesuré), et le seul cas dangereux vide le périmètre, que le contrôle d'ancrage signale déjà. Six chaînes migrées ; ajout de **R18** au checker. Le classement des familles de périmètres passe du mécanisme à l'**invariant** : migrer au ciblage ne fait pas sortir de `mono`.
@@ -978,4 +1055,4 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ---
 
-*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.4*
+*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.6*

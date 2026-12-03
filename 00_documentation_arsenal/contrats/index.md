@@ -38,7 +38,7 @@
 | [switchbot_transactionnel.md](./switchbot_transactionnel.md) | Socle transactionnel SwitchBot |
 | [nas_transactionnel.md](./nas_transactionnel.md) | Socle transactionnel des commandes NAS (AUDIT / RELEASE_DIFF) — chantier C51, actif/implémenté — livré, déployé et validé terrain pour les deux opérations |
 | [homekit_diagnostic.md](./homekit_diagnostic.md) | Diagnostic station Netatmo HomeKit |
-| [resilience_integrations.md](./resilience_integrations.md) | Résilience des intégrations — maille entrée de configuration ; axes fraîcheur / disponibilité / échec de configuration ; recovery |
+| [resilience_integrations.md](./resilience_integrations.md) | Résilience des intégrations — maille entrée de configuration ; axes fraîcheur / disponibilité / échec de configuration ; recovery ; communication effective avec le pont Zigbee2MQTT (N1/N2/N3) |
 | [ups_arret_ha.md](./ups_arret_ha.md) | UPS — arrêt Home Assistant |
 | [notifications.md](./notifications.md) | Notifications |
 
