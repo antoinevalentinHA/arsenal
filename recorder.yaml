@@ -1256,3 +1256,26 @@ include:
     # Effet borné par régime (Q5, INV-4) — corrélation de fenêtre, jamais causal
     - sensor.chauffage_courbe_effet_pente
     - sensor.chauffage_courbe_effet_parallele
+
+    # =====================================================
+    # ==== 🛡️ RÉSILIENCE — ZIGBEE2MQTT (N2) ====
+    # =====================================================
+    # RECORDER — Population B
+    # Rôle      : État N2 de la communication effective avec le pont
+    #             Zigbee2MQTT (contrat resilience_integrations.md §7.1,
+    #             R-Z2M-3) — chantier C60, lot 3a
+    # Utilité   : Dater et dénombrer les pertes de communication
+    #             (verifiee → perdue → verifiee) et les échecs isolés,
+    #             pour instruire la cause racine et qualifier la fiabilité
+    #             de la sonde avant toute remédiation automatique
+    # Logbook   : acceptable — transitions rares et significatives ;
+    #             entité hors liste blanche du logbook (narration portée
+    #             par les lignes logbook.log du journal N2)
+    # Cardinalité : finie — {verifiee, perdue, indeterminee} ; attributs
+    #             echecs_consecutifs ∈ {0, 1, 2} (plafonné), essai ∈ {true, false}
+    # Fréquence : nominale < 1/h (transitions et échecs isolés) ; une sonde
+    #             réussie ne produit aucune écriture (état et attributs
+    #             inchangés). La dernière réponse et son horodatage, écrits à
+    #             chaque sonde, sont portés par des entités volatiles NON
+    #             enregistrées (R-Z2M-3 bis)
+    - sensor.zigbee2mqtt_communication_effective

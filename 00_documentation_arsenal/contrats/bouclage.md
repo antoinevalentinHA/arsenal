@@ -1,6 +1,6 @@
 # 🧠 ARSENAL — CONTRAT NORMATIF · ECS — BOUCLAGE
 
-**Version :** 2.4.0  
+**Version :** 2.4.1  
 **Statut :** Actif — § Rétablissement de la communication Zigbee2MQTT : contrat en avance sur le runtime, implémentation au lot 3 du chantier C60  
 **Rupture :** Abandon des plages horaires au profit d'un maintien conditionnel opportuniste (AUTO) + cycle manuel borné par timer (5 min)  
 **Migration :** `binary_sensor.bouclage_autorise` conservé — migrations sémantiques contrôlées :
@@ -474,6 +474,18 @@ Règles communes :
 
 Une réponse au `health_check` établit N2, jamais N3 (R-Z2M-1). RBC-3 n'établit N3 que si la réévaluation a émis une commande et que l'état rapporté a convergé. Même alors, elle porte sur l'**état rapporté par la prise** (relais), pas sur la circulation effective de l'eau, qu'aucune mesure ne constate (la mesure de puissance de la prise actuelle n'est pas fiable).
 
+**Limite connue — rechargement des automatisations pendant l'attente de 60 s.** Un rechargement des automatisations interrompt toute exécution en cours : une vérification RBC-3 en attente n'aboutit pas, et n'écrit ni journal ni notification. Ses conséquences, établies au lot 3a de C60 :
+
+| Situation | Effet |
+|---|---|
+| Rechargement survenu **moins de 2 min** après le passage de N2 à `verifiee` | RBC-2 réévalue `…0004` / `…0005`, ce qui relance une vérification complète. Une non-conformité persistante reste constatée et signalée. Une vérification issue de RBC-1 est toujours dans ce cas, son attente s'achevant au plus 60 s après la transition, à quelques secondes près |
+| Même cas, la réévaluation initiale avait **émis une commande** déjà suivie d'effet | La réévaluation relancée trouve la prise conforme et n'émet rien : la vérification conclut à une **conformité sans commande**. La preuve N3 de la première commande est perdue. La dégradation va dans le sens prudent : elle sous-affirme, elle ne présente jamais à tort une commande comme suivie d'effet |
+| Même cas, la commande initiale **pas encore suivie d'effet** | La réévaluation relancée réémet la commande. C'est une nouvelle réévaluation de RBC-2, non une nouvelle tentative de la vérification |
+| Rechargement survenu **plus de 2 min** après le passage à `verifiee`, pendant une vérification issue d'un premier rattrapage RBC-2 | **Vérification perdue, sans relance.** Une non-conformité n'est alors constatée qu'au point de resynchronisation suivant (front de `bouclage_autorise`, démarrage, transition de N2). Ce cas suppose deux rechargements des automatisations rapprochés pendant un rétablissement |
+| Redémarrage de Home Assistant pendant l'attente | N2 est forcé à `indeterminee` (R-Z2M-3). La transition `indeterminee → verifiee` qui suit déclenche RBC-1, donc une nouvelle réévaluation et une nouvelle vérification |
+
+Cette limite est **acceptée** dans l'état du contrat. Elle découle du choix d'une vérification portée par une exécution en attente. Le lot 3c de C60 peut la supprimer en portant la vérification attendue (échéance, commande émise ou non) dans un état persistant, relu à l'échéance. Ce choix relève de sa conception et sera soumis à l'opérateur avec elle.
+
 ---
 
 ## 🧠 ORCHESTRATION CLIENT
@@ -626,6 +638,11 @@ Une divergence constatée par RBC-3 après un rétablissement est **signalée**,
 ---
 
 ## 📋 CHANGELOG
+
+### v2.4.1
+- **Origine** : chantier C60, lot 3a, arbitrage de l'opérateur du 2026-12-03 : identifier et documenter le comportement de RBC-3 en cas de rechargement des automatisations pendant l'attente de 60 s.
+- **§ Rétablissement — Vérification de convergence N3** : ajout de la *limite connue* (tableau des situations). Le rechargement interrompt la vérification en attente. Moins de 2 min après le passage de N2 à `verifiee`, RBC-2 relance une vérification complète, mais la qualification peut se dégrader : une conformité sans commande est conclue là où une commande avait convergé. Au-delà, pendant une vérification issue d'un premier rattrapage RBC-2, la vérification est perdue sans relance. Après un redémarrage, RBC-1 couvre le cas. Limite acceptée ; sa suppression éventuelle relève de la conception du lot 3c.
+- Aucune règle modifiée, aucun changement de runtime.
 
 ### v2.4.0
 - **Origine** : chantier C60, lot 2 (commandabilité Zigbee2MQTT). Deux incidents (2026-11-24→26, 2026-12-02→03) ont privé le foyer du bouclage du matin : la commande AUTO émise pendant la perte de communication avec le pont était perdue, sans rejeu.
