@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891) et déployé par l'opérateur le 2026-12-03, cible chargée à relire sur le runtime ; lot 1 (contrat de résilience v3.6, §7.1) livré.**
+- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) livré.**
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
@@ -219,7 +219,7 @@ C60 ne résorbe donc **pas** C56 : la dette reste ouverte pour les chaînes du s
 
 | Lot | Contenu | Prérequis |
 |---|---|---|
-| **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé le 2026-12-03 |
+| **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé et relu sur le runtime le 2026-12-03 |
 | **1** ✅ | **Livré** : contrat de résilience v3.6, §7.1, R-Z2M-1 à R-Z2M-10. Contenu : axe N2 de l'exception Zigbee2MQTT, règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
 | **2** | Inventaire et classement des domaines consommateurs ; amendements des contrats concernés (bouclage d'abord) ; **analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité** ; identification des helpers de transaction en vol | Lot 1 |
 | **3** | Runtime : sonde, état persistant, extension de `10120000000010`, événement, déclencheurs de réévaluation du bouclage, contrôle N3 du bouclage, carte UI ; règles CI nouvelles | Lots 1–2 ; conclusion favorable de l'analyse alarme |
