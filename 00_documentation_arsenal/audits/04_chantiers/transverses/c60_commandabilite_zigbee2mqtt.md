@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-03) — cadrage livré ; aucun runtime modifié. Arbitrages A1–A7 rendus par l'opérateur le 2026-12-03 (§7.1) ; A5bis et A8 ouverts (§7.2). Lot 0 en PR indépendante.**
+- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891) et déployé par l'opérateur le 2026-12-03, cible chargée à relire sur le runtime ; lot 1 (contrat de résilience v3.6, §7.1) livré.**
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
@@ -64,7 +64,7 @@ L'add-on installé sur le runtime est **`45df7312_zigbee2mqtt`**. Le 2026-11-26,
 | **N2 — Communication effective avec le pont** | Une requête publiée par HA atteint Zigbee2MQTT, y est traitée, et la réponse corrélée revient | Réponse à `zigbee2mqtt/bridge/request/health_check` portant la `transaction` émise | Qu'un équipement donné exécute une commande : le chemin radio, le routage et l'appareil ne sont pas sollicités |
 | **N3 — Commandabilité d'un équipement** | Une commande donnée à un appareil est exécutée, et l'appareil en rapporte l'effet | Convergence de l'état rapporté par l'appareil vers l'état commandé | — |
 
-> **Règle C60-1.** Une réponse au `health_check` établit **N2, jamais N3**. Aucun indicateur, aucune notification, aucun journal ne peut présenter le rétablissement de N2 comme celui de la commandabilité des équipements.
+> **Règle C60-1** (écrite au contrat sous **R-Z2M-1**). Une réponse au `health_check` établit **N2, jamais N3**. Aucun indicateur, aucune notification, aucun journal ne peut présenter le rétablissement de N2 comme celui de la commandabilité des équipements.
 
 La chaîne générique de ce chantier observe et rétablit **N2**. **N3** relève des domaines, qui seuls savent quel état ils ont commandé (§5.6).
 
@@ -92,7 +92,7 @@ La chaîne générique de ce chantier observe et rétablit **N2**. **N3** relèv
 ### 5.2 Observation — sonde N2 et état persistant
 
 - **Sonde** : toutes les **60 s**, publication de `zigbee2mqtt/bridge/request/health_check` avec une `transaction` propre à Arsenal ; réponse attendue sous **10 s** sur `zigbee2mqtt/bridge/response/health_check`, **corrélée** à la transaction émise (une réponse non corrélée ne compte pas).
-- **État persistant** : `binary_sensor` de communication effective N2, à déclencheurs explicites (réponse corrélée, échéance, `event_template_reloaded` selon R-OBS-1, `homeassistant: start`), **restauré au démarrage**. Il passe en **KO après 2 échecs consécutifs**, soit une qualification en 2 min 10 s au plus, et revient **OK à la première réponse corrélée**.
+- **État persistant N2 à trois valeurs** (`verifiee`, `perdue`, `indeterminee`), à déclencheurs explicites. `perdue` après **2 échecs consécutifs** (qualification en 2 min 10 s au plus) ; `verifiee` à la première réponse corrélée. **Au démarrage et au rechargement des modèles, l'état est forcé à `indeterminee`** : une valeur restaurée conserve un résultat, pas sa fraîcheur, et ne prouve jamais une communication effectivement vérifiée (réserve opérateur sur A5bis ; contrat R-Z2M-3).
 - **Horodatage** de la dernière réponse corrélée, exposé à l'UI : il date le début d'un incident, ce qui manquait pour instruire la cause racine (§2).
 - La sonde est **suspendue** pendant un redémarrage provoqué par la chaîne, pour ne pas compter comme échec une indisponibilité voulue.
 
@@ -123,11 +123,11 @@ Reprises telles quelles du contrat de résilience : `mode: single`, garde `syste
 
 **Récidive.** Un nouvel épisode après un retour constaté dispose d'un budget neuf (R-RECOV-2). Deux épisodes ou plus sur 24 h font l'objet d'une notification dédiée : la remédiation masque alors un défaut structurel. Au plus **un redémarrage de Mosquitto par heure**, toutes causes confondues.
 
-### 5.4 Report borné de l'échelon Mosquitto (arbitrage A3)
+### 5.4 Gardes de sécurité et gardes de convenance (arbitrage A3)
 
-- E1 est **reporté** tant qu'une transaction de consigne chauffage ou ECS est en vol (helpers de requête des chantiers [C59](../ecs/c59_retry_transactionnel_ecs.md) et chauffage, à identifier au lot 2).
-- **Le report est borné à 5 minutes.** À l'échéance, E1 est exécuté quelle que soit la condition métier, et le report forcé est journalisé. Motif : pendant l'incident, la livraison broker → abonnés est elle-même suspecte ; attendre la fin d'une transaction qui ne peut peut-être pas aboutir n'a pas de sens au-delà de quelques minutes. **Aucune condition métier persistante ne peut empêcher indéfiniment le rétablissement de l'infrastructure.**
-- Les inhibitions de sécurité du contrat (panne secteur, `systeme_stable`) restent des inhibitions, non des reports. C'est leur levée qui réarme la tentative, et non un nouveau front : la dette [C56](c56_dette_inhibition_tentative_sans_reprise.md) ne doit pas se reproduire ici. Ce point est à vérifier au lot 3.
+- **Deux classes de gardes** (contrat R-Z2M-7). Les **gardes de sécurité** (panne secteur, démarrage `systeme_stable`, bornes anti-boucle, et toute garde qu'un contrat de domaine qualifiera comme telle, notamment à l'issue de l'analyse alarme du §5.5) restent **opposables sans limite de durée**. Les **gardes de convenance** (transaction de consigne chauffage ou ECS en vol, helpers à identifier au lot 2, cf. [C59](../ecs/c59_retry_transactionnel_ecs.md)) **reportent** l'échelon.
+- **Seul le report de convenance est borné à 5 minutes.** À l'échéance, l'échelon est exécuté et le report forcé journalisé : pendant l'incident, la livraison broker → abonnés est elle-même suspecte, attendre la fin d'une transaction qui ne peut peut-être pas aboutir n'a pas de sens au-delà de quelques minutes. **Ce délai n'est pas une dérogation générale aux protections d'Arsenal** : il ne lève jamais une garde de sécurité. Une garde non classée est traitée comme une garde de sécurité.
+- **Reprise à la levée** : une tentative arrêtée par une garde, ou reportée, reprend à la levée de la garde ou à l'échéance du report, sans attendre une nouvelle transition (contrat R-Z2M-8). Recouvrement avec C56 : §5.8.
 
 ### 5.5 Conséquences sur les domaines dépendants de MQTT (arbitrage A3)
 
@@ -152,13 +152,16 @@ L'analyse s'appuie sur le corpus du chantier clos [C34](chantier_comportement_re
 
 ### 5.6 Convergence métier (arbitrages A5 et A6)
 
-**Source de la convergence — recommandation (A5bis).** L'événement HA dédié validé en A5 est conservé, mais il **n'est pas le seul support de la convergence** :
+**Source de la convergence — arbitrage A5bis rendu.** L'état persistant N2 est le support de la convergence ; l'événement dédié n'est qu'une trace d'épisode (contrat R-Z2M-9) :
 
 | Support | Rôle | Pourquoi |
 |---|---|---|
-| **État persistant N2** (§5.2), transition KO → OK | **Déclencheur de réévaluation des domaines** | Produit par l'observation, indépendant de la chaîne de remédiation ; couvre le retour spontané, le redémarrage manuel par l'opérateur et la remédiation automatique ; restauré au démarrage ; visible à l'UI. C'est le patron déjà en usage dans Arsenal : `input_boolean.systeme_stable` est un état persistant dont la transition déclenche la réconciliation |
+| **État persistant N2** (§5.2), transition vers `verifiee` depuis toute autre valeur | **Déclencheur de réévaluation des domaines** | Produit par l'observation, indépendant de la chaîne de remédiation ; couvre le retour spontané, le redémarrage manuel par l'opérateur et la remédiation automatique ; restauré au démarrage ; visible à l'UI. C'est le patron déjà en usage dans Arsenal : `input_boolean.systeme_stable` est un état persistant dont la transition déclenche la réconciliation |
 | **Événement dédié** | Trace de la clôture d'un épisode, avec son contexte (échelon, durée, issue) ; journal et notification | Un événement n'est pas restauré : manqué pendant un rechargement des automatisations, il est perdu |
-| **`systeme_stable → on`** (existant) | Réconciliation après redémarrage de HA, y compris si N2 est revenu pendant l'arrêt | Déjà câblé sur `10260000000004` / `10260000000005` |
+| **`systeme_stable → on`** (existant) | Réconciliation après redémarrage de HA, sous condition N2 = `verifiee` | Déjà câblé sur `10260000000004` / `10260000000005` |
+| **`automation_reloaded`** | Réconciliation après rechargement des automatisations, sous condition N2 = `verifiee` | Rattrape une transition survenue sans auditeur (voir ci-dessous) |
+
+**Consommation de la transition — `automation.reload`.** La persistance de l'état ne garantit pas la consommation de sa transition. Un rechargement des automatisations détruit et recrée leurs déclencheurs, et interrompt les exécutions en cours ; une transition survenue dans cette fenêtre n'a pas d'auditeur et est perdue, alors que l'état, lui, reste `verifiee`. D'où la réconciliation des domaines sur l'événement **`automation_reloaded`**, sous condition N2 = `verifiee`. C'est le patron déjà en usage dans l'éclairage (extinctions de l'entrée, du garage et du jardin), consigné par [C34](chantier_comportement_reboot_reload_domaines.md). La chaîne de remédiation se reprend de même sur `automation_reloaded` (contrat R-Z2M-4).
 
 Pour une même situation, un domaine peut donc être réveillé plusieurs fois. **La réévaluation est idempotente** : elle ne commande rien si l'état est déjà conforme. `10260000000004` ne commande `switch.turn_on` que si la prise est `off` (constaté sur trace le 2026-11-26).
 
@@ -173,7 +176,7 @@ Pour une même situation, un domaine peut donc être réveillé plusieurs fois. 
 | Impulsion / commande ponctuelle | Aucune action, jamais de rejeu | Sirène, cycle manuel de bouclage, power-cycle Netatmo |
 | Commande utilisateur directe | Aucune action | Bascules UI brutes (souveraineté UI, contrat bouclage) |
 
-**N3 — rétablissement partiel (arbitrage A8).** N2 peut revenir alors qu'un équipement reste injoignable (réseau Zigbee, appareil défaillant). Seul le domaine peut le constater, en comparant l'état rapporté par l'appareil à l'état qu'il a commandé. Recommandation, limitée au bouclage dans ce chantier : après une commande de réévaluation, si l'état rapporté par la prise n'a pas convergé en 60 s, une ligne de journal et une notification persistante, **sans nouvelle tentative automatique**. L'extension à d'autres domaines se décidera sur constat.
+**N3 — rétablissement partiel (arbitrage A8 rendu).** N2 peut revenir alors qu'un équipement reste injoignable. La vérification de convergence **relève du domaine bouclage, non de la chaîne de remédiation**. Elle compare l'état rapporté par la prise à la **décision métier courante au moment de la vérification** (`bouclage_autorise` relu à cet instant), jamais à la décision qui a motivé la commande, potentiellement obsolète. En cas de non-convergence après 60 s : une ligne de journal et une notification persistante, **sans nouvelle tentative automatique dans le périmètre de C60**. Elle sera écrite au contrat bouclage (lot 2).
 
 ### 5.7 Journalisation et notifications (arbitrage A4)
 
@@ -198,14 +201,26 @@ Les **sondes réussies** ne sont pas journalisées une à une : leur continuité
 
 Ce barème doit être confronté au contrat Notifications et à l'invariant 9 du contrat de résilience (notifications effectivement émises sur échec, blocage et retour) au lot 1.
 
+### 5.8 Recouvrement avec C56
+
+[C56](c56_dette_inhibition_tentative_sans_reprise.md) décrit, pour les chaînes du **script canon**, une tentative arrêtée par une garde (panne secteur, WAN) à l'expiration du backoff : rien ne la relance à la levée de la garde.
+
+| Point | C56 | C60 |
+|---|---|---|
+| Chaînes concernées | Chaînes du script canon `resilience_integration_recover` | Chaîne Zigbee2MQTT, **inline** (exception §7 du contrat), hors script canon |
+| Défaut | Aucune reprise à la levée de la garde | **Exclu par construction** : reprise à la levée de toute garde et à l'échéance d'un report (R-Z2M-8) |
+| Script canon | Concerné | **Non modifié** |
+
+C60 ne résorbe donc **pas** C56 : la dette reste ouverte pour les chaînes du script canon. Le mécanisme de reprise retenu au lot 3 de C60 pourra servir de précédent si C56 est ordonnancée. Le lot 3 doit vérifier, scénario S4 à l'appui, que la reprise fonctionne pour chaque garde, y compris la retombée de `binary_sensor.panne_secteur_en_cours`.
+
 ---
 
 ## 6. Lots
 
 | Lot | Contenu | Prérequis |
 |---|---|---|
-| **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | Aucun : PR indépendante |
-| **1** | Contrats : axe N2 de l'exception Zigbee2MQTT (`resilience_integrations.md` §7), règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
+| **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé le 2026-12-03 |
+| **1** ✅ | **Livré** : contrat de résilience v3.6, §7.1, R-Z2M-1 à R-Z2M-10. Contenu : axe N2 de l'exception Zigbee2MQTT, règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
 | **2** | Inventaire et classement des domaines consommateurs ; amendements des contrats concernés (bouclage d'abord) ; **analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité** ; identification des helpers de transaction en vol | Lot 1 |
 | **3** | Runtime : sonde, état persistant, extension de `10120000000010`, événement, déclencheurs de réévaluation du bouclage, contrôle N3 du bouclage, carte UI ; règles CI nouvelles | Lots 1–2 ; conclusion favorable de l'analyse alarme |
 | **4** | Déploiement, scénarios du §7, clôture (§8) | Lot 3 |
@@ -227,10 +242,17 @@ Ce barème doit être confronté au contrat Notifications et à l'invariant 9 du
 | A7 | Validation sur incident réel et essai contrôlé, **complétée** par les scénarios d'échec de remédiation, de récidive, d'inhibition, de réception multiple du signal et de rétablissement partiel (§8) |
 | — | Distinction rigoureuse entre disponibilité déclarée, communication effective et commandabilité (§3) ; réutilisation maximale de l'existant, sans complexité superflue (§5.1) |
 
-### 7.2 Ouverts
+### 7.2 Rendus par l'opérateur le 2026-12-03 (second tour)
 
-| # | Question | Recommandation |
-|---|---|---|
+| # | Décision |
+|---|---|
+| A5bis | **Validé** : état persistant exploitable par les domaines, l'événement restant une trace d'épisode. Deux réserves intégrées : une valeur restaurée ne prouve pas la fraîcheur (§5.2, R-Z2M-3) ; la persistance ne garantit pas la consommation de la transition, notamment lors d'un `automation.reload` (§5.6, R-Z2M-4, R-Z2M-9) |
+| A8 | **Validé** : la vérification de convergence relève du domaine bouclage, compare l'état constaté à la décision métier courante au moment de la vérification, sans nouvelle tentative automatique dans le périmètre de C60 (§5.6) |
+| A3 (nuance) | Distinction entre **gardes de sécurité**, opposables, et **gardes de convenance**, dépassables après temporisation ; le délai de 5 min n'est pas une dérogation générale (§5.4, R-Z2M-7) |
+| — | L'analyse des conséquences sur l'alarme est un **préalable impératif** à l'activation du runtime (§5.5) |
+| — | Recouvrement avec C56 à vérifier explicitement (§5.8) |
+
+---|---|---|
 | **A5bis** | Les domaines se réévaluent-ils sur la transition de l'état persistant N2 plutôt que sur l'événement, ce dernier servant de trace d'épisode ? | **Oui** (§5.6) : seul ce choix ne fait pas dépendre la convergence d'un événement non restauré |
 | **A8** | Contrôle de convergence N3 du bouclage après réévaluation, sans nouvelle tentative automatique ? | **Oui**, limité au bouclage (§5.6) |
 
@@ -248,7 +270,7 @@ L'échec de sonde est provoqué par un moyen d'essai **à définir au lot 1 et g
 | S2 | Échec de remédiation : E1 sans effet | Passage à E2, puis blocage au plafond ; notifications de blocage ; journal complet |
 | S3 | Récidive : nouvel échec après un retour constaté | Budget neuf ; pas plus d'un redémarrage de Mosquitto par heure ; notification de récidive au 2ᵉ épisode sur 24 h |
 | S4 | Inhibition : panne secteur, `systeme_stable = off`, transaction en vol | Aucune tentative sous inhibition, tentative à la levée ; report borné à 5 min puis E1 forcé et journalisé |
-| S5 | Réception multiple : transition N2, événement et `systeme_stable` pour une même situation | Une seule commande effective (idempotence) ; chaque réveil journalisé |
+| S5 | Réception multiple et rechargement : transition N2, `systeme_stable`, `automation_reloaded` (y compris un rechargement des automatisations au moment exact du retour) pour une même situation | Une seule commande effective (idempotence) ; chaque réveil journalisé |
 | S6 | Rétablissement partiel : N2 revenu, prise du bouclage injoignable | Pas de faux succès N3 ; non-convergence journalisée et notifiée ; aucune boucle de commande |
 | S7 | Convergence dans les deux sens | Signal avec `bouclage_autorise == on` et prise `off` → prise `on` ; signal avec `bouclage_autorise == off` et prise `on` → prise `off` |
 | S8 | Incident réel | Détecté, remédié et clos sans intervention humaine ; bouclage convergé |
