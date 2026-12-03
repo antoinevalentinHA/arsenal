@@ -15,3 +15,8 @@ views:
           - !include ../../includes/section_headers/details.yaml
 
           - !include ../../includes/cartes/diagnostic/barres_zigbee.yaml
+
+          ########################################################
+          # 🔌 SECTION : Communication avec le pont (N2, C60)
+          ########################################################
+          - !include ../../includes/cartes/diagnostic/zigbee2mqtt_communication.yaml

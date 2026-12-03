@@ -76,6 +76,9 @@ FILES_OBSERVATION_RESILIENCE = [
     ROOT / "12_template_sensors" / "system" / "integrations" / "couverture.yaml",
     ROOT / "12_template_sensors" / "system" / "integrations" / "etat_entrees.yaml",
     ROOT / "12_template_sensors" / "couleurs" / "integrations.yaml",
+    # Axe N2 Zigbee2MQTT (contrat §7.1, C60 lot 3a) : l'état N2 doit être
+    # forcé à `indeterminee` au rechargement des modèles (R-Z2M-3).
+    ROOT / "12_template_sensors" / "system" / "integrations" / "zigbee2mqtt_communication.yaml",
 ]
 EVENT_RELOAD = "event_template_reloaded"
 
@@ -1247,6 +1250,405 @@ def evaluate(integ, ctx):
 # Exécution
 # ──────────────────────────────────────────────────────────────
 
+# ──────────────────────────────────────────────────────────────
+# R21 — axe N2 Zigbee2MQTT : couche observation (contrat §7.1, v3.8)
+# ──────────────────────────────────────────────────────────────
+# Le registre (`axe_communication_effective`) désigne les entités et les
+# fichiers ; les contrôles rejouent les GABARITS DE PRODUCTION avec jinja2,
+# comme N8 (check_alarme_contracts.py) : un contrôle textuel ne verrait ni
+# un état qui quitte `verifiee` sur un échec isolé, ni un forçage perdu.
+FILE_RECORDER = ROOT / "recorder.yaml"
+DIR_INPUT_BOOLEANS = ROOT / "05_input_booleans"
+N2_ETATS = ("verifiee", "perdue", "indeterminee")
+N2_ATTRIBUTS_ADMIS = {"echecs_consecutifs", "essai"}   # R-Z2M-3 bis
+
+
+class _Etat:
+    """Équivalent minimal de `this` dans un template HA."""
+
+    def __init__(self, state, attributes):
+        self.state = state
+        self.attributes = attributes
+
+
+def _natif(texte):
+    """Typage natif du rendu, comme Home Assistant pour variables et attributs."""
+    import ast
+    t = str(texte).strip()
+    try:
+        v = ast.literal_eval(t)
+    except (ValueError, SyntaxError):
+        return t
+    return v if isinstance(v, (bool, int, float, type(None), list, dict)) else t
+
+
+def _filtre_bool(v, defaut=None):
+    if isinstance(v, bool):
+        return v
+    t = str(v).strip().lower()
+    if t in ("true", "on", "yes", "1"):
+        return True
+    if t in ("false", "off", "no", "0"):
+        return False
+    return defaut
+
+
+def _environnement_jinja():
+    from jinja2 import Environment
+    from datetime import datetime, timedelta, timezone
+    env = Environment()
+    env.filters["bool"] = _filtre_bool
+    env.globals["now"] = lambda: datetime.now(timezone.utc)
+    env.globals["timedelta"] = timedelta
+    return env
+
+
+def _entites_template(doc, domaine):
+    """[(entité, bloc)] du domaine (`sensor`, `binary_sensor`) d'un fichier template."""
+    out = []
+    for bloc in doc or []:
+        if isinstance(bloc, dict):
+            for e in bloc.get(domaine, []) or []:
+                if isinstance(e, dict):
+                    out.append((e, bloc))
+    return out
+
+
+def _entite_par_id(doc, domaine, entity_id):
+    for e, bloc in _entites_template(doc, domaine):
+        cible = e.get("default_entity_id") or f"{domaine}.{e.get('unique_id')}"
+        if cible == entity_id:
+            return e, bloc
+    return None, None
+
+
+def _declencheurs(bloc):
+    return [t for t in (bloc or {}).get("trigger", []) or [] if isinstance(t, dict)]
+
+
+def _rendre_entite(entite, this, trigger):
+    """Rend variables, état et attributs d'une entité à déclencheurs."""
+    env = _environnement_jinja()
+    ctx = {"this": this, "trigger": trigger}
+    for nom, gabarit in (entite.get("variables") or {}).items():
+        ctx[nom] = _natif(env.from_string(str(gabarit)).render(**ctx))
+    etat = env.from_string(str(entite.get("state", ""))).render(**ctx).strip()
+    attributs = {nom: _natif(env.from_string(str(g)).render(**ctx))
+                 for nom, g in (entite.get("attributes") or {}).items()}
+    return etat, attributs
+
+
+def _evenement(tid, **data):
+    return {"id": tid, "event": {"data": data}}
+
+
+# Séquence opposable de l'état N2 (R-Z2M-3, v3.8) :
+# (déclencheur, état attendu, echecs_consecutifs attendu, essai attendu)
+SEQUENCE_N2 = [
+    (_evenement("sonde", resultat="echec", essai=False), "indeterminee", 1, False),
+    (_evenement("rechargement"), "indeterminee", 0, False),
+    (_evenement("sonde", resultat="echec", essai=False), "indeterminee", 1, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+    (_evenement("sonde", resultat="echec", essai=False), "verifiee", 1, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+    (_evenement("sonde", resultat="echec", essai=False), "verifiee", 1, False),
+    (_evenement("sonde", resultat="echec", essai=False), "perdue", 2, False),
+    (_evenement("sonde", resultat="echec", essai=False), "perdue", 2, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+    (_evenement("demarrage"), "indeterminee", 0, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+    (_evenement("sonde", resultat="echec", essai=True), "verifiee", 1, True),
+    (_evenement("sonde", resultat="echec", essai=True), "perdue", 2, True),
+    # Panne réelle pendant ou après l'essai : la perte continue, requalifiée.
+    (_evenement("sonde", resultat="echec", essai=False), "perdue", 2, False),
+    (_evenement("rechargement"), "indeterminee", 0, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+    (_evenement("sonde", resultat="echec", essai=True), "verifiee", 1, True),
+    # Échec réel au 2e échec consécutif pendant un essai : perte RÉELLE.
+    (_evenement("sonde", resultat="echec", essai=False), "perdue", 2, False),
+    (_evenement("sonde", resultat="ok", essai=False), "verifiee", 0, False),
+]
+
+
+def violations_etat_n2(entite, bloc):
+    """R21-b/c : machine d'état N2 rejouée, attributs admis, déclencheurs de forçage."""
+    probs = []
+    if entite is None:
+        return ["entité d'état N2 introuvable dans le fichier d'observation"]
+    plats = {(t.get("platform"), t.get("event"), t.get("event_type")) for t in _declencheurs(bloc)}
+    if ("homeassistant", "start", None) not in plats:
+        probs.append("forçage au démarrage absent (déclencheur homeassistant start)")
+    hors = set((entite.get("attributes") or {}).keys()) - N2_ATTRIBUTS_ADMIS
+    if hors:
+        probs.append("attribut(s) hors liste admise (R-Z2M-3 bis, information volatile "
+                     "dans l'entité enregistrée) : " + ", ".join(sorted(hors)))
+    this = _Etat("unknown", {})
+    for i, (trig, etat_att, n_att, essai_att) in enumerate(SEQUENCE_N2, 1):
+        try:
+            etat, attrs = _rendre_entite(entite, this, trig)
+        except Exception as exc:  # gabarit non rendable = non conforme
+            probs.append(f"pas {i} : rendu impossible ({exc})")
+            break
+        obtenu = (etat, attrs.get("echecs_consecutifs"), attrs.get("essai"))
+        if obtenu != (etat_att, n_att, essai_att):
+            probs.append(f"pas {i} ({trig['id']} {trig['event']['data'].get('resultat', '')}) : "
+                         f"attendu {(etat_att, n_att, essai_att)}, obtenu {obtenu}")
+            break
+        this = _Etat(etat, attrs)
+    return probs
+
+
+def violations_essai(entite, bloc, duree_min):
+    """R21-d : moyen d'essai non persistant, borné, sans réarmement par forçage."""
+    probs = []
+    if entite is None:
+        return ["binaire d'essai introuvable dans le fichier d'observation"]
+    if str(entite.get("auto_off", "")) != f"00:{int(duree_min):02d}:00":
+        probs.append(f"auto_off {entite.get('auto_off')!r} != 00:{int(duree_min):02d}:00 (R-Z2M-11.3)")
+    if f"minutes={int(duree_min)}" not in str((entite.get("attributes") or {}).get("jusqua", "")):
+        probs.append(f"attribut jusqua non borné à {duree_min} min (contrôle intrinsèque de la sonde)")
+    plats = {(t.get("platform"), t.get("event"), t.get("event_type")) for t in _declencheurs(bloc)}
+    if ("homeassistant", "start", None) not in plats:
+        probs.append("forçage à off au démarrage absent (R-Z2M-11.2)")
+    cas = [
+        (_evenement("commande", action="demarrer", cause="operateur"), "True"),
+        (_evenement("commande", action="arreter", cause="operateur"), "False"),
+        (_evenement("demarrage"), "False"),
+        (_evenement("rechargement"), "False"),
+        (_evenement("commande", action="inconnue"), "False"),
+    ]
+    for trig, attendu in cas:
+        for prec in ("on", "off"):
+            try:
+                etat, _a = _rendre_entite(entite, _Etat(prec, {}), trig)
+            except Exception as exc:
+                probs.append(f"rendu impossible ({exc})")
+                return probs
+            if etat != attendu:
+                probs.append(f"{trig['id']} {trig['event']['data'].get('action', '')} depuis {prec} : "
+                             f"attendu {attendu}, obtenu {etat}")
+    return probs
+
+
+def violations_scripts_essai(doc, axe):
+    """R21-e : le démarrage de l'essai est refusé hors (inactif, N2 verifiee, système stable)."""
+    probs = []
+    if not isinstance(doc, dict):
+        return ["fichier des scripts d'essai illisible"]
+    noms = [s.split(".", 1)[1] for s in axe.get("scripts_essai", [])]
+    manquants = [n for n in noms if n not in doc]
+    if manquants:
+        return ["script(s) d'essai absent(s) : " + ", ".join(manquants)]
+    demarrer = doc[noms[0]]
+    texte = yaml.safe_dump(demarrer, allow_unicode=True)
+    for entite in (axe["moyen_essai"], axe["etat_n2"], "input_boolean.systeme_stable"):
+        if entite not in texte:
+            probs.append(f"garde de démarrage sans lecture de {entite}")
+    seq = demarrer.get("sequence", []) or []
+    variables = next((st["variables"] for st in seq if isinstance(st, dict) and "variables" in st), {})
+    pas_if = next((st for st in seq if isinstance(st, dict) and "if" in st), None)
+    if pas_if is None:
+        return probs + ["démarrage non gardé (aucun `if`)"]
+    emissions = [st for st in pas_if.get("then", []) or []
+                 if isinstance(st, dict) and st.get("event") == axe["evenement_essai"]]
+    if not any((st.get("event_data") or {}).get("action") == "demarrer" for st in emissions):
+        probs.append("le démarrage n'émet pas l'événement d'essai sous la garde")
+    hors_garde = [st for st in seq if isinstance(st, dict) and st.get("event") == axe["evenement_essai"]]
+    if hors_garde:
+        probs.append("événement d'essai émis hors de la garde")
+    gabarit = " and ".join(str(c.get("value_template", "")) for c in pas_if.get("if", [])
+                           if isinstance(c, dict))
+    env = _environnement_jinja()
+    noms_var = list(variables.keys())
+    for essai_actif in (True, False):
+        for n2 in N2_ETATS:
+            for stable in (True, False):
+                valeurs = dict(zip(noms_var, (essai_actif, n2, stable)))
+                try:
+                    rendu = _natif(env.from_string(gabarit).render(**valeurs))
+                except Exception as exc:
+                    return probs + [f"garde non rendable ({exc})"]
+                attendu = (not essai_actif) and n2 == "verifiee" and stable
+                if bool(rendu) != attendu:
+                    probs.append(f"garde (essai_actif={essai_actif}, n2={n2}, stable={stable}) : "
+                                 f"attendu {attendu}, obtenu {rendu}")
+    return probs
+
+
+def entites_recorder():
+    texte = FILE_RECORDER.read_text(encoding="utf-8", errors="ignore") if FILE_RECORDER.is_file() else ""
+    return set(re.findall(r"^\s{4}-\s+([\w.]+)\s*$", texte, re.MULTILINE))
+
+
+def violations_recorder_n2(axe, enregistrees):
+    """R21-c : état N2 enregistré ; informations volatiles non enregistrées."""
+    probs = []
+    if axe["etat_n2"] not in enregistrees:
+        probs.append(f"{axe['etat_n2']} absent de recorder.yaml (R-Z2M-3 bis)")
+    for cle in ("derniere_reponse", "horodatage_reponse_correlee", "moyen_essai"):
+        if axe.get(cle) in enregistrees:
+            probs.append(f"{axe[cle]} enregistré : information volatile (R-Z2M-3 bis)")
+    return probs
+
+
+def input_boolean_essai_present():
+    """Le moyen d'essai ne doit pas être un input_boolean (HINIT-002, R-Z2M-11.2)."""
+    for f in DIR_INPUT_BOOLEANS.rglob("*.yaml") if DIR_INPUT_BOOLEANS.exists() else []:
+        doc = load_yaml(f)
+        if isinstance(doc, dict) and any("zigbee2mqtt_essai" in str(k) for k in doc):
+            return f.relative_to(ROOT).as_posix()
+    return None
+
+
+# R21-f/g — automatisations de la couche observation N2 : observer, jamais agir.
+SERVICES_SONDE_ADMIS = {"mqtt.publish", "logbook.log"}
+SERVICES_JOURNAL_ADMIS = {"logbook.log"}
+
+
+def _automatisation(doc, aid):
+    for a in doc or []:
+        if isinstance(a, dict) and str(a.get("id")) == aid:
+            return a
+    return None
+
+
+def _services_et_evenements(autom):
+    services, evenements = set(), set()
+    for node, anc in _noeuds(autom.get("action", [])):
+        # `action:` d'un event_data est une donnée, pas un appel de service.
+        donnee = any(isinstance(a, dict) and (a.get("event_data") is node or a.get("data") is node)
+                     for a in anc)
+        svc = None if donnee else _service(node)
+        if svc:
+            services.add(svc)
+        if isinstance(node.get("event"), str):
+            evenements.add(node["event"])
+    return services, evenements
+
+
+def _rendre_sonde(autom, essai_etat, jusqua_dans_s, echo):
+    """Rejoue les variables de la sonde : (essai, publiee, resultat, simule, arret_echeance)."""
+    from datetime import datetime, timedelta, timezone
+    env = _environnement_jinja()
+    maintenant = datetime.now(timezone.utc)
+    jusqua = (maintenant + timedelta(seconds=jusqua_dans_s)).isoformat() if jusqua_dans_s is not None else None
+    etats = {"binary_sensor.zigbee2mqtt_essai_sonde": essai_etat}
+    attrs = {("binary_sensor.zigbee2mqtt_essai_sonde", "jusqua"): jusqua}
+
+    def as_timestamp(v, defaut=None):
+        if isinstance(v, datetime):
+            return v.timestamp()
+        try:
+            return datetime.fromisoformat(str(v)).timestamp()
+        except ValueError:
+            return defaut
+    ctx = {"is_state": lambda e, v: etats.get(e) == v,
+           "state_attr": lambda e, a: attrs.get((e, a)),
+           "as_timestamp": as_timestamp, "wait": {"completed": echo}}
+    env.globals["now"] = lambda: maintenant
+    arret = None
+    for st in autom.get("action", []) or []:
+        if not isinstance(st, dict):
+            continue
+        if "variables" in st:
+            for nom, g in st["variables"].items():
+                ctx[nom] = _natif(env.from_string(str(g)).render(**ctx))
+        elif "if" in st and arret is None:
+            g = " and ".join(str(c.get("value_template", "")) for c in st["if"] if isinstance(c, dict))
+            if any(isinstance(x, dict) and x.get("event") == "zigbee2mqtt_essai_commande"
+                   for x in st.get("then", []) or []):
+                arret = bool(_natif(env.from_string(g).render(**ctx)))
+    return ctx.get("essai"), ctx.get("publiee"), ctx.get("transaction"), \
+        ctx.get("resultat"), ctx.get("simule"), arret
+
+
+def violations_sonde(autom, axe):
+    """R21-f : sonde d'observation pure, gardée, corrélée, essai borné et qualifié par l'écho."""
+    if autom is None:
+        return [f"automatisation sonde {axe['sonde']['id']} introuvable"]
+    probs = []
+    if autom.get("alias") != axe["sonde"]["alias"]:
+        probs.append(f"alias {autom.get('alias')!r} != registre")
+    trig = [t for t in autom.get("trigger", []) or [] if isinstance(t, dict)]
+    if len(trig) != 1 or trig[0].get("platform") != "time_pattern" or str(trig[0].get("minutes")) != "/1":
+        probs.append("déclencheur attendu : time_pattern minutes \"/1\" seul (R-Z2M-2)")
+    texte_cond = yaml.safe_dump(autom.get("condition", []), allow_unicode=True)
+    if "input_boolean.systeme_stable" not in texte_cond:
+        probs.append("sonde non gardée par systeme_stable")
+    services, evenements = _services_et_evenements(autom)
+    if services - SERVICES_SONDE_ADMIS:
+        probs.append("service(s) hors observation : " + ", ".join(sorted(services - SERVICES_SONDE_ADMIS)))
+    if evenements - {axe["evenement_sonde"], axe["evenement_essai"]}:
+        probs.append("événement(s) non déclaré(s) : " + ", ".join(sorted(evenements)))
+    if axe["evenement_sonde"] not in evenements:
+        probs.append("résultat de sonde non émis")
+    texte = yaml.safe_dump(autom.get("action", []), allow_unicode=True)
+    if axe["topic_requete"] not in texte:
+        probs.append(f"requête non publiée sur {axe['topic_requete']}")
+    attentes = [n for n, _a in _noeuds(autom.get("action", [])) if "wait_template" in n]
+    if len(attentes) != 1 or axe["derniere_reponse"] not in str(attentes[0].get("wait_template")) \
+            or str(attentes[0].get("timeout")) != "00:00:10":
+        probs.append("attente unique de 10 s sur la dernière réponse attendue (R-Z2M-2)")
+    if probs:
+        return probs
+    # Comportement : (état essai, échéance en s, écho) -> (essai, résultat, simulé, arrêt)
+    cas = [
+        ("off", None, True, False, "ok", False, False),
+        ("off", None, False, False, "echec", False, False),
+        ("on", 300, True, True, "echec", True, False),    # simulé : communication réelle établie
+        ("on", 300, False, True, "echec", False, False),  # panne réelle pendant l'essai
+        ("on", -5, True, False, "ok", False, True),       # échu : simulation arrêtée
+        ("on", -5, False, False, "echec", False, True),   # échu, panne réelle : échec réel
+    ]
+    for etat, dans, echo, essai_att, res_att, sim_att, arret_att in cas:
+        try:
+            essai, publiee, tx, res, sim, arret = _rendre_sonde(autom, etat, dans, echo)
+        except Exception as exc:
+            return [f"variables de la sonde non rendables ({exc})"]
+        if (essai, res, sim, bool(arret)) != (essai_att, res_att, sim_att, arret_att):
+            probs.append(f"essai={etat} échéance={dans} écho={echo} : attendu "
+                         f"{(essai_att, res_att, sim_att, arret_att)}, obtenu {(essai, res, sim, arret)}")
+        if (publiee == tx) == essai_att:
+            probs.append(f"essai={etat} échéance={dans} : transaction publiée "
+                         f"{'corrélée pendant un essai' if essai_att else 'non corrélée hors essai'}")
+    return probs
+
+
+def violations_journal(autom, axe):
+    """R21-g : journal pur (logbook.log), sur transitions d'état, essai et démarrage."""
+    if autom is None:
+        return [f"automatisation journal {axe['journal']['id']} introuvable"]
+    probs = []
+    services, evenements = _services_et_evenements(autom)
+    if services - SERVICES_JOURNAL_ADMIS or evenements:
+        probs.append("le journal n'écrit que logbook.log : "
+                     + ", ".join(sorted((services - SERVICES_JOURNAL_ADMIS) | evenements)))
+    for node, _a in _noeuds(autom.get("action", [])):
+        if _service(node) == "logbook.log" and "entity_id" in (node.get("data") or {}):
+            probs.append("ligne de journal avec entity_id (§13.3)")
+            break
+    trig = [t for t in autom.get("trigger", []) or [] if isinstance(t, dict)]
+
+    def suivi(entite, attribut=None):
+        for t in trig:
+            if t.get("platform") == "state" and t.get("entity_id") == entite:
+                if attribut is None and "to" in t and t["to"] is None and "attribute" not in t:
+                    return True
+                if attribut is not None and t.get("attribute") == attribut:
+                    return True
+        return False
+    for entite in (axe["etat_n2"], "binary_sensor.zigbee2mqtt_bridge_connection_state", axe["moyen_essai"]):
+        if not suivi(entite):
+            probs.append(f"transitions de {entite} non suivies (état seul, `to: ~`)")
+    if not suivi(axe["etat_n2"], "essai"):
+        probs.append("requalification simulée → réelle non suivie (attribut essai de l'état N2)")
+    if not any(t.get("platform") == "homeassistant" and t.get("event") == "start" for t in trig):
+        probs.append("état au démarrage non journalisé")
+    if "perte_reelle" not in yaml.safe_dump(autom.get("action", []), allow_unicode=True):
+        probs.append("ligne de requalification en perte réelle absente (R-Z2M-11.5)")
+    return probs
+
+
 def main():
     mode = os.environ.get("RESILIENCE_CHECK_MODE", "report").strip().lower()
     strict_on_new = os.environ.get("STRICT_ON_NEW", "0").strip() == "1"
@@ -1558,6 +1960,77 @@ def main():
             print(f"  {sym} {regle}{tag} {msg}")
     print()
 
+    # ---------- R21 : axe N2 Zigbee2MQTT — couche observation (§7.1) ----------
+    # Lot 3a de C60 : sonde, état N2, moyen d'essai. Le registre désigne les
+    # objets ; les gabarits de production sont rejoués.
+    print("[Axe N2 Zigbee2MQTT — observation (R21)]  global")
+    zigbee = next((i for i in registre["integrations"] if i.get("nom") == "Zigbee2MQTT"), {})
+    axe = zigbee.get("axe_communication_effective")
+    if not isinstance(axe, dict):
+        record("Axe N2", "R21-a", FAIL,
+               "Zigbee2MQTT : bloc axe_communication_effective absent du registre (§7.1)")
+    else:
+        f_obs = ROOT / axe.get("fichier_observation", "")
+        doc_obs = load_yaml(f_obs) if f_obs.is_file() else None
+        if doc_obs is None:
+            record("Axe N2", "R21-a", FAIL, f"{axe.get('fichier_observation')} introuvable")
+        else:
+            manquantes = [e for e in (axe["etat_n2"], axe["derniere_reponse"],
+                                      axe["horodatage_reponse_correlee"])
+                          if _entite_par_id(doc_obs, "sensor", e)[0] is None]
+            if _entite_par_id(doc_obs, "binary_sensor", axe["moyen_essai"])[0] is None:
+                manquantes.append(axe["moyen_essai"])
+            if manquantes:
+                record("Axe N2", "R21-a", FAIL,
+                       "entité(s) du registre absente(s) du fichier d'observation : "
+                       + ", ".join(manquantes))
+            else:
+                record("Axe N2", "R21-a", PASS,
+                       f"{f_obs.name} : les 4 entités déclarées au registre sont présentes")
+            ent, bloc = _entite_par_id(doc_obs, "sensor", axe["etat_n2"])
+            probs = violations_etat_n2(ent, bloc)
+            record("Axe N2", "R21-b", FAIL if probs else PASS,
+                   " ; ".join(probs) if probs else
+                   f"état N2 rejoué sur {len(SEQUENCE_N2)} pas : forçage au démarrage et au "
+                   f"rechargement, échec isolé non concluant, perte au 2e échec, essai qualifié")
+            probs = violations_recorder_n2(axe, entites_recorder())
+            record("Axe N2", "R21-c", FAIL if probs else PASS,
+                   " ; ".join(probs) if probs else
+                   "état N2 enregistré, attributs admis seulement ; dernière réponse, "
+                   "horodatage et essai non enregistrés")
+            ent, bloc = _entite_par_id(doc_obs, "binary_sensor", axe["moyen_essai"])
+            probs = violations_essai(ent, bloc, axe.get("duree_essai_min", 0))
+            ib = input_boolean_essai_present()
+            if ib:
+                probs.append(f"moyen d'essai porté par un input_boolean ({ib}) — HINIT-002")
+            record("Axe N2", "R21-d", FAIL if probs else PASS,
+                   " ; ".join(probs) if probs else
+                   f"essai non persistant (off au démarrage et au rechargement), "
+                   f"borné à {axe.get('duree_essai_min')} min, armé seulement par commande")
+        f_scr = ROOT / axe.get("fichier_scripts_essai", "")
+        probs = violations_scripts_essai(load_yaml(f_scr) if f_scr.is_file() else None, axe)
+        record("Axe N2", "R21-e", FAIL if probs else PASS,
+               " ; ".join(probs) if probs else
+               "démarrage d'essai gardé : inactif, N2 verifiee, système stable (12 cas rejoués)")
+        f_aut = ROOT / (axe.get("sonde") or {}).get("fichier", "")
+        doc_aut = load_yaml(f_aut) if f_aut.is_file() else None
+        probs = violations_sonde(_automatisation(doc_aut, (axe.get("sonde") or {}).get("id", "")), axe)
+        record("Axe N2", "R21-f", FAIL if probs else PASS,
+               " ; ".join(probs) if probs else
+               f"sonde {axe['sonde']['id']} : observation seule, gardée, attente 10 s ; "
+               f"essai borné et qualifié par l'écho (6 cas rejoués, panne réelle pendant l'essai comprise)")
+        probs = violations_journal(_automatisation(doc_aut, (axe.get("journal") or {}).get("id", "")), axe)
+        record("Axe N2", "R21-g", FAIL if probs else PASS,
+               " ; ".join(probs) if probs else
+               f"journal {axe['journal']['id']} : logbook.log seul, transitions N1/N2, essai, "
+               f"requalification en perte réelle, démarrage")
+    for (_i, regle, cat, msg) in RESULTS:
+        if _i == "Axe N2":
+            sym = {PASS: "✔", DETTE: "⚠", EXCEPTION: "✔", WARN: "⚠", FAIL: "✗"}[cat]
+            tag = "" if cat == PASS else f" {cat}"
+            print(f"  {sym} {regle}{tag} {msg}")
+    print()
+
     try:
         for integ in registre["integrations"]:
             print(f"[{integ['nom']}]  {integ.get('statut_attendu', '')}")
@@ -1708,6 +2181,74 @@ def selftest():
         "selftest R20-champs: faux positif hors expression ou dans un littéral"
     assert violations_champs(script_x("{{ x | float(1) }}"), [{"op": "a", "x": 1}]) == [], \
         "selftest R20-champs: faux positif sur champ transmis par tous les appels"
+
+    # ── R21 — axe N2 : mutations sur les gabarits de production ──
+    import copy
+    registre = load_yaml(REGISTRE)
+    axe = next(i for i in registre["integrations"]
+               if i.get("nom") == "Zigbee2MQTT")["axe_communication_effective"]
+    doc_obs = load_yaml(ROOT / axe["fichier_observation"])
+    ent, bloc = _entite_par_id(doc_obs, "sensor", axe["etat_n2"])
+    assert violations_etat_n2(ent, bloc) == [],         f"selftest R21-b: faux positif ({violations_etat_n2(ent, bloc)})"
+
+    def muter_etat(ancien, nouveau):
+        e = copy.deepcopy(ent)
+        assert ancien in e["state"], f"selftest R21-b: motif de mutation absent ({ancien})"
+        e["state"] = e["state"].replace(ancien, nouveau)
+        return e
+    assert violations_etat_n2(muter_etat("else prec", "else 'indeterminee'"), bloc),         "selftest R21-b: échec isolé rendu concluant non détecté"
+    assert violations_etat_n2(muter_etat(">= 2", ">= 3"), bloc),         "selftest R21-b: seuil de perte modifié non détecté"
+    sans_demarrage = copy.deepcopy(bloc)
+    sans_demarrage["trigger"] = [t for t in sans_demarrage["trigger"]
+                                 if t.get("platform") != "homeassistant"]
+    assert violations_etat_n2(ent, sans_demarrage),         "selftest R21-b: forçage au démarrage retiré non détecté"
+    volatil = copy.deepcopy(ent)
+    volatil["attributes"]["derniere_sonde"] = "{{ now().isoformat() }}"
+    assert violations_etat_n2(volatil, bloc),         "selftest R21-b: attribut volatil dans l'entité enregistrée non détecté"
+    enreg = {axe["etat_n2"]}
+    assert violations_recorder_n2(axe, enreg) == [], "selftest R21-c: faux positif"
+    assert violations_recorder_n2(axe, set()), "selftest R21-c: état N2 non enregistré non détecté"
+    assert violations_recorder_n2(axe, enreg | {axe["horodatage_reponse_correlee"]}),         "selftest R21-c: horodatage volatil enregistré non détecté"
+
+    ess, bloc_e = _entite_par_id(doc_obs, "binary_sensor", axe["moyen_essai"])
+    duree = axe["duree_essai_min"]
+    assert violations_essai(ess, bloc_e, duree) == [],         f"selftest R21-d: faux positif ({violations_essai(ess, bloc_e, duree)})"
+    long = copy.deepcopy(ess)
+    long["auto_off"] = "00:30:00"
+    assert violations_essai(long, bloc_e, duree), "selftest R21-d: expiration allongée non détectée"
+    persistant = copy.deepcopy(ess)
+    persistant["state"] = "{{ demarrer or this.state == 'on' }}"
+    assert violations_essai(persistant, bloc_e, duree),         "selftest R21-d: essai survivant au démarrage non détecté"
+
+    doc_scr = load_yaml(ROOT / axe["fichier_scripts_essai"])
+    assert violations_scripts_essai(doc_scr, axe) == [],         f"selftest R21-e: faux positif ({violations_scripts_essai(doc_scr, axe)})"
+    faible = copy.deepcopy(doc_scr)
+    nom = axe["scripts_essai"][0].split(".", 1)[1]
+    for st in faible[nom]["sequence"]:
+        if isinstance(st, dict) and "if" in st:
+            st["if"][0]["value_template"] = "{{ not essai_actif and stable }}"
+    assert violations_scripts_essai(faible, axe),         "selftest R21-e: garde N2 retirée non détectée"
+
+    doc_aut = load_yaml(ROOT / axe["sonde"]["fichier"])
+    sonde = _automatisation(doc_aut, axe["sonde"]["id"])
+    journal = _automatisation(doc_aut, axe["journal"]["id"])
+    assert violations_sonde(sonde, axe) == [],         f"selftest R21-f: faux positif ({violations_sonde(sonde, axe)})"
+    assert violations_journal(journal, axe) == [],         f"selftest R21-g: faux positif ({violations_journal(journal, axe)})"
+
+    def muter_sonde(nom_var, gabarit):
+        m = copy.deepcopy(sonde)
+        for st in m["action"]:
+            if isinstance(st, dict) and nom_var in (st.get("variables") or {}):
+                st["variables"][nom_var] = gabarit
+        return m
+    remediation = copy.deepcopy(sonde)
+    remediation["action"].append({"service": "hassio.addon_restart", "data": {"addon": "x"}})
+    assert violations_sonde(remediation, axe), "selftest R21-f: remédiation dans la sonde non détectée"
+    assert violations_sonde(muter_sonde("essai", "{{ essai_arme }}"), axe),         "selftest R21-f: échéance d'essai ignorée non détectée"
+    assert violations_sonde(muter_sonde("simule", "{{ essai }}"), axe),         "selftest R21-f: panne réelle pendant l'essai qualifiée de simulée non détectée"
+    sans_requalif = copy.deepcopy(journal)
+    sans_requalif["trigger"] = [t for t in sans_requalif["trigger"] if t.get("attribute") != "essai"]
+    assert violations_journal(sans_requalif, axe),         "selftest R21-g: suivi de la requalification retiré non détecté"
 
     print("selftest OK")
 

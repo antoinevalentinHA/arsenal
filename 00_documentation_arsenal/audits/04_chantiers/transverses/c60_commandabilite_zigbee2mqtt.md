@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) ; analyse fusionnée (#893) ; lot 2-A (correctif runtime et contrôle CI N8) fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03**, ce qui lève la conclusion défavorable du §5.9 ; reste du lot 2 livré : inventaire et classement (§5.11), contrat bouclage v2.4.0 (RBC-1 à RBC-3), gardes de convenance identifiées ; arbitrages A12 à A15 rendus le 2026-12-03 (§7.4), avec mise en cohérence du contrat de résilience (v3.7, R-Z2M-9) ; lot 3 à préparer.**
+- **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) ; analyse fusionnée (#893) ; lot 2-A (correctif runtime et contrôle CI N8) fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03**, ce qui lève la conclusion défavorable du §5.9 ; reste du lot 2 livré : inventaire et classement (§5.11), contrat bouclage v2.4.0 (RBC-1 à RBC-3), gardes de convenance identifiées ; arbitrages A12 à A15 rendus le 2026-12-03 (§7.4), avec mise en cohérence du contrat de résilience (v3.7, R-Z2M-9) ; reste du lot 2 fusionné (#895) ; lot 3 découpé en 3a (observation), 3b (remédiation) et 3c (bouclage), chacun déployé et validé avant le suivant (arbitrages du 2026-12-03, §7.5) ; **lot 3a en cours** : contrat de résilience v3.8 (R-Z2M-3 précisé, R-Z2M-3 bis, R-Z2M-11), contrat bouclage v2.4.1 (limite de RBC-3 au rechargement), couche observation N2.**
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
@@ -104,10 +104,31 @@ La chaîne générique de ce chantier observe et rétablit **N2**. **N3** relèv
 | Contrat de résilience R-AXE3-5 | Exige une cadence « grossière ». **Une minute s'en écarte : dérogation à écrire au contrat (lot 1)**, avec son motif : l'absence de livraison d'un message ne produit **aucun événement** observable (seule une sonde active la révèle), et la latence de détection borne directement la perte métier (bouclage du matin) |
 | Couche décision | Inchangée : elle se déclenche sur la transition de l'état persistant, jamais sur le tick (invariant 10) |
 | Charge | 1 440 requêtes et réponses par jour. Négligeable pour le broker et pour Zigbee2MQTT, dont le journal en compte des dizaines de milliers par jour |
-| Recorder | Liste blanche (`include`) : ni la sonde ni ses entités ne sont enregistrées, sauf ajout explicite. Aucun churn (cf. [C43](c43_reduction_churn_recorder.md)) |
+| Recorder | Liste blanche (`include`) : ni la sonde ni ses entités ne sont enregistrées, sauf ajout explicite. Aucun churn (cf. [C43](c43_reduction_churn_recorder.md)). **Lot 3a** : seul l'état N2 est ajouté (arbitrage du 2026-12-03, §7.5), et une sonde réussie n'y écrit rien (R-Z2M-3 bis) |
 | Traces | Rotation des 5 dernières traces de l'automatisation de sonde : sans conséquence, la sonde n'est pas une décision |
 
 Conclusion : **aucun inconvénient technique identifié** ; seule la dérogation au contrat est à écrire.
+
+**Réalisation (lot 3a).** Couche observation seule, sans aucune action de remédiation :
+
+| Objet | Rôle | Recorder |
+|---|---|---|
+| `sensor.zigbee2mqtt_health_check_reponse` | Dernière réponse reçue sur `zigbee2mqtt/bridge/response/health_check`, corrélée ou non | Non (volatil) |
+| Sonde `10120000000033` | Gardée par `systeme_stable`, publie toutes les 60 s une transaction propre (`arsenal-n2-…`), attend 10 s que l'entité précédente porte cette transaction, émet `zigbee2mqtt_sonde_resultat` (`ok` / `echec`, `essai`) et journalise chaque échec. Pendant un essai, elle publie une transaction non corrélée et attend son **écho** : écho reçu, échec simulé ; pas d'écho, échec **réel** | — |
+| `sensor.zigbee2mqtt_communication_effective` | **État N2** (`verifiee`, `perdue`, `indeterminee`) ; attributs `echecs_consecutifs` (plafonné à 2) et `essai` | **Oui** (Population B) |
+| `sensor.zigbee2mqtt_communication_derniere_reponse` | Horodatage de la dernière réponse corrélée | Non (volatil) |
+| `binary_sensor.zigbee2mqtt_essai_sonde` | Moyen d'essai R-Z2M-11 : non persistant, 8 min au plus | Non (volatil) |
+| Journal N2 `10120000000034` | Lignes `logbook.log` : transitions de N1 et de N2, requalification d'une perte simulée en perte réelle, début et fin d'essai (fin rappelant l'état N2 courant), état au démarrage | — |
+| Scripts `zigbee2mqtt_essai_sonde_demarrer` / `_arreter`, carte du tableau de bord Zigbee | Geste opérateur d'essai ; lecture de N1, N2, dernière réponse, essai | — |
+
+La corrélation passe par une entité qui **conserve** la dernière réponse, et non par un abonnement ouvert au moment de l'envoi : une réponse plus rapide que l'ouverture de l'abonnement serait perdue et compterait comme un faux échec. Contrôle CI : R21 de `check_resilience_integrations_contracts.py` (machine d'état N2 rejouée sur les gabarits de production, recorder, non-persistance de l'essai, gardes des scripts).
+
+Deux précisions de contrat sont apparues en réalisant 3a. Elles sont écrites en v3.8 :
+- **Échec isolé** (R-Z2M-3) : la rédaction v3.6 ne disait pas quel état prendre après un échec isolé suivant une réponse corrélée. Un échec isolé n'est pas concluant et ne change pas l'état. Sans cette règle, une sonde manquée ferait quitter `verifiee`, et la sonde suivante réveillerait le bouclage (RBC-1) sans qu'aucune perte ait été qualifiée.
+- **Fin de simulation ≠ fin d'incident** (R-Z2M-11.7 et 11.8, réserve de l'opérateur du 2026-12-03) : une panne réelle peut survenir pendant un essai. L'écho de la transaction non corrélée la distingue, sans mécanisme supplémentaire. Un échec sans écho est réel, même pendant l'essai ; une perte qualifiée sous essai puis prolongée par un échec réel est journalisée comme requalifiée. Seul le retour de N2 à `verifiee` clôt une perte. La sûreté repose sur la borne de la simulation, l'absence de réarmement et des bornes de chaîne indépendantes de la cause. La garantie temporelle « un essai oublié produit au plus un épisode simulé » ne vaut que si la communication réelle fonctionne.
+- **Moyen d'essai** (R-Z2M-11) : le §8.1 le prévoyait « à définir au lot 1 et gardé par le contrat ». Le lot 1 ne l'a pas écrit ; la v3.8 comble cet écart. La bascule non persistante validée par l'opérateur ne peut pas être un `input_boolean` à `initial: false`, car la CI le refuse (HINIT-002). C'est donc un binaire template forcé à `off` au démarrage et au rechargement des modèles, avec `auto_off`.
+
+**Ce que 3a ne fait pas.** Pas de suspension de la sonde pendant un redémarrage (R-Z2M-2) : en 3a, aucun redémarrage n'est provoqué sur l'axe N2. Un redémarrage de Zigbee2MQTT par la chaîne N1 existante produit `perdue`, ce qui est exact et sans conséquence, faute de consommateur de N2.
 
 ### 5.3 Décision et action — échelle de remédiation
 
@@ -179,7 +200,7 @@ Pour une même situation, un domaine peut donc être réveillé plusieurs fois. 
 | Impulsion / commande ponctuelle | Aucune action, jamais de rejeu | Sirène, cycle manuel de bouclage, power-cycle Netatmo |
 | Commande utilisateur directe | Aucune action | Bascules UI brutes (souveraineté UI, contrat bouclage) |
 
-**N3 — rétablissement partiel (arbitrage A8 rendu).** N2 peut revenir alors qu'un équipement reste injoignable. La vérification de convergence **relève du domaine bouclage, non de la chaîne de remédiation**. Elle compare l'état rapporté par la prise à la **décision métier courante au moment de la vérification** (`bouclage_autorise` relu à cet instant), jamais à la décision qui a motivé la commande, potentiellement obsolète. En cas de non-convergence après 60 s : une ligne de journal et une notification persistante, **sans nouvelle tentative automatique dans le périmètre de C60**. **Une conformité constatée sans qu'aucune commande ait été émise ne démontre pas la commandabilité** : seule une commande émise, suivie de la convergence de l'état rapporté, établit N3 pour cette commande (réserve opérateur du 2026-12-03 ; R-Z2M-9 v3.7). Écrite au contrat bouclage v2.4.0 (RBC-3, lot 2).
+**N3 — rétablissement partiel (arbitrage A8 rendu).** N2 peut revenir alors qu'un équipement reste injoignable. La vérification de convergence **relève du domaine bouclage, non de la chaîne de remédiation**. Elle compare l'état rapporté par la prise à la **décision métier courante au moment de la vérification** (`bouclage_autorise` relu à cet instant), jamais à la décision qui a motivé la commande, potentiellement obsolète. En cas de non-convergence après 60 s : une ligne de journal et une notification persistante, **sans nouvelle tentative automatique dans le périmètre de C60**. **Une conformité constatée sans qu'aucune commande ait été émise ne démontre pas la commandabilité** : seule une commande émise, suivie de la convergence de l'état rapporté, établit N3 pour cette commande (réserve opérateur du 2026-12-03 ; R-Z2M-9 v3.7). Écrite au contrat bouclage v2.4.0 (RBC-3, lot 2). Comportement en cas de rechargement des automatisations pendant l'attente de 60 s : *limite connue* documentée au contrat bouclage v2.4.1 (arbitrage du 2026-12-03, §7.5).
 
 ### 5.7 Journalisation et notifications (arbitrage A4)
 
@@ -375,10 +396,12 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 |---|---|---|
 | **0** | Correctif du slug d'add-on (§1.4) dans `10120000000010` et au registre de résilience | ✅ Fusionné (#891), déployé et relu sur le runtime le 2026-12-03 |
 | **1** ✅ | **Livré** : contrat de résilience v3.6, §7.1, R-Z2M-1 à R-Z2M-10. Contenu : axe N2 de l'exception Zigbee2MQTT, règle C60-1 (N1/N2/N3), dérogation de cadence à R-AXE3-5, échelle, report borné, signal et état persistant, non-rejeu des impulsions, journal et barème de notifications | Arbitrages rendus ; A5bis et A8 |
-| **2** ✅ | Inventaire et classement des domaines consommateurs (§5.11) ; amendement du contrat bouclage (v2.4.0 : RBC-1 à RBC-3) ; analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité (§5.9) ; identification des gardes de convenance (§5.11.3) | Lot 1. **Livré** : analyse alarme (#893) ; inventaire, contrat bouclage et gardes de convenance (PR du reste du lot 2) |
+| **2** ✅ | Inventaire et classement des domaines consommateurs (§5.11) ; amendement du contrat bouclage (v2.4.0 : RBC-1 à RBC-3) ; analyse des effets d'un redémarrage du broker et de Zigbee2MQTT sur les domaines (§5.5), alarme en priorité (§5.9) ; identification des gardes de convenance (§5.11.3) | Lot 1. **Livré** : analyse alarme (#893) ; inventaire, contrat bouclage et gardes de convenance (#895) |
 | **2-A** | **Correctif du domaine ouvertures** désigné par le §5.9.2 : mise en conformité de `ouvrants_entree.yaml` avec [`ouvertures/alarme.md`](../../../contrats/ouvertures/alarme.md), lu avec l'invariant N1 de `global.md` §2.2 ; contrôle CI comportemental (`check_alarme_contracts.py`, N8). **Contrat inchangé** (A9). Porté par le domaine ouvertures, hors chaîne de remédiation, en PR indépendante | ✅ Fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03** |
-| **3** | Runtime : sonde, état persistant, extension de `10120000000010` (dont gardes de convenance du §5.11.3), événement, RBC-1 à RBC-3 du contrat bouclage, carte UI ; règles CI nouvelles (dont contrôle du classement du §5.11) | Lots 1, 2 et 2-A ✅ ; arbitrages A12 à A15 (§7.4) |
-| **4** | Déploiement, scénarios du §7, clôture (§8) | Lot 3 |
+| **3a** | **Observation seule** : sonde, état N2 enregistré, journal N2, moyen d'essai (R-Z2M-11), carte de diagnostic ; contrat de résilience v3.8 ; limite de RBC-3 documentée (bouclage v2.4.1) ; règle CI R21. **Aucun redémarrage, aucun consommateur de N2** | Lots 1, 2 et 2-A ✅ ; identifiants `10120000000033` et `10120000000034` attribués par l'opérateur le 2026-12-03. **En cours** |
+| **3b** | Remédiation : extension de `10120000000010` (axe N2, discrimination, E1, E2, blocage), gardes de sécurité et de convenance (§5.11.3) déclarées au registre, reprise à la levée, suspension de la sonde pendant un redémarrage, événement de clôture, récidive, notifications ; règles CI | 3a déployé et **critères de passage du §8.3 satisfaits** |
+| **3c** | Bouclage : RBC-1 à RBC-3 (contrat bouclage v2.4.1) ; contrôle CI du classement du §5.11 | 3b déployé et validé |
+| **4** | Scénarios du §8.1 restants, clôture (§8.2) | Lots 3a, 3b, 3c |
 
 ---
 
@@ -429,13 +452,33 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 | — | RBC-3 : une conformité constatée ne démontre pas la commandabilité si l'actionneur était déjà dans le bon état. Rendu : formulation corrigée au contrat bouclage et à R-Z2M-9 |
 | — | Protection du cycle manuel : couvrir la concurrence entre sa mise en route et la réévaluation AUTO, sans modifier les comportements nominaux. Rendu : garde évaluée au moment de la commande, sur le timer et le flag ; analyse des entrelacements au contrat bouclage ; dette préexistante D-BCL-1 consignée (§5.10) |
 
+### 7.5 Rendus par l'opérateur le 2026-12-03 (cinquième tour, préparation du lot 3)
+
+| # | Décision |
+|---|---|
+| A16 | **Validé** : découpage du lot 3 en 3a (observation), 3b (remédiation) et 3c (bouclage), avec **déploiement et validation intermédiaire de chaque sous-lot**, sans anticipation du runtime de 3b et 3c dans 3a |
+| A17 | Passage de 3a à 3b sur **critères probatoires** (fiabilité constatée de la sonde, essais contrôlés nominaux et dégradés), et non sur une durée impérative ; une semaine d'observation reste la cible (§8.3) |
+| A18 | **Validé** : moyen d'essai non persistant, inscrit au contrat de résilience v3.8, avec **expiration automatique**, **qualification explicite** des incidents simulés dans les journaux et **maintien intégral** des gardes de sécurité et des bornes de remédiation ; **l'oubli de l'essai ne doit pas pouvoir provoquer des redémarrages successifs** (R-Z2M-11) |
+| A19 | **Validé** : enregistrement de l'état N2 au recorder, **sans enregistrement de chaque sonde réussie** ; informations historiques et informations techniques volatiles séparées (R-Z2M-3 bis) |
+| A20 | RBC-3 : identifier le comportement en cas de rechargement des automatisations pendant l'attente de 60 s ; la limite éventuelle doit être connue et documentée. Rendu : *limite connue* au contrat bouclage v2.4.1 |
+| — | Les identifiants d'automatisation proposés sont **soumis à l'opérateur avant leur attribution effective** (doctrine [`id_automatisations.md`](../../../architecture/03_doctrines/id_automatisations.md)) |
+
+### 7.6 Rendus par l'opérateur le 2026-12-03 (sixième tour, lot 3a)
+
+| # | Décision |
+|---|---|
+| A21 | **Identifiants attribués** : `10120000000033` (sonde N2) et `10120000000034` (journal N2) |
+| A22 | **Validé** : un échec isolé ne change pas l'état N2 (R-Z2M-3, v3.8) |
+| A23 | **Validé** : limite connue de RBC-3 au rechargement des automatisations (contrat bouclage v2.4.1) |
+| A24 | Moyen d'essai : sa sûreté ne doit pas reposer exclusivement sur l'articulation des temporisations ; une panne réelle peut survenir pendant un essai, et **la fin de la simulation doit être distinguée de la fin de l'incident**, sans complexifier le dispositif. Rendu : qualification par l'écho de la transaction non corrélée, requalification journalisée, R-Z2M-11.7 et 11.8 ; contrôles R21-b et R21-f |
+
 ---
 
 ## 8. Validation et critères de clôture
 
 ### 8.1 Scénarios d'essai
 
-L'échec de sonde est provoqué par un moyen d'essai **à définir au lot 1 et gardé par le contrat** (par exemple une transaction volontairement non corrélée, active seulement sous une bascule d'essai qui ne peut pas survivre à un redémarrage). Les échelons de remédiation provoqués sont, eux, **réels** : les essais se font donc sous supervision de l'opérateur, après le déploiement du lot 2-A qui lève la conclusion défavorable de l'analyse alarme (§5.9), et alarme désarmée ou en mode test.
+L'échec de sonde est provoqué par le moyen d'essai du contrat de résilience, **R-Z2M-11** (v3.8). Prévu « à définir au lot 1 », il n'a été écrit qu'en v3.8, au lot 3a. C'est une transaction volontairement non corrélée, publiée sous un indicateur d'essai non persistant qui expire à 8 min, ne se réarme jamais seul et ne lève aucune garde. Les échelons de remédiation provoqués sont, eux, **réels** : les essais se font donc sous supervision de l'opérateur, après le déploiement du lot 2-A qui lève la conclusion défavorable de l'analyse alarme (§5.9), et alarme désarmée ou en mode test.
 
 | # | Scénario | Résultat attendu |
 |---|---|---|
@@ -455,6 +498,22 @@ L'échec de sonde est provoqué par un moyen d'essai **à définir au lot 1 et g
 3. S1 à S7 exécutés et conformes.
 4. S8 constaté. **Réserve différée** au sens de [`solvabilite_probatoire.md`](../../../architecture/03_doctrines/solvabilite_probatoire.md) si aucun incident ne survient dans la fenêtre de validation ; S1 en tient lieu à titre provisoire.
 5. Preuves de S1 à S8 archivées dans `arsenal-runtime/analyses/`.
+
+### 8.3 Critères de passage de 3a à 3b (arbitrage A17)
+
+Le passage à 3b se décide sur preuves, non sur une durée. Une semaine d'observation reste la cible. Chaque critère est constaté sur le runtime, avec un niveau de preuve qualifié au sens de [`solvabilite_probatoire.md`](../../../architecture/03_doctrines/solvabilite_probatoire.md). Les preuves sont archivées dans `arsenal-runtime/analyses/`.
+
+| # | Critère | Preuve attendue |
+|---|---|---|
+| P1 | Déploiement relu : après le rechargement des modèles, l'état N2 passe de `indeterminee` à `verifiee` en 70 s au plus ; la dernière réponse corrélée est datée ; la carte affiche N1, N2, la dernière réponse et l'essai | Relecture des états sur le runtime (L1) |
+| P2 | **Fiabilité de la sonde** sur la fenêtre d'observation : aucune qualification `perdue` inexpliquée. Chaque échec, isolé ou non, est rapproché d'une cause identifiée (essai, redémarrage du broker ou de Zigbee2MQTT, maintenance, incident réel). Le nombre d'échecs isolés inexpliqués est relevé et soumis à l'opérateur | Historique de l'état N2 et de `echecs_consecutifs` ; lignes de journal du premier échec (L2, recorder) |
+| P3 | **Essai nominal** : l'essai démarré, N2 passe à `perdue` en 2 min 10 s au plus, avec `essai=oui` sur chaque ligne et sur l'état ; l'essai arrêté, N2 revient à `verifiee` à la sonde suivante | Journal et historique de N2 |
+| P4 | **Essai dégradé, expiration** : un essai laissé actif prend fin seul à 8 min, fin journalisée comme expiration ; N2 revient à `verifiee` ; aucun réarmement | Journal et historique |
+| P5 | **Essai dégradé, non-persistance** : un rechargement des modèles pendant un essai le désarme et force N2 à `indeterminee`, puis `verifiee`. Un démarrage refusé (essai déjà actif, N2 non vérifiée) est journalisé | Journal et historique |
+| P6 | **Sonde réussie sans écriture** : sur 24 h sans incident, l'état N2 n'a aucune ligne d'historique hors transitions et échecs ; les entités volatiles sont absentes de la base | Requête sur l'historique (L1) |
+| P7 | Journal enregistré : au moins une ligne `logbook.log` du journal N2 relue en base | Constat en base (L2 démontré, §13.3 du contrat de résilience) |
+
+Une panne réelle pendant un essai n'est pas provoquée : sa qualification est contrôlée en CI (R21-f rejoue la sonde avec et sans écho, R21-b la requalification de l'état N2), et constatée sur le runtime si elle survient. Un incident réel survenu pendant la fenêtre, détecté et journalisé, vaut preuve supplémentaire de P2. Son absence n'est pas une réserve, car S8 reste le critère de clôture (§8.2). Un redémarrage de Home Assistant pendant un essai n'est pas exigé : la non-persistance au démarrage repose sur le même forçage que P5, contrôlé en CI (R21-d).
 
 ---
 

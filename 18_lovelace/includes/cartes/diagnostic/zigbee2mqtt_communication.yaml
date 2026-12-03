@@ -1,0 +1,57 @@
+type: vertical-stack
+cards:
+
+  # ----------------------------------------------------------
+  # Communication effective avec le pont Zigbee2MQTT (N2)
+  # Contrat resilience_integrations.md §7.1 — chantier C60, lot 3a.
+  # N2 n'est PAS la commandabilité d'un équipement (N3, R-Z2M-1) :
+  # aucun libellé ne la présente comme telle.
+  # ----------------------------------------------------------
+  - type: custom:button-card
+    template: section_header
+    name: 🔌 Communication avec le pont
+
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: sensor.zigbee2mqtt_communication_effective
+        name: Communication (N2)
+
+      - type: tile
+        entity: binary_sensor.zigbee2mqtt_bridge_connection_state
+        name: Pont déclaré (N1)
+
+      - type: tile
+        entity: sensor.zigbee2mqtt_communication_derniere_reponse
+        name: Dernière réponse corrélée
+
+      - type: tile
+        entity: binary_sensor.zigbee2mqtt_essai_sonde
+        name: Essai en cours
+
+  # Moyen d'essai (R-Z2M-11) : échec simulé de la sonde, 8 min au plus.
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: script.zigbee2mqtt_essai_sonde_demarrer
+        name: Démarrer un essai
+        icon: mdi:flask-outline
+        tap_action:
+          action: perform-action
+          perform_action: script.zigbee2mqtt_essai_sonde_demarrer
+          confirmation:
+            text: >-
+              Simuler une perte de communication avec le pont pendant 8 min
+              au plus ? La sonde échouera volontairement.
+
+      - type: tile
+        entity: script.zigbee2mqtt_essai_sonde_arreter
+        name: Arrêter l'essai
+        icon: mdi:flask-off-outline
+        tap_action:
+          action: perform-action
+          perform_action: script.zigbee2mqtt_essai_sonde_arreter

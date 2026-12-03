@@ -1,0 +1,242 @@
+# ==========================================================
+#  🧠 ARSENAL — TEMPLATE SENSORS
+#     Zigbee2MQTT — communication effective avec le pont (N2)
+# ----------------------------------------------------------
+#  🎯 RÔLE
+#     Couche OBSERVATION de l'axe N2 de l'exception Zigbee2MQTT
+#     (contrat resilience_integrations.md §7.1, chantier C60,
+#     lot 3a). Ce fichier n'agit sur rien : il agrège les
+#     résultats de la sonde `health_check` et expose l'état N2.
+#
+#  📐 CONTRAT — resilience_integrations.md v3.8 §7.1
+#     - R-Z2M-2 : seule une réponse portant la transaction émise
+#       compte. La corrélation est faite par la sonde
+#       (automatisation), qui lit la dernière réponse reçue ici.
+#     - R-Z2M-3 : état N2 à trois valeurs, forcé à `indeterminee`
+#       au démarrage et au rechargement des modèles ; `perdue`
+#       au 2e échec consécutif ; un échec isolé ne change pas
+#       l'état (v3.8).
+#     - R-Z2M-3 bis : séparation historique / volatil. Seul
+#       l'état N2 est enregistré au recorder ; ses attributs ne
+#       changent qu'aux échecs et aux transitions. La dernière
+#       réponse reçue et l'horodatage de la dernière réponse
+#       corrélée, actualisés à chaque sonde, sont portés par des
+#       entités distinctes, NON enregistrées.
+#     - R-Z2M-11 : moyen d'essai non persistant (binaire en bas
+#       de fichier).
+#     - R-OBS-1 : chaque bloc inclut `event_template_reloaded`.
+#
+#  📤 SORTIES
+#     - sensor.zigbee2mqtt_health_check_reponse        (volatil)
+#     - sensor.zigbee2mqtt_communication_derniere_reponse (volatil)
+#     - sensor.zigbee2mqtt_communication_effective     (recorder)
+#     - binary_sensor.zigbee2mqtt_essai_sonde          (volatil)
+#
+#  📥 ÉVÉNEMENTS CONSOMMÉS
+#     - zigbee2mqtt_sonde_resultat  (émis par la sonde)
+#         data: resultat (ok | echec), transaction, essai (bool)
+#     - zigbee2mqtt_essai_commande  (émis par les scripts d'essai
+#       et par la sonde à l'échéance)
+#         data: action (demarrer | arreter), cause
+#
+#  🚫 INTERDITS
+#     - Déclencher une action depuis ce fichier
+#     - Présenter N2 comme la commandabilité d'un équipement
+#       (N3, R-Z2M-1)
+#     - Tenir une valeur restaurée pour une preuve (R-Z2M-3)
+# ==========================================================
+
+# ----------------------------------------------------------
+# Dernière réponse `health_check` reçue — VOLATIL
+#   Toute réponse, corrélée ou non : la corrélation appartient
+#   à la sonde. Écrite à chaque sonde, jamais enregistrée.
+#   Le rechargement des modèles conserve la valeur courante.
+# ----------------------------------------------------------
+- trigger:
+    - platform: mqtt
+      topic: zigbee2mqtt/bridge/response/health_check
+      id: reponse
+    - platform: event
+      event_type: event_template_reloaded
+      id: rechargement
+
+  sensor:
+    - name: "Zigbee2MQTT health check reponse"
+      unique_id: zigbee2mqtt_health_check_reponse
+      default_entity_id: sensor.zigbee2mqtt_health_check_reponse
+      icon: mdi:message-reply-text-outline
+
+      state: >
+        {% if trigger.id == 'reponse' %}
+          {% set p = trigger.payload_json if trigger.payload_json is defined else {} %}
+          {{ (p.get('transaction', '') if p is mapping else '') | string | truncate(200, true, '') }}
+        {% else %}
+          {{ this.state }}
+        {% endif %}
+
+      attributes:
+        sain: >
+          {% if trigger.id == 'reponse' %}
+            {% set p = trigger.payload_json if trigger.payload_json is defined else {} %}
+            {% set d = p.get('data', {}) if p is mapping else {} %}
+            {{ d.get('healthy') if d is mapping else none }}
+          {% else %}
+            {{ this.attributes.get('sain') }}
+          {% endif %}
+
+# ----------------------------------------------------------
+# Horodatage de la dernière réponse CORRÉLÉE — VOLATIL
+#   Date le début d'un incident (R-Z2M-3). Actualisé à chaque
+#   sonde réussie, donc jamais enregistré. Une valeur restaurée
+#   reste une date vraie (celle d'une réponse passée) : elle
+#   n'est jamais lue comme une preuve de communication actuelle.
+# ----------------------------------------------------------
+- trigger:
+    - platform: event
+      event_type: zigbee2mqtt_sonde_resultat
+      id: sonde
+    - platform: event
+      event_type: event_template_reloaded
+      id: rechargement
+
+  sensor:
+    - name: "Zigbee2MQTT communication derniere reponse"
+      unique_id: zigbee2mqtt_communication_derniere_reponse
+      default_entity_id: sensor.zigbee2mqtt_communication_derniere_reponse
+      device_class: timestamp
+      icon: mdi:clock-check-outline
+
+      state: >
+        {% if trigger.id == 'sonde' and trigger.event.data.get('resultat') == 'ok' %}
+          {{ now().isoformat() }}
+        {% elif this.state not in ['unknown', 'unavailable', 'None', ''] %}
+          {{ this.state }}
+        {% else %}
+          {{ none }}
+        {% endif %}
+
+# ----------------------------------------------------------
+# ÉTAT N2 — ENREGISTRÉ AU RECORDER (Population B)
+#   verifiee     : la dernière sonde concluante est une réponse
+#                  corrélée
+#   perdue       : 2 échecs consécutifs
+#   indeterminee : aucune sonde concluante depuis le dernier
+#                  démarrage ou rechargement des modèles
+#
+#   Un échec isolé n'est PAS concluant : il ne change pas l'état
+#   et n'incrémente que `echecs_consecutifs`. `indeterminee`
+#   n'est donc atteint que par forçage (démarrage, rechargement).
+#
+#   Attributs à faible fréquence de changement, seuls admis ici :
+#     - echecs_consecutifs ∈ {0, 1, 2} (plafonné : au-delà du
+#       seuil, la durée de l'incident se lit sur last_changed,
+#       sans réécriture à chaque sonde en échec)
+#     - essai (bool) : la dernière sonde était un échec simulé
+#       ou une sonde pendant un essai (R-Z2M-11)
+#   Aucun horodatage de sonde n'est porté ici : il changerait à
+#   chaque minute et ferait enregistrer chaque sonde réussie.
+# ----------------------------------------------------------
+- trigger:
+    - platform: event
+      event_type: zigbee2mqtt_sonde_resultat
+      id: sonde
+    - platform: homeassistant
+      event: start
+      id: demarrage
+    - platform: event
+      event_type: event_template_reloaded
+      id: rechargement
+
+  sensor:
+    - name: "Zigbee2MQTT communication effective"
+      unique_id: zigbee2mqtt_communication_effective
+      default_entity_id: sensor.zigbee2mqtt_communication_effective
+      icon: mdi:lan-check
+      variables:
+        resultat: >
+          {{ trigger.event.data.get('resultat', '') if trigger.id == 'sonde' else '' }}
+        echecs_avant: >
+          {{ this.attributes.get('echecs_consecutifs', 0) | int(0) }}
+
+      state: >
+        {% set prec = this.state if this.state in ['verifiee', 'perdue', 'indeterminee'] else 'indeterminee' %}
+        {% if trigger.id != 'sonde' %}
+          indeterminee
+        {% elif resultat == 'ok' %}
+          verifiee
+        {% elif resultat == 'echec' %}
+          {{ 'perdue' if echecs_avant + 1 >= 2 else prec }}
+        {% else %}
+          {{ prec }}
+        {% endif %}
+
+      attributes:
+        echecs_consecutifs: >
+          {% if trigger.id != 'sonde' or resultat == 'ok' %}
+            0
+          {% elif resultat == 'echec' %}
+            {{ [echecs_avant + 1, 2] | min }}
+          {% else %}
+            {{ echecs_avant }}
+          {% endif %}
+
+        essai: >
+          {% if trigger.id == 'sonde' %}
+            {{ trigger.event.data.get('essai', false) | bool(false) }}
+          {% else %}
+            {{ false }}
+          {% endif %}
+
+# ----------------------------------------------------------
+# MOYEN D'ESSAI — R-Z2M-11 — VOLATIL, NON PERSISTANT
+#   Actif, il fait publier à la sonde une transaction
+#   volontairement NON corrélée : la réponse revient, elle est
+#   ignorée, la sonde échoue par le chemin réel de corrélation.
+#
+#   Non persistant sans `initial` (interdit sur input_boolean,
+#   HINIT-002) : un binaire template forcé à `off` au démarrage
+#   ET au rechargement des modèles.
+#   Expiration automatique : `auto_off` de 8 min, doublée d'un
+#   contrôle intrinsèque par la sonde (attribut `jusqua`).
+#   Il ne se réarme jamais seul : seul le script de démarrage
+#   l'arme, et seulement s'il est à `off`.
+#   Attribut `fin` : cause de la dernière fin explicite
+#   (operateur, demarrage, rechargement, expiration_sonde) ;
+#   une fin par `auto_off` laisse `fin` vide : expiration.
+# ----------------------------------------------------------
+- trigger:
+    - platform: event
+      event_type: zigbee2mqtt_essai_commande
+      id: commande
+    - platform: homeassistant
+      event: start
+      id: demarrage
+    - platform: event
+      event_type: event_template_reloaded
+      id: rechargement
+
+  binary_sensor:
+    - name: "Zigbee2MQTT essai sonde"
+      unique_id: zigbee2mqtt_essai_sonde
+      default_entity_id: binary_sensor.zigbee2mqtt_essai_sonde
+      icon: mdi:flask-outline
+      auto_off: "00:08:00"
+      variables:
+        demarrer: >
+          {{ trigger.id == 'commande' and trigger.event.data.get('action') == 'demarrer' }}
+
+      state: >
+        {{ demarrer }}
+
+      attributes:
+        jusqua: >
+          {{ (now() + timedelta(minutes=8)).isoformat() if demarrer else none }}
+
+        fin: >
+          {% if demarrer %}
+            {{ none }}
+          {% elif trigger.id == 'commande' %}
+            {{ trigger.event.data.get('cause', 'operateur') }}
+          {% else %}
+            {{ trigger.id }}
+          {% endif %}
