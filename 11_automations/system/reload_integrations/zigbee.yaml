@@ -158,7 +158,7 @@
     # ======================================================
     - service: hassio.addon_restart
       data:
-        addon: a0d7b954_zigbee2mqtt
+        addon: 45df7312_zigbee2mqtt
 
     # ======================================================
     # 🕦 Attendre le retour réel du bridge (max 3 min)

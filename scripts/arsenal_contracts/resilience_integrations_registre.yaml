@@ -495,7 +495,7 @@ integrations:
     automation:              { statut: present, id: "10120000000010", alias: "Système - Relance Zigbee2MQTT", fichier: 11_automations/system/reload_integrations/zigbee.yaml }
     timer_backoff:           { statut: present, entity_id: timer.zigbee2mqtt_reload_backoff }
     compteur_tentatives:     { statut: present, entity_id: input_number.zigbee_reload_tentatives }
-    action_recovery:         { statut: present, type: addon_restart, via: inline, cible: a0d7b954_zigbee2mqtt }
+    action_recovery:         { statut: present, type: addon_restart, via: inline, cible: 45df7312_zigbee2mqtt }
     seuil_gel_attendu: null
     exception_documentee:
       motif: "Disponibilité native via bridge MQTT ; action addon_restart inline ; ne suit pas le canon d'âge."
