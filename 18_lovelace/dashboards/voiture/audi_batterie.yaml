@@ -160,9 +160,9 @@ views:
                 type: line
                 color: "rgba(76, 175, 80, 0.9)"
                 stroke_width: 3
-                group_by:
-                  duration: 1w
-                  func: avg
+                statistics:
+                  type: mean
+                  period: week
 
               - entity: sensor.audi_temperature_charge_mensuelle
                 name: Température moyenne charge
@@ -170,9 +170,9 @@ views:
                 type: line
                 color: "rgba(144, 202, 249, 0.9)"
                 stroke_width: 3
-                group_by:
-                  duration: 1w
-                  func: avg
+                statistics:
+                  type: mean
+                  period: week
 
           # ------------------------------------------------------
           # 🧮 Analyse textuelle complète (bilan mensuel)
