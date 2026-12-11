@@ -364,6 +364,10 @@ Règles :
 - axe Y droit : température snapshot pleine charge (`sensor.audi_temperature_charge`)
 - enveloppe min/max maintenue sur l'autonomie
 - **aucune logique dans la carte** — projection pure de deux séries historisées
+- **source des séries : statistiques long terme** (`statistics:` — `type: mean`,
+  `period: week`), comme la carte « Autonomie — tendance » ; jamais un
+  regroupement (`group_by`) sur l'historique brut, borné par `purge_keep_days`
+  et donc incompatible avec la fenêtre affichée (`graph_span: 365d`)
 - lecture attendue : corrélation visuelle hiver/été sans calcul embarqué dans l'UI
 
 ---
