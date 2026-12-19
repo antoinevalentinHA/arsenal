@@ -434,6 +434,33 @@ class AudiConnectAccount:
             )
             return False
 
+    async def set_location_max_charging_current(
+        self, vin: str, profile_id, max_charging_current: str
+    ) -> bool:
+        """Set a location charging profile's AC charging current
+        ("max" or "reduced")."""
+        if not self._loggedin:
+            await self.login()
+        if not self._loggedin:
+            return False
+        try:
+            _LOGGER.debug(
+                "Setting location AC charging current to %s (profile %s) for %s",
+                max_charging_current,
+                profile_id,
+                vin,
+            )
+            await self._audi_service.set_location_max_charging_current(
+                vin, profile_id, max_charging_current
+            )
+            return True
+        except Exception as exception:
+            log_exception(
+                exception,
+                f"Unable to set location AC charging current for vehicle {vin}",
+            )
+            return False
+
     async def set_charge_mode(self, vin: str, mode: str):
         """Set the preferred charge mode (manual or timer)."""
         if not self._loggedin:
@@ -2261,6 +2288,20 @@ class AudiConnectVehicle:
         )
 
     @property
+    def active_charging_profile_max_charging_current(self):
+        """Return the AC charging current of the location profile the car is
+        parked in: "max" or "reduced"."""
+        if self.active_charging_profile_max_charging_current_supported:
+            return self._vehicle.state.get("activeChargingProfileMaxChargingCurrent")
+
+    @property
+    def active_charging_profile_max_charging_current_supported(self):
+        return self._vehicle.state.get("activeChargingProfileMaxChargingCurrent") in (
+            "max",
+            "reduced",
+        )
+
+    @property
     def active_charging_profile_name(self):
         """Return the name of the charging profile in force at this location."""
         if self.active_charging_profile_name_supported:
@@ -2619,6 +2660,17 @@ class AudiConnectVehicle:
     def door_lock_status_supported(self):
         check = self._vehicle.state.get("doorLockStatus")
         return check is not None and check != "unsupported"
+
+    @property
+    def warning_lights(self):
+        """The warning lamps the car is showing, each a dict without its icon.
+        An empty list means the car reports no warnings."""
+        if self.warning_lights_supported:
+            return self._vehicle.state.get("warningLights")
+
+    @property
+    def warning_lights_supported(self):
+        return isinstance(self._vehicle.state.get("warningLights"), list)
 
     @property
     def lock_supported(self):
