@@ -89,5 +89,11 @@
 - **Décision.** Errata — décrire les deux événements réellement émis.
 - **Statut.** **Traité le 2026-12-23** — `75` v3.0 §11.
 
+### E-7 — Vocabulaire de `76` §6 partiellement émis
+
+- **Résumé.** `bande_morte` et `hors_domaine` ne sont jamais émis : une bande morte ou une consigne hors domaine produit une suggestion égale à la consigne, donc `suggestion_identique` (`75` v3.0 §11.1). `gel_apprentissage` (fenêtre / aération / absence) n'est pas émis non plus, ces protections étant indirectes (D-1).
+- **Décision.** **Non tranché** — relève de la validation `76` §11 (C5, P8) : constater si la distinction est exigible, puis corriger le contrat ou la proposition.
+- **Statut.** Ouvert.
+
 ---
 *Backlog issu de l'audit clôturé du 2026-06-03. Sujets rejetés à ne pas rouvrir sans élément nouveau.*
