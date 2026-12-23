@@ -1,66 +1,128 @@
 # ==========================================================
 # 🧠 ARSENAL — AUTOMATISATION
-#     NAS Imprimerie — Alerte critique mobile
+#     NAS Imprimerie — Notification d'alerte et de rétablissement
 #
 # 🗂️ COUCHE : Notification / Événement
-# 🧱 TYPE : Alerte mobile éphémère
+# 🧱 TYPE : Notification mobile éphémère
 # 🔍 NIVEAU DE CONFIANCE : Élevé
 # ==========================================================
 #
 # 🎯 RÔLE
-#   Signaler l’entrée confirmée du NAS imprimerie dans un
-#   état critique ou hors ligne.
+#   Signaler à Parent 1 :
+#   - l'entrée confirmée du NAS Imprimerie en alerte
+#     (état critique ou hors ligne) ;
+#   - le rétablissement, lorsque l'alerte cesse et que la
+#     synthèse statue de nouveau (normal ou dégradé).
 #
-# 📡 SOURCE
-#   binary_sensor.nas_imprimerie_alerte_active
-#   sensor.nas_imprimerie_sante_synthese
+# 📐 CONTRAT
+#   00_documentation_arsenal/outils_externes/nas_imprimerie/notification.md
+#
+# 📡 SOURCES (lecture seule)
+#   binary_sensor.nas_imprimerie_alerte_active  (déclencheur)
+#   sensor.nas_imprimerie_sante_synthese        (state + attribut raison)
+#
+# 👤 DESTINATAIRE
+#   Parent 1, par le chemin canonique :
+#   script.notification_envoyer_avance → input_text.telephone_parent_1_notify
+#   Aucun appareil ni service notify n'est nommé ici.
 #
 # ⚙️ LOGIQUE
-#   - déclenchement uniquement sur passage à on
-#   - aucune notification si retour à la normale
-#   - aucun persistant
-#   - aucun logbook
-#   - aucun system_log
+#   - alerte : passage off → on de la décision d'alerte
+#   - rétablissement : passage on → off, uniquement si la
+#     synthèse vaut ok ou degraded ; une alerte retombée sur
+#     unknown / unavailable n'est pas un rétablissement établi
+#     et ne notifie rien
+#   - la raison canonique est traduite en libellé lisible ;
+#     aucun code interne n'est exposé
+#   - même tag Android pour les deux messages : le
+#     rétablissement remplace l'alerte sur le téléphone
+#
+# ⚠️ COMPORTEMENT AU DÉMARRAGE
+#   Aucun rattrapage délibéré : les deux déclencheurs exigent
+#   un état antérieur exact (off ou on). Le dashboard porte
+#   l'état courant. Réserve du contrat (§ Démarrage).
 #
 # 🚫 NE FAIT PAS
 #   - ne surveille pas directement les axes
 #   - ne duplique pas la décision de santé
-#   - ne notifie pas les états nominaux
-#
-# ⚠️ COMPORTEMENT AU DÉMARRAGE
-#   Aucun rattrapage n’est effectué si l’alerte est déjà active
-#   au démarrage ou après rechargement YAML.
-#
-#   Justification :
-#   - éviter une notification mobile sur état déjà constitué
-#   - réserver le mobile à l’entrée observée dans l’incident
-#   - laisser le dashboard porter l’état courant
+#   - ne notifie pas les états nominaux hors rétablissement
+#   - aucun persistant, aucun logbook, aucun system_log
 # ==========================================================
 
 - id: "10180000000006"
   alias: "Imprimerie - Alerte NAS"
-  mode: single
+  mode: queued
+  max: 4
 
   trigger:
     - platform: state
       entity_id: binary_sensor.nas_imprimerie_alerte_active
       from: "off"
       to: "on"
+      id: alerte
+
+    - platform: state
+      entity_id: binary_sensor.nas_imprimerie_alerte_active
+      from: "on"
+      to: "off"
+      id: retablissement
+
+  condition:
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: alerte
+        - condition: template
+          value_template: >-
+            {{ states('sensor.nas_imprimerie_sante_synthese') in ['ok', 'degraded'] }}
 
   action:
     - variables:
         sante: "{{ states('sensor.nas_imprimerie_sante_synthese') }}"
-        raison: "{{ state_attr('sensor.nas_imprimerie_sante_synthese', 'raison') | default('raison inconnue', true) }}"
-        priorite: "{{ state_attr('sensor.nas_imprimerie_sante_synthese', 'priorite_active') | default('?', true) }}"
+        libelles_raison:
+          chaine_degradee: "remontée des mesures ralentie"
+          chaine_rompue: "plus aucune mesure reçue du NAS"
+          vpn_down: "VPN déconnecté"
+          vpn_error: "VPN en erreur"
+          ups_on_battery: "onduleur sur batterie (coupure secteur)"
+          ups_low_battery: "batterie de l'onduleur faible"
+          ups_off: "onduleur hors service"
+          stockage_bas: "espace disque bas"
+          stockage_critique: "espace disque critique"
+          reboot_detecte: "redémarrage du NAS détecté"
+          donnees_incompletes: "données de supervision incomplètes"
+        raison_code: >-
+          {{ state_attr('sensor.nas_imprimerie_sante_synthese', 'raison') | default('', true) | string }}
+        cause: >-
+          {{ libelles_raison.get(raison_code, 'non communiquée') }}
 
-    - service: script.notification_envoyer
-      data:
-        cible: input_text.telephone_parent_1_notify
-        titre: "🖥️ NAS Imprimerie – Incident détecté"
-        message: >-
-          Santé : {{ sante }}.
-          Raison : {{ raison }}.
-          Priorité : {{ priorite }}.
-        data:
-          tag: nas_imprimerie_alerte
-          notification_icon: mdi:nas
+    - choose:
+
+        # Entrée confirmée en alerte.
+        - conditions:
+            - condition: trigger
+              id: alerte
+          sequence:
+            - service: script.notification_envoyer_avance
+              data:
+                cible: input_text.telephone_parent_1_notify
+                titre: "🖥️ NAS Imprimerie – {{ 'Hors ligne' if sante == 'offline' else 'État critique' }}"
+                message: "Cause : {{ cause }}."
+                extra:
+                  tag: nas_imprimerie_alerte
+                  notification_icon: mdi:nas
+
+        # Rétablissement établi (synthèse ok ou dégradée).
+        - conditions:
+            - condition: trigger
+              id: retablissement
+          sequence:
+            - service: script.notification_envoyer_avance
+              data:
+                cible: input_text.telephone_parent_1_notify
+                titre: "🖥️ NAS Imprimerie – Rétabli"
+                message: >-
+                  {% if sante == 'ok' %}État : normal.{% else %}État : dégradé. Cause : {{ cause }}.{% endif %}
+                extra:
+                  tag: nas_imprimerie_alerte
+                  notification_icon: mdi:nas

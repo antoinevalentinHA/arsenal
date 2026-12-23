@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Rendre fiable et rapide le cycle **présence → désarmement → absence → réarmement** de l'alarme, en traitant les causes de latence et d'incohérence dans les **sources de présence**, sans complexifier la décision. |
 | **Domaine** | Transverse — présence (sécurité) ; consommateur principal : alarme. |
-| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879), non déployé ; référentiel BSSID vérifié et assaini.** |
+| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 proposé, non engagé.** |
 | **Priorité** | P1 |
 | **Ouvert le** | 2026-10-13, par promotion partielle du dossier dormant **D-PRES** sur décision de l'opérateur. |
 | **Dossier d'origine** | [`cadrage_dette_modelisation_presence.md`](../../02_constats/transverses/cadrage_dette_modelisation_presence.md) (D-PRES) — questions §9-1, §9-4 et §9-6, risques R4, R7, R8. Le reste de D-PRES demeure dormant. |
@@ -37,6 +37,8 @@
 | **D4** | **Divergence contrat / code sur `person.*`.** `presence.md` affirme que la présence sécurité ne consomme aucune projection `person.*` ; `presence.yaml` teste `person.parent_* == 'Maison securite'`. | lecture | ambiguïté sur les sources autorisées ; D3 n'est un risque que parce que ce terme existe |
 | **D5** | **Haute précision tardive et neutralisée.** Activée par HA sur l'approche vue par HA (donc après une livraison parfois retardée), envoyée sans priorité FCM, et désactivée en totalité par `turn_off` à chaque désarmement. | contrat `mobile.high_accuracy.contextuel`, code Companion | la densification GPS n'aide presque jamais au moment de l'arrivée (cf. constat d'entrée) |
 | **D6** | **Détection d'arrivée GPS sur une géofence de 40 m**, sous le minimum recommandé par Android (100 à 150 m). | doc Android ; distances mesurées | cause structurelle de la latence GPS (constat d'entrée) |
+| **D11** | **Couche téléphones sans contrôle de cohérence.** Les helpers `input_text.telephone_parent_*_{notify,wifi_bssid,tracker}` sont dérivés du nom du téléphone par convention de nommage (`10120000000017`). Rien ne vérifie qu'ils désignent des entités vivantes, ni que le tracker dérivé est celui que suit `person.parent_*`. | incident du 2026-12-23 (§3.7), traces et registres HA | un changement de téléphone peut laisser la présence Wi-Fi et l'apprentissage BSSID sur un appareil muet, sans aucun signal |
+| **D12** | **Apprentissage BSSID sans garde de fraîcheur.** Un BSSID publié **avant** l'entrée de la personne dans `Maison securite` (valeur figée, transmission perdue : D2) est appris dès l'entrée. `bssid.md` §10.1 l'admet explicitement (« aucune fenêtre de tolérance »). | incident du 2026-12-23 (§3.7) ; lecture de `bssid.md` et `nouveau.yaml` | pollution du référentiel par un réseau extérieur, puis présence Wi-Fi fictive durable (D2 n'était corrigé que côté présence) |
 
 ---
 
@@ -44,12 +46,13 @@
 
 | Lot | Contenu | Nature | État |
 |---|---|---|---|
-| **L1** | Wi-Fi : normalisation des deux côtés + règle de fraîcheur (`bssid.md` §11.1) ; contrôles T16/T17 ; test de rendu | runtime + contrat + CI | **fusionné (#879), non déployé** ; précondition (référentiel) levée |
+| **L1** | Wi-Fi : normalisation des deux côtés + règle de fraîcheur (`bssid.md` §11.1) ; contrôles T16/T17 ; test de rendu | runtime + contrat + CI | **fusionné (#879) et déployé** (constat indirect du 2026-12-23, §3.7) ; précondition (référentiel) levée |
 | **L2** | Réglages des téléphones (Parent 2 prioritaire, puis Parent 1), relevé de l'historique de localisation Companion | acte opérateur sur les téléphones | à faire |
 | **L3** | Retrait de l'appareil inutilisé des trackers de `person.parent_1`, après inventaire des dépendances | configuration HA (interface Personnes) | à faire, sur GO |
 | **L4** | Mesure avant / après (analyse hors ligne d'une sauvegarde) | analyse | après L1–L3 |
 | **L5** | Améliorations GPS conditionnelles : anneau d'approche haute précision natif Companion (exige la fin du `turn_off` Arsenal, amendement `mobile.high_accuracy.contextuel`), et/ou rayon de `zone.maison_securite` | contrat + runtime | conditionnel aux résultats de L4 |
 | **L6** | Alignement contractuel des sources de présence sécurité (D4) | contrat | sur arbitrage |
+| **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **proposé, non engagé** ; sur GO |
 
 ### 3.1 Lot 1 — Wi-Fi (préparé)
 
@@ -115,6 +118,31 @@ Procédure (configuration hors Git, donc à consigner ici une fois faite) :
 - **Appareil inutilisé** : son tracker est `unknown`, sans coordonnées, et `person.parent_1` a le téléphone pour source. Sa contribution est nulle aujourd'hui ; le retrait (L3) est un nettoyage sans effet attendu sur la présence.
 - **Référentiel BSSID** : 13 entrées au format canonique, comparées aux bornes du domicile (application Deco). **10** correspondent aux 5 bornes Deco (deux radios chacune), **2** à la box opérateur, **1** à aucun point d'accès du domicile (adresse administrée localement). **Assaini par l'opérateur le 2026-10-13** : l'entrée non identifiée est retirée, il reste 12 entrées (`bssid.md` §13, appartenance à l'infrastructure locale). Le détail par entrée est conservé hors dépôt. Pour éviter un réapprentissage, le réseau correspondant doit être oublié sur les téléphones.
 
+### 3.7 Incident du changement de téléphone (constaté le 2026-12-23)
+
+Relevé en lecture seule de l'instance (registres des appareils et des entités, traces de l'automatisation d'apprentissage `10120000000016`). Le détail, sans valeur publiable, reste hors dépôt.
+
+**Faits.**
+
+- Parent 1 a remplacé son téléphone par un appareil du même modèle. Home Assistant a créé un **second appareil Mobile App** du même nom ; ses 146 entités ont reçu le suffixe `_2`, parfois en fin de nom (`sensor.<tel>_wi_fi_bssid_2`), donc hors de la convention `sensor.<tel>_wi_fi_bssid` de la synchronisation `10120000000017`.
+- `person.parent_1` suivait le nouveau tracker. Les helpers `input_text.telephone_parent_1_wifi_bssid` et `_tracker` désignaient toujours l'**ancien** appareil, muet : BSSID figé sur un réseau extérieur au domicile, tracker figé à `not_home`.
+- **Apprentissage (D12).** À deux reprises en décembre, à l'entrée de Parent 1 dans `Maison securite` (établie par le nouveau téléphone), l'apprentissage a lu le BSSID figé de l'ancien appareil et l'a intégré : source `parent_1` éligible, candidat absent des bornes Deco et de la box. Le couplage §7 de `bssid.md` était formellement respecté (la personne était dans la zone) ; l'invariant d'appartenance §13 ne l'était pas.
+- **Présence Wi-Fi.** Le BSSID figé étant au référentiel, `binary_sensor.presence_wifi_maison` restait `on` en permanence, où que soit Parent 1. La règle §11.1 ne le contredisait pas : l'ancien tracker, figé à `not_home`, portait le même `last_changed` que le BSSID (redémarrage) et ne publiait plus de position, si bien qu'aucune des deux clauses ne s'appliquait. Effet : plus d'armement automatique en l'absence de la famille.
+- **L1 est déployé.** Sans la normalisation de la valeur observée (L1), la branche Wi-Fi ne pouvait pas valoir `on` (D1) : l'incident établit le déploiement, de façon indirecte.
+- Un relevé de décembre montre en outre une **seconde entrée étrangère** au référentiel (ni borne Deco ni box), antérieure au changement de téléphone, d'origine non retrouvée (traces expirées). Elle n'a pas été réintégrée.
+
+**Remédiation (configuration HA, 2026-12-23).** Ancien appareil supprimé ; 146 entités du nouvel appareil renommées sans suffixe, si bien que les helpers retombent juste sans modification ; `person.parent_1` repointée sur le tracker renommé (le renommage y avait laissé une référence morte : personne `unknown`, sans source de position) ; référentiel remis aux 12 entrées vérifiées le 2026-10-13. Le dépôt n'a pas eu à changer pour cette remédiation. Un téléphone plus ancien, hors service, a aussi été retiré des trackers de `person.parent_1` ; l'appareil inutilisé de L3 y demeure.
+
+**Proposition L7 (non engagée, sur GO).** L'architecture de la couche téléphones (`architecture/notifications_mobiles.md` : helpers de rôle, helper maître, synchronisation) est conservée. L7 lui ajoute ce qui a manqué :
+
+1. **Diagnostic de cohérence par téléphone** (capteur binaire de la couche système) : vrai si les helpers dérivés désignent des entités existantes et disponibles, si le capteur BSSID et le tracker appartiennent au même appareil, et si ce tracker figure dans `person.parent_*`.
+2. **Restitution** : notification **persistante** tant que le diagnostic est faux (`📱 Téléphone Parent 1 – Configuration incohérente`) — c'est un état durable (`notifications.md`, canal persistant).
+3. **Source inerte** : tant que le diagnostic est faux, la source BSSID de la personne n'alimente ni l'apprentissage ni la présence Wi-Fi ; le GPS reste actif. Révision de `bssid.md` §8.1 et §11.
+4. **Fraîcheur de l'apprentissage** (D12) : un BSSID n'est candidat que si le capteur Companion (lu par l'indirection, comme en §11.1) a changé **après** l'entrée de la personne dans `Maison securite` et reste stable pendant une durée à arbitrer. Révision de `bssid.md` §8.1 et §10.1.
+5. **Contrôles** : `check_bssid_contracts.py` étendu, test de rendu des cas de l'incident (helpers sur un appareil muet, BSSID figé antérieur à l'entrée dans la zone).
+
+À arbitrer avant implémentation : durée de stabilité (point 4) ; inertie de la présence Wi-Fi sur incohérence (point 3), recommandée au regard de l'orientation §1-3.
+
 ## 4. Cycle désarmement / réarmement — constats (2026-10-13)
 
 Analyse hors ligne de 31 jours de traces et lecture du code (détail hors dépôt : `arsenal-runtime/analyses/alarme_cycle_rearmement_20261013/`).
@@ -140,6 +168,7 @@ Défauts de cycle relevés, **à qualifier par l'opérateur** (aucune modificati
 4. Le cycle de réarmement est démontré pour les scénarios de l'analyse de cycle (passage à proximité, arrivée puis départ, perte de Wi-Fi au domicile, arrêt de transmission, position périmée, départ d'un seul parent, appareil inutilisé, sources contradictoires).
 5. L5 instruit : retenu, ou abandonné par décision motivée.
 6. D4 tranché et le contrat `presence.md` aligné.
+7. L7 livré, ou abandonné par décision motivée.
 
 ---
 
