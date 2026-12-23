@@ -1,0 +1,129 @@
+# ==========================================================
+# 🧠 ARSENAL — AUTOMATION
+#     Système — Notification de cohérence des téléphones
+# ----------------------------------------------------------
+# 🆔 ID
+#
+#     10120000000035
+#
+# 🎯 RÔLE
+#
+#     Projeter en notification PERSISTANTE l'état « configuration
+#     du téléphone incohérente » d'un parent, tant qu'il dure.
+#     C'est un état durable : canal persistant (contrat
+#     notifications.md), une notification par parent.
+#
+# 📡 SOURCES (lecture seule)
+#
+#     binary_sensor.telephone_incoherent_parent_1 / _2
+#       (state + attribut motif)
+#
+# ⚙️ COMPORTEMENT
+#
+#     - Création quand le diagnostic vaut on depuis 2 min
+#       (un état transitoire au démarrage ne notifie pas)
+#     - Mise à jour si le motif change pendant l'incohérence
+#     - Suppression dès que le diagnostic revient à off
+#     - Diagnostic indisponible : notification laissée en l'état
+#     - Re-projection à la stabilisation du système
+#       (HA ne restaure pas les persistantes)
+#
+# 🚫 NE FAIT PAS
+#
+#     - Ne corrige aucun helper ni aucune personne
+#     - Ne décide pas de la présence (la coupure Wi-Fi est
+#       portée par binary_sensor.presence_wifi_maison)
+#     - N'envoie aucune notification mobile
+#
+# 📐 CONTRAT
+#
+#     00_documentation_arsenal/contrats/bssid.md §11.2
+#     00_documentation_arsenal/architecture/notifications_mobiles.md
+#     (§ Diagnostic de cohérence)
+#
+# ==========================================================
+
+- id: "10120000000035"
+  alias: "Système - Notification cohérence téléphones"
+  mode: queued
+  max: 6
+
+  trigger:
+
+    - platform: state
+      entity_id:
+        - binary_sensor.telephone_incoherent_parent_1
+        - binary_sensor.telephone_incoherent_parent_2
+      to: "on"
+      for: "00:02:00"
+
+    - platform: state
+      entity_id:
+        - binary_sensor.telephone_incoherent_parent_1
+        - binary_sensor.telephone_incoherent_parent_2
+      to: "off"
+
+    - platform: state
+      entity_id:
+        - binary_sensor.telephone_incoherent_parent_1
+        - binary_sensor.telephone_incoherent_parent_2
+      attribute: motif
+
+    # Re-projection post-démarrage : HA ne restaure pas les persistantes.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+
+  action:
+
+    # ---------------------------------------------------- Parent 1
+    - choose:
+        - conditions:
+            - condition: state
+              entity_id: binary_sensor.telephone_incoherent_parent_1
+              state: "on"
+              for: "00:01:50"
+          sequence:
+            - action: persistent_notification.create
+              data:
+                title: "📱 Téléphone Parent 1 – Configuration incohérente"
+                message: >-
+                  Le Wi-Fi de ce téléphone n'est pas pris en compte pour la présence.
+                  Motif : {{ state_attr('binary_sensor.telephone_incoherent_parent_1', 'motif') }}.
+                  Vérifier l'appareil suivi dans Paramètres › Personnes et les réglages « Telephone Parent 1 ».
+                notification_id: "telephone_incoherent_parent_1"
+
+        - conditions:
+            - condition: state
+              entity_id: binary_sensor.telephone_incoherent_parent_1
+              state: "off"
+          sequence:
+            - action: persistent_notification.dismiss
+              data:
+                notification_id: "telephone_incoherent_parent_1"
+
+    # ---------------------------------------------------- Parent 2
+    - choose:
+        - conditions:
+            - condition: state
+              entity_id: binary_sensor.telephone_incoherent_parent_2
+              state: "on"
+              for: "00:01:50"
+          sequence:
+            - action: persistent_notification.create
+              data:
+                title: "📱 Téléphone Parent 2 – Configuration incohérente"
+                message: >-
+                  Le Wi-Fi de ce téléphone n'est pas pris en compte pour la présence.
+                  Motif : {{ state_attr('binary_sensor.telephone_incoherent_parent_2', 'motif') }}.
+                  Vérifier l'appareil suivi dans Paramètres › Personnes et les réglages « Telephone Parent 2 ».
+                notification_id: "telephone_incoherent_parent_2"
+
+        - conditions:
+            - condition: state
+              entity_id: binary_sensor.telephone_incoherent_parent_2
+              state: "off"
+          sequence:
+            - action: persistent_notification.dismiss
+              data:
+                notification_id: "telephone_incoherent_parent_2"

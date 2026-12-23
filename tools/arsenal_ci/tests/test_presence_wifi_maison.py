@@ -15,7 +15,9 @@ Ce qu'il PROUVE :
   - un BSSID figé contredit par une absence GPS plus récente ne compte plus ;
   - une connexion Wi-Fi plus récente que l'absence GPS compte (arrivée) ;
   - un GPS indisponible ne retire jamais le Wi-Fi ;
-  - un seul téléphone suffit (OU).
+  - un seul téléphone suffit (OU) ;
+  - cohérence (§11.2, C58 L7) : un téléphone au diagnostic `on` ne compte pas,
+    un diagnostic indisponible ne coupe rien ; incident de 2026-12 rejoué.
 """
 from __future__ import annotations
 
@@ -60,6 +62,7 @@ def _render(states):
     env.globals["as_timestamp"] = lambda dt: dt.timestamp()
     env.globals["states"] = lambda eid: objs[eid].state if eid in objs else "unknown"
     env.globals["expand"] = lambda eid: [objs[eid]] if eid in objs else []
+    env.globals["is_state"] = lambda eid, st: eid in objs and objs[eid].state == st
     env.filters["regex_match"] = lambda value, pattern: re.match(pattern, str(value)) is not None
     return env.from_string(_template()).render().strip()
 
@@ -177,3 +180,48 @@ def test_fraicheur_evaluee_par_telephone():
     s = _base(b1="a1:b2:c3:d4:e5:f6", t_b1=T0, g1=("not_home", LATER),
               b2="0f:1e:2d:3c:4b:5a", t_b2=LATER, g2=("not_home", T0))
     assert _render(s) == "True"
+
+
+# ------------------------------------------------------------ cohérence (§11.2)
+
+DIAG1 = "binary_sensor.telephone_incoherent_parent_1"
+DIAG2 = "binary_sensor.telephone_incoherent_parent_2"
+
+
+def test_telephone_incoherent_ne_compte_pas():
+    s = _base(b1="a1:b2:c3:d4:e5:f6", g1=("home", T0))
+    s[DIAG1] = ("on", T0)
+    assert _render(s) == "False"
+
+
+def test_telephone_coherent_compte():
+    s = _base(b1="a1:b2:c3:d4:e5:f6", g1=("home", T0))
+    s[DIAG1] = ("off", T0)
+    assert _render(s) == "True"
+
+
+def test_diagnostic_indisponible_ne_coupe_pas():
+    for etat in ("unknown", "unavailable"):
+        s = _base(b1="a1:b2:c3:d4:e5:f6", g1=("home", T0))
+        s[DIAG1] = (etat, T0)
+        assert _render(s) == "True", etat
+
+
+def test_coupure_par_telephone():
+    # tél.1 incohérent coupé, tél.2 cohérent au domicile → on
+    s = _base(b1="a1:b2:c3:d4:e5:f6", g1=("home", T0),
+              b2="0f:1e:2d:3c:4b:5a", g2=("home", T0))
+    s[DIAG1] = ("on", T0)
+    s[DIAG2] = ("off", T0)
+    assert _render(s) == "True"
+
+
+def test_incident_2026_12_ancien_telephone_fige():
+    # Incident C58 §3.7 : helpers sur l'ancien appareil muet, BSSID figé au
+    # référentiel, ancien tracker figé à not_home avec le même last_changed
+    # que le BSSID (redémarrage) et sans nouvelle position → §11.1 ne
+    # contredit rien. Sans diagnostic : présence fictive.
+    s = _base(b1="a1:b2:c3:d4:e5:f6", t_b1=T0, g1=("not_home", T0))
+    assert _render(s) == "True"          # le défaut, tel qu'observé
+    s[DIAG1] = ("on", T0)                # L7 : diagnostic incohérent
+    assert _render(s) == "False"

@@ -20,6 +20,10 @@
 #     (transition non reçue par HA) ne peut donc pas maintenir une présence
 #     fictive une fois le téléphone localisé hors du domicile. Un GPS
 #     indisponible ne retire jamais le Wi-Fi.
+#   - Cohérence (contrat bssid.md §11.2, C58 L7) : le Wi-Fi d'un téléphone
+#     ne compte pas tant que binary_sensor.telephone_incoherent_parent_* vaut
+#     on (helpers désignant un autre appareil que celui qui localise la
+#     personne). Un diagnostic indisponible ne coupe rien.
 #   - ON  → au moins un téléphone connecté au Wi-Fi domestique (et non
 #           contredit par une absence GPS plus récente)
 #   - OFF → aucun téléphone connecté au réseau local
@@ -31,6 +35,7 @@
 #     zéro par un rechargement des templates)
 #   - input_text.telephone_parent_{1,2}_tracker → device_tracker du même
 #     téléphone (fraîcheur)
+#   - binary_sensor.telephone_incoherent_parent_{1,2} (cohérence)
 #
 # 📊 Type : Template Binary Sensor
 # 📍 Entité générée : binary_sensor.presence_wifi_maison
@@ -53,15 +58,18 @@
           {% endif %}
         {% endfor %}
 
-        {# --- Téléphones : (capteur BSSID, device_tracker) via helpers --- #}
+        {# --- Téléphones : (capteur BSSID, device_tracker, diagnostic) via helpers --- #}
         {% set telephones = [
-          (states('input_text.telephone_parent_1_wifi_bssid'), states('input_text.telephone_parent_1_tracker')),
-          (states('input_text.telephone_parent_2_wifi_bssid'), states('input_text.telephone_parent_2_tracker'))
+          (states('input_text.telephone_parent_1_wifi_bssid'), states('input_text.telephone_parent_1_tracker'), 'binary_sensor.telephone_incoherent_parent_1'),
+          (states('input_text.telephone_parent_2_wifi_bssid'), states('input_text.telephone_parent_2_tracker'), 'binary_sensor.telephone_incoherent_parent_2')
         ] %}
 
-        {% for wifi_ent, tracker_ent in telephones %}
+        {% for wifi_ent, tracker_ent, diag_ent in telephones %}
+          {# Cohérence (bssid.md §11.2) : un téléphone dont la configuration est
+             incohérente ne compte pas. Seul « on » coupe : un diagnostic
+             indisponible (démarrage, rechargement) ne retire rien. #}
           {% set b = states(wifi_ent) | string | trim | lower | replace(':', '') | replace('-', '') %}
-          {% if b in ns.maison %}
+          {% if b in ns.maison and not is_state(diag_ent, 'on') %}
             {# Fraîcheur (bssid.md §11.1) : absence GPS plus récente que le BSSID ? #}
             {% set wifi_st = expand(wifi_ent) | first %}
             {% set gps_st = expand(tracker_ent) | first %}

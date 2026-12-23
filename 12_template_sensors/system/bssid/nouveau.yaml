@@ -16,6 +16,15 @@
 #     Aucun BSSID ne peut être candidat si la personne couplée
 #     à sa source n'est pas dans 'Maison securite'.
 #
+#     Cohérence (C58 L7, bssid.md §8.1) : la source n'est éligible
+#     que si binary_sensor.telephone_incoherent_parent_* vaut
+#     explicitement off (indisponible = inéligible).
+#
+#     Fraîcheur et stabilité (bssid.md §8.7) : un BSSID n'est
+#     candidat que s'il est apparu APRÈS l'entrée de la personne
+#     dans 'Maison securite' et n'a pas changé depuis 2 min.
+#     Un BSSID figé, antérieur à l'arrivée, n'est jamais appris.
+#
 # 🚫 NE FAIT PAS
 #
 #     - Ne modifie pas le référentiel
@@ -44,16 +53,30 @@
           {% endif %}
         {% endfor %}
 
-        {% if states('person.parent_1') == 'Maison securite' %}
+        {% if states('person.parent_1') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_1', 'off') %}
           {% set b = states('sensor.telephone_parent_1_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-          {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison %}
+          {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+             personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+          {% set src = expand(states('input_text.telephone_parent_1_wifi_bssid')) | first %}
+          {% set pers = states.person.parent_1 %}
+          {% set frais = src is defined and pers is not none
+               and src.last_changed > pers.last_changed
+               and now() - src.last_changed >= timedelta(minutes=2) %}
+          {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison %}
             {% set ns.candidats = ns.candidats + [b] %}
           {% endif %}
         {% endif %}
 
-        {% if states('person.parent_2') == 'Maison securite' %}
+        {% if states('person.parent_2') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_2', 'off') %}
           {% set b = states('sensor.telephone_parent_2_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-          {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison and b not in ns.candidats %}
+          {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+             personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+          {% set src = expand(states('input_text.telephone_parent_2_wifi_bssid')) | first %}
+          {% set pers = states.person.parent_2 %}
+          {% set frais = src is defined and pers is not none
+               and src.last_changed > pers.last_changed
+               and now() - src.last_changed >= timedelta(minutes=2) %}
+          {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison and b not in ns.candidats %}
             {% set ns.candidats = ns.candidats + [b] %}
           {% endif %}
         {% endif %}
@@ -73,16 +96,30 @@
             {% endif %}
           {% endfor %}
 
-          {% if states('person.parent_1') == 'Maison securite' %}
+          {% if states('person.parent_1') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_1', 'off') %}
             {% set b = states('sensor.telephone_parent_1_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison %}
+            {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+               personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+            {% set src = expand(states('input_text.telephone_parent_1_wifi_bssid')) | first %}
+            {% set pers = states.person.parent_1 %}
+            {% set frais = src is defined and pers is not none
+                 and src.last_changed > pers.last_changed
+                 and now() - src.last_changed >= timedelta(minutes=2) %}
+            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison %}
               {% set ns.candidats = ns.candidats + [b] %}
             {% endif %}
           {% endif %}
 
-          {% if states('person.parent_2') == 'Maison securite' %}
+          {% if states('person.parent_2') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_2', 'off') %}
             {% set b = states('sensor.telephone_parent_2_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison and b not in ns.candidats %}
+            {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+               personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+            {% set src = expand(states('input_text.telephone_parent_2_wifi_bssid')) | first %}
+            {% set pers = states.person.parent_2 %}
+            {% set frais = src is defined and pers is not none
+                 and src.last_changed > pers.last_changed
+                 and now() - src.last_changed >= timedelta(minutes=2) %}
+            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison and b not in ns.candidats %}
               {% set ns.candidats = ns.candidats + [b] %}
             {% endif %}
           {% endif %}
@@ -100,9 +137,16 @@
             {% endif %}
           {% endfor %}
 
-          {% if states('person.parent_1') == 'Maison securite' %}
+          {% if states('person.parent_1') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_1', 'off') %}
             {% set b = states('sensor.telephone_parent_1_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison %}
+            {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+               personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+            {% set src = expand(states('input_text.telephone_parent_1_wifi_bssid')) | first %}
+            {% set pers = states.person.parent_1 %}
+            {% set frais = src is defined and pers is not none
+                 and src.last_changed > pers.last_changed
+                 and now() - src.last_changed >= timedelta(minutes=2) %}
+            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison %}
               {% set ns.candidats = ns.candidats + [b] %}
             {% endif %}
           {% endif %}
@@ -120,9 +164,16 @@
             {% endif %}
           {% endfor %}
 
-          {% if states('person.parent_2') == 'Maison securite' %}
+          {% if states('person.parent_2') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_2', 'off') %}
             {% set b = states('sensor.telephone_parent_2_bssid_dynamic') | string | trim | lower | replace(':', '') | replace('-', '') %}
-            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and b not in ns.maison %}
+            {# Fraîcheur et stabilité (bssid.md §8.7) : BSSID apparu APRÈS l'entrée de la
+               personne dans la zone et inchangé depuis 2 min (capteur Companion lu par l'indirection). #}
+            {% set src = expand(states('input_text.telephone_parent_2_wifi_bssid')) | first %}
+            {% set pers = states.person.parent_2 %}
+            {% set frais = src is defined and pers is not none
+                 and src.last_changed > pers.last_changed
+                 and now() - src.last_changed >= timedelta(minutes=2) %}
+            {% if b | length == 12 and b | regex_match('^[0-9a-f]{12}$') and frais and b not in ns.maison %}
               {% set ns.candidats = ns.candidats + [b] %}
             {% endif %}
           {% endif %}
@@ -132,11 +183,11 @@
         sources_eligibles: >
           {% set ns = namespace(sources=[]) %}
 
-          {% if states('person.parent_1') == 'Maison securite' %}
+          {% if states('person.parent_1') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_1', 'off') %}
             {% set ns.sources = ns.sources + ['parent_1'] %}
           {% endif %}
 
-          {% if states('person.parent_2') == 'Maison securite' %}
+          {% if states('person.parent_2') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_2', 'off') %}
             {% set ns.sources = ns.sources + ['parent_2'] %}
           {% endif %}
 
@@ -145,11 +196,11 @@
         sources_inertes: >
           {% set ns = namespace(sources=[]) %}
 
-          {% if states('person.parent_1') != 'Maison securite' %}
+          {% if not (states('person.parent_1') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_1', 'off')) %}
             {% set ns.sources = ns.sources + ['parent_1'] %}
           {% endif %}
 
-          {% if states('person.parent_2') != 'Maison securite' %}
+          {% if not (states('person.parent_2') == 'Maison securite' and is_state('binary_sensor.telephone_incoherent_parent_2', 'off')) %}
             {% set ns.sources = ns.sources + ['parent_2'] %}
           {% endif %}
 

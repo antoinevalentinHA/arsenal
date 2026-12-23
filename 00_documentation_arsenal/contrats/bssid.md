@@ -140,6 +140,8 @@ Pour chaque source `S` couplée à la personne `P` (cf. §7.2), la source est **
 
 - `P.state == 'Maison securite'`
 - `S.state` est défini, non vide, distinct de `unknown` / `unavailable` / `None`
+- la configuration du téléphone de `P` est **cohérente** : `binary_sensor.telephone_incoherent_parent_*`
+  vaut **explicitement** `off` (§11.2) ; un diagnostic `on`, indisponible ou inconnu rend la source inerte
 
 L'éligibilité est évaluée **indépendamment** pour chaque source, à chaque déclenchement de l'automation d'apprentissage.
 
@@ -188,6 +190,28 @@ Tout candidat ne respectant pas ces conditions est **ignoré sans écriture**. L
 L'automation d'apprentissage ré-évalue, **au moment de l'écriture**, la cohérence source ↔ personne pour chaque candidat retenu. Tout candidat dont la source est devenue non éligible entre la détection et l'écriture est **rejeté**.
 
 Cette garde couvre les cas de transition (cf. §10) où l'état d'une personne change pendant la fenêtre de traitement.
+Elle ré-évalue aussi la cohérence du téléphone (§8.1).
+
+### 8.7 Fraîcheur et stabilité du candidat
+
+Un BSSID observé par une source éligible n'est candidat que s'il satisfait **les deux** conditions :
+
+- **fraîcheur** : le capteur BSSID Companion (lu par l'indirection `input_text.telephone_*_wifi_bssid`,
+  comme en §11.1) a changé **strictement après** l'entrée de la personne couplée dans `'Maison securite'`
+  (`last_changed` de `person.*`) ;
+- **stabilité** : ce capteur n'a pas changé depuis **2 minutes**.
+
+Un BSSID publié **avant** l'arrivée — valeur figée d'un téléphone muet, transition perdue (§11.1), réseau
+quitté hors du domicile — n'est donc **jamais** appris. Un BSSID de passage (roaming, réseau voisin capté
+quelques secondes) non plus.
+
+> **Origine (C58 L7, incident de 2026-12).** Après un changement de téléphone, les helpers désignaient
+> l'ancien appareil, muet, dont le capteur était figé sur un réseau extérieur. À chaque entrée de la
+> personne dans la zone, ce BSSID figé a été appris : §7 était respecté, l'invariant §13 ne l'était pas.
+
+**Conséquence assumée** : un téléphone connecté au Wi-Fi domestique **avant** d'entrer dans la zone de
+40 m ne fait pas apprendre ce BSSID à l'arrivée. Une borne nouvelle est apprise au premier changement de
+borne survenu à l'intérieur de la zone. Le référentiel étant stable (§9.1), ce délai est sans effet pratique.
 
 ---
 
@@ -229,7 +253,7 @@ Il ne s'agit pas d'un cas de saturation normale à gérer automatiquement.
 
 Les états de `person.*` et des sources `sensor.*_bssid_dynamic` ne sont pas synchronisés instantanément. Une transition de zone peut précéder ou suivre la mise à jour du BSSID observé de plusieurs secondes.
 
-**Règle** : l'éligibilité est évaluée sur l'**état courant** au moment du déclenchement. Aucune fenêtre de tolérance n'est admise. La garde résiduelle (§8.6) absorbe les transitions intervenant pendant le traitement.
+**Règle** : l'éligibilité est évaluée sur l'**état courant** au moment du déclenchement. La garde résiduelle (§8.6) absorbe les transitions intervenant pendant le traitement. La latence ne peut plus faire apprendre un BSSID antérieur à l'arrivée : la règle de fraîcheur (§8.7) l'exclut.
 
 ### 10.2 Transition Wi-Fi
 
@@ -246,6 +270,8 @@ Au boot, les entités `person.*` et `sensor.*_bssid_dynamic` peuvent transiter p
 - toute source en état non défini est **inerte** (cf. §8.1) → aucun apprentissage possible
 - toute personne en état non défini est **non présente** au sens du contrat → la source couplée est inerte
 - aucune écriture spéculative au démarrage
+- au redémarrage, le capteur BSSID et la personne repartent avec le même `last_changed` : la fraîcheur
+  stricte (§8.7) n'est pas satisfaite, aucun BSSID n'est appris sans nouvelle observation
 
 ### 10.4 Personne en transit
 
@@ -320,6 +346,26 @@ reprise des transmissions. Aucune expiration temporelle n'est appliquée : un t�
 domicile ne publie pas de battement régulier, et une expiration ferait tomber la présence d'occupants
 endormis. Contrôle : `check_bssid_contracts.py` T17 ; comportement : `tools/arsenal_ci/tests/test_presence_wifi_maison.py`.
 
+### 11.2 Cohérence de la source
+
+Pour chaque téléphone, le Wi-Fi ne compte pas pour `binary_sensor.presence_wifi_maison` tant que
+`binary_sensor.telephone_incoherent_parent_*` vaut `on`. Ce diagnostic (couche téléphones,
+[`architecture/notifications_mobiles.md`](../architecture/notifications_mobiles.md)) vaut `on` si :
+
+- le capteur BSSID ou le tracker désigné par les helpers n'existe pas au registre ;
+- ils n'appartiennent pas au **même appareil** ;
+- le tracker désigné ne figure pas parmi les trackers de `person.*` ;
+- la personne publie une source de position qui n'est pas ce tracker.
+
+Seul `on` coupe : un diagnostic indisponible (démarrage, rechargement) ne retire pas le Wi-Fi, pour ne pas
+créer de fausse absence. L'apprentissage, lui, exige `off` (§8.1). Le GPS reste la source de présence de la
+personne pendant l'incohérence. L'état est restitué par une notification persistante (automatisation
+`10120000000035`).
+
+> **Origine (C58 L7).** Le BSSID figé de l'ancien téléphone, appris (§8.7), maintenait la présence Wi-Fi
+> partout ; la règle §11.1 ne le contredisait pas, car l'ancien tracker était figé lui aussi. La coupure
+> par cohérence ferme ce cas sans dépendre d'aucun horodatage.
+
 `binary_sensor.presence_wifi_maison` est le **seul point d'accès décisionnel** au référentiel pour la qualification de présence.
 
 La lecture directe de `input_text.bssid_maison` n'est autorisée que pour :
@@ -341,6 +387,8 @@ Toute autre lecture directe constitue une violation de ce contrat.
 - ❌ apprendre un BSSID issu d'une source dont la personne couplée n'est pas dans `'Maison securite'`
 - ❌ utiliser la présence d'une personne pour autoriser l'apprentissage sur la source d'une autre personne
 - ❌ fusionner les candidats avant filtrage par éligibilité de source
+- ❌ apprendre un BSSID antérieur à l'entrée de la personne dans `'Maison securite'`, ou instable (§8.7)
+- ❌ apprendre ou compter le Wi-Fi d'un téléphone dont la configuration est incohérente (§8.1, §11.2)
 
 ---
 
@@ -354,6 +402,8 @@ Toute autre lecture directe constitue une violation de ce contrat.
 - tous les BSSID du référentiel appartiennent à l'infrastructure Wi-Fi locale contrôlée (bornes Deco de la maison, y compris les BSSID explicitement admis de cette infrastructure) ; tout BSSID d'origine extérieure ou non autorisée constitue une pollution
 - **cohérence source ↔ personne** : tout BSSID intégré au référentiel a été observé par une source dont la personne couplée était dans `'Maison securite'` au moment de l'apprentissage
 - **étanchéité inter-sources** : aucune source ne peut tirer parti de l'éligibilité d'une autre source
+- **fraîcheur d'apprentissage** : tout BSSID intégré a été publié après l'entrée de la personne dans la zone et y est resté stable 2 minutes (§8.7)
+- **cohérence de la source** : le capteur BSSID lu pour une personne appartient à l'appareil qui la localise (§11.2)
 
 ---
 
@@ -366,6 +416,8 @@ Toute autre lecture directe constitue une violation de ce contrat.
 - présence Wi-Fi d'un téléphone qui a cessé toute transmission : non expirée (§11.1, limite assumée)
 - couplage source ↔ personne défini en dur dans le contrat ; toute évolution du parc téléphonique requiert une révision contractuelle
 - la cohérence source ↔ personne ne couvre pas les pollutions par BSSID externe perçu depuis le domicile (cf. §10.4) ; ce vecteur reste couvert par la validation §8.4 et l'invariant d'appartenance §13
+- le diagnostic de cohérence (§11.2) ne vérifie pas le service de notification (non lisible depuis un template)
+- une personne suivie par plusieurs appareils actifs (tablette) peut publier pour source un autre appareil que son téléphone : le diagnostic le signale comme incohérence (§11.2)
 
 ---
 
@@ -387,7 +439,7 @@ Le sensor expose, en plus de son état booléen, les attributs suivants. Cette s
 | `candidats` | `string` | Union CSV des BSSID candidats nouveaux, normalisés et validés, issus des seules sources éligibles. Tri lexicographique. Chaîne vide si aucun candidat. |
 | `candidats_parent_1` | `string` | CSV des BSSID candidats issus de `sensor.telephone_parent_1_bssid_dynamic`, uniquement si `person.parent_1` est dans `'Maison securite'`. Chaîne vide sinon. |
 | `candidats_parent_2` | `string` | CSV des BSSID candidats issus de `sensor.telephone_parent_2_bssid_dynamic`, uniquement si `person.parent_2` est dans `'Maison securite'`. Chaîne vide sinon. |
-| `sources_eligibles` | `string` | CSV des sources actuellement éligibles : `parent_1`, `parent_2`. |
+| `sources_eligibles` | `string` | CSV des sources actuellement éligibles (personne dans `'Maison securite'` **et** téléphone cohérent, §8.1) : `parent_1`, `parent_2`. |
 | `sources_inertes` | `string` | CSV des sources actuellement inertes : `parent_1`, `parent_2`. |
 
 **Règles** :
@@ -422,7 +474,7 @@ Le couplage source ↔ personne est **normatif** (cf. §7.2). Toute modification
 
 | Entité | Rôle |
 |--------|------|
-| `binary_sensor.wifi_nouveau_bssid` | Détecte un BSSID inconnu du référentiel, issu d'une source éligible — expose les candidats en CSV canonique, globalement et par source, via les attributs définis en §16 |
+| `binary_sensor.wifi_nouveau_bssid` | Détecte un BSSID inconnu du référentiel, frais et stable (§8.7), issu d'une source éligible — expose les candidats en CSV canonique, globalement et par source, via les attributs définis en §16 |
 | `automation.10120000000016` | Enrichit le référentiel sur déclenchement métier, sous condition de cohérence source ↔ personne, avec garde résiduelle à l'écriture |
 
 ### 17.4 Exploitation
@@ -430,6 +482,14 @@ Le couplage source ↔ personne est **normatif** (cf. §7.2). Toute modification
 | Entité | Rôle |
 |--------|------|
 | `binary_sensor.presence_wifi_maison` | Seul point d'accès décisionnel au référentiel pour la qualification de présence Wi-Fi |
+
+### 17.4 bis Cohérence des téléphones
+
+| Entité | Rôle |
+|---|---|
+| `binary_sensor.telephone_incoherent_parent_1` | Diagnostic de cohérence du téléphone de Parent 1 (§11.2) — `on` = incohérent |
+| `binary_sensor.telephone_incoherent_parent_2` | Diagnostic de cohérence du téléphone de Parent 2 (§11.2) — `on` = incohérent |
+| `automation.10120000000035` | Notification persistante tant qu'un diagnostic vaut `on` |
 
 ### 17.5 Personnes du couplage
 
