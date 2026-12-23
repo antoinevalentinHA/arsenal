@@ -1,8 +1,8 @@
 # 📜 Arsenal — Contrat Normatif
 
 **Objet** : Décision d'alerte NAS Imprimerie
-**Version** : 1.0
-**Date** : 24 avril 2026
+**Version** : 1.1
+**Date** : 23 décembre 2026
 **Statut** : normatif
 **Portée** : couche de décision déclarative déterminant si l'état synthétique du NAS Imprimerie mérite une notification
 
@@ -55,7 +55,7 @@ Elle produit uniquement un état booléen exploitable par les couches aval.
 |---|---|---|
 | Synthèse | classifier l'état global | `sensor.nas_imprimerie_sante_synthese = critical` |
 | **Décision d'alerte** | décider si une alerte est active | `binary_sensor.nas_imprimerie_alerte_active = on` |
-| Notification | envoyer le message | automation → `notify.mobile_app_pixel_7a` |
+| Notification | informer Parent 1 | automation `10180000000006` — contrat [`notification.md`](notification.md) |
 | UI | afficher | Lovelace |
 
 La décision d'alerte lit la synthèse.
@@ -174,10 +174,9 @@ La couche ne porte aucune logique de re-notification, d'acquittement ou d'escala
 
 ---
 
-## 8. Hors scope v1.0
+## 8. Hors scope de cette couche
 
-- Notification mobile.
-- Message de notification.
+- Notification mobile et message de notification : couche aval, contrat [`notification.md`](notification.md).
 - Acquittement utilisateur.
 - Re-notification périodique.
 - Escalade.
@@ -185,24 +184,15 @@ La couche ne porte aucune logique de re-notification, d'acquittement ou d'escala
 - Traitement de `degraded`.
 - Traitement de `unknown` durable.
 - Segmentation par cause (`vpn_down`, `stockage_critique`, etc.).
-- Paramétrage du message de rétablissement.
 
 ---
 
-## 9. Consommateur prévu
+## 9. Consommateur
 
-Le consommateur principal prévu est une automation de notification.
-
-Elle devra écouter :
-
-- passage `off → on` : notification d'alerte
-- passage `on → off` : notification de rétablissement
-
-Canal indicatif prévu, non contractuel dans cette couche :
-
-- `notify.mobile_app_pixel_7a`
-
-Cette automation relève d'un contrat ou fichier séparé.
+Le consommateur est l'automatisation de notification `10180000000006`, régie par le
+contrat [`notification.md`](notification.md) : alerte sur le passage `off → on`,
+rétablissement sur le passage `on → off`. Le destinataire est une personne (Parent 1),
+atteinte par le chemin canonique de la couche d'envoi ; aucun appareil n'est nommé.
 
 ---
 
@@ -211,3 +201,4 @@ Cette automation relève d'un contrat ou fichier séparé.
 | Version | Date | Modification |
 |---|---|---|
 | 1.0 | 2026-04-24 | Création. Décision d'alerte basée sur `sensor.nas_imprimerie_sante_synthese`, déclenchement `critical/offline`, debounce `delay_on` 2 minutes, retour immédiat. |
+| 1.1 | 2026-12-23 | Couche décision inchangée. §3, §8 et §9 renvoient au contrat de notification [`notification.md`](notification.md) (C47) ; le canal n'est plus désigné par un appareil. |

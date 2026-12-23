@@ -32,6 +32,7 @@ Imprimerie.
 | [`nas_imprimerie/monitoring.md`](nas_imprimerie/monitoring.md) | Invariants, signaux et responsabilités de la supervision d'un NAS distant |
 | [`nas_imprimerie/payload.md`](nas_imprimerie/payload.md) | Monitoring NAS distant — payload |
 | [`nas_imprimerie/alerte.md`](nas_imprimerie/alerte.md) | Décision d'alerte NAS Imprimerie |
+| [`nas_imprimerie/notification.md`](nas_imprimerie/notification.md) | Notification d'alerte et de rétablissement NAS Imprimerie |
 | [`nas_imprimerie/stockage.md`](nas_imprimerie/stockage.md) | Décision de niveau de stockage |
 | [`nas_imprimerie/synthese_sante.md`](nas_imprimerie/synthese_sante.md) | Synthèse santé NAS Imprimerie |
 
