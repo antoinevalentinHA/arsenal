@@ -5,8 +5,8 @@
 |---|---|
 | **Statut** | CONTRAT NORMATIF DE DOMAINE — OPPOSABLE |
 | **Référence** | `76_observabilite_auto_ajustement_courbe.md` |
-| **Version** | 1.0 |
-| **Date** | 2026-06-03 |
+| **Version** | 1.1 |
+| **Date** | 2026-06-03 — erratum 2026-12-23 (§6, INV-3 : représentativité verrou, cf. historique) |
 | **Subordonné à** | [`contrats/chauffage/75_auto_ajustement_courbe.md`](75_auto_ajustement_courbe.md) ; [`contrats/chauffage/00_gouvernance_chauffage.md`](00_gouvernance_chauffage.md) |
 | **Source de conception** | `architecture/chauffage/observabilite_auto_ajustement_courbe.md` ; `…/revue_architecturale_…md` ; `…/conception/dossier_conception_observabilite.md` |
 | **Nature** | Norme d'observabilité — **sans implémentation, sans stockage, sans paramètre** |
@@ -116,6 +116,7 @@ Le système **DOIT** qualifier chaque issue par une raison appartenant au **voca
 ### Abstention / gel (aucun signal à décider)
 | Cause | Type |
 |---|---|
+| `non_representatif` | nominal |
 | `auto_desactive` | nominal |
 | `hors_mode_normal` | nominal |
 | `gel_apprentissage` (précisant : fenêtre / aération / poele_actif / absence / vacances) | nominal |
@@ -130,7 +131,10 @@ Le système **DOIT** qualifier chaque issue par une raison appartenant au **voca
 | `bridge_offline` / `hors_bornes_physiques` / `non_conforme_au_pas` | anomal |
 
 ### Annotation non bloquante
-- `journee_non_representative` — **informe**, ne refuse jamais, ne verrouille jamais.
+- `journee_non_representative` — sans objet depuis le câblage de la
+  représentativité en verrou ([`75`](75_auto_ajustement_courbe.md) §7/§8) :
+  une période non représentative produit l'abstention `non_representatif`.
+  L'état de représentativité reste porté en contexte par tout fait de cycle (§5.1).
 
 Une raison **nominale** ne constitue jamais une anomalie en soi ; sa **persistance** au-delà d'un seuil relève d'un signalement dérivé (§10, INV-8), sans re-typage du fait.
 
@@ -172,7 +176,7 @@ Toute violation de cette frontière constitue une **rupture de contrat**.
 
 - **INV-1 — Read-only.** L'observabilité ne modifie aucun comportement du domaine.
 - **INV-2 — Étanchéité.** Aucune grandeur de diagnostic ne redevient entrée de décision (§9).
-- **INV-3 — Représentativité = contexte.** L'état de représentativité est une annotation ; il n'est **jamais** promu en verrou décisionnel.
+- **INV-3 — Représentativité : verrou du domaine, contexte de l'observabilité.** L'état de représentativité est un verrou décisionnel du domaine observé ([`75`](75_auto_ajustement_courbe.md) §7/§8). L'observabilité le **porte en contexte** et qualifie l'abstention qu'il provoque (`non_representatif`) ; elle ne le calcule, ne le modifie ni ne le consomme jamais.
 - **INV-4 — Effet au niveau régime.** L'effet s'apprécie en **tendance de fenêtre régime** ; aucun effet n'est affirmé causal pour un ajustement isolé.
 - **INV-5 — Distinctions opposables.** Refus ≠ abstention ; nominal ≠ anomal.
 - **INV-6 — Trajectoire confirmée.** La trajectoire opposable repose **exclusivement** sur des valeurs **confirmées appliquées** ; le système **NE DOIT** présenter comme « effective » aucune valeur non confirmée (ou non relue sur l'appareil le cas échéant).
@@ -205,5 +209,12 @@ La démonstration de ces six points constitue la **preuve de conformité** oppos
 ## Portée & stabilité
 
 Contrat **stable**, opposable à toute implémentation d'observabilité du domaine. Les valeurs paramétriques (délai de stabilisation, seuils de persistance) et la stratégie de conservation **ne figurent pas ici** : elles relèvent du dossier de conception et se calibrent en phase de validation, sans rouvrir ce contrat.
+
+## Historique
+
+| Version | Date | Objet |
+|---|---|---|
+| 1.1 | 2026-12-23 | Erratum d'alignement sur le domaine observé et le runtime : la représentativité est un verrou du domaine depuis la revue du 2026-06-17 (backlog R-1). INV-3 reformulé ; cause d'abstention `non_representatif` ajoutée au vocabulaire fermé (§6), déjà émise par le runtime ; annotation `journee_non_representative` déclarée sans objet. Aucun changement de code. |
+| 1.0 | 2026-06-03 | Version initiale. |
 
 # ==========================================================

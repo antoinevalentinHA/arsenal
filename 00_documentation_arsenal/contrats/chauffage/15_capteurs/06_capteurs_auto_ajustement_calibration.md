@@ -496,16 +496,19 @@ Classe : Capteur DE RÉFÉRENCE STRUCTURANT
 🎯 Rôle :  
 Fournir un **signal canonique stable d’influence poêle** indiquant que
 le bâtiment est ou a été récemment soumis à une **source de chaleur externe non pilotée**,
-afin d’**interdire toute calibration thermique** pendant une fenêtre de pollution thermique.
+afin d’**interdire toute baisse de courbe** pendant une fenêtre de pollution thermique.
 
-Ce capteur garantit que **tout mécanisme d’auto-ajustement, de diagnostic calibrant
-ou d’apprentissage thermique est suspendu** tant que l’influence du poêle est active
-ou récente.
+Un apport poêle peut créer une **fausse surchauffe** : il pousse à tort vers une
+baisse de pente ou de parallèle. Une **sous-chauffe malgré le poêle** reste en
+revanche significative. Sous influence poêle active ou récente, l’auto-ajustement
+de courbe **refuse donc toute baisse et laisse passer toute hausse**, paramètre par
+paramètre ([75_auto_ajustement_courbe.md](../75_auto_ajustement_courbe.md) §9).
+Une suspension totale serait une régression (backlog du domaine, R-2).
 
 Il constitue la **frontière d’immunité thermique officielle** vis-à-vis des apports non maîtrisés.
 
 🧭 Périmètre d’influence autorisé :
-- Interdiction stricte de tout auto-ajustement de courbe  
+- Interdiction stricte de toute baisse automatique de courbe (pente ou parallèle)  
 - Neutralisation des diagnostics calibrants  
 - Garde-fou contre pollution des offsets  
 - Protection des modèles inertiels  
