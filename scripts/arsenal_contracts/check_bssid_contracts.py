@@ -48,6 +48,8 @@ FILE_NOUVEAU_BSSID   = DIR_TEMPLATE_SENSORS / "system" / "bssid" / "nouveau.yaml
 FILE_WIFI_PRESENCE   = DIR_TEMPLATE_SENSORS / "presence" / "securite" / "wifi.yaml"
 FILE_BSSID_WIFI_AUTO = DIR_BSSID_AUTO / "bssid_wifi.yaml"
 FILE_BSSID_ALERTE    = DIR_BSSID_AUTO / "bssid_alerte.yaml"
+FILE_COHERENCE       = DIR_TEMPLATE_SENSORS / "system" / "bssid" / "telephones_coherence.yaml"
+FILE_COHERENCE_NOTIF = DIR_BSSID_AUTO / "telephones_coherence_notification.yaml"
 
 
 # ──────────────────────────────────────────────────────────────
@@ -398,6 +400,127 @@ def test_alerte_triggered_on_bssid_maison() -> None:
     ok("T15 — automation alerte déclenchée sur bssid_maison")
 
 
+def _code(path: Path) -> str:
+    """Contenu sans lignes de commentaire YAML (# en tête de ligne)."""
+    return "\n".join(l for l in read(path).splitlines() if not l.lstrip().startswith("#"))
+
+
+def test_diagnostic_coherence_telephones() -> None:
+    """
+    T18 — binary_sensor.telephone_incoherent_parent_{1,2} existent et leur
+    template d'ÉTAT applique les critères de cohérence (§11.2) : registre
+    (device_id), même appareil, tracker suivi par la personne, source de la
+    personne. L'attribut motif n'est pas pris en compte (il ne décide rien).
+    Scope : 12_template_sensors/system/bssid/telephones_coherence.yaml
+    """
+    if not FILE_COHERENCE.is_file():
+        error("T18: telephones_coherence.yaml introuvable dans 12_template_sensors/system/bssid/")
+        return
+    try:
+        import yaml
+        docs = yaml.safe_load(read(FILE_COHERENCE)) or []
+        capteurs = {b.get("unique_id"): b for d in docs for b in (d.get("binary_sensor") or [])}
+    except Exception as exc:  # YAML illisible
+        error(f"T18: telephones_coherence.yaml illisible ({exc})")
+        return
+    n0 = len(ERRORS)
+    for n in ("1", "2"):
+        uid = f"telephone_incoherent_parent_{n}"
+        b = capteurs.get(uid)
+        if b is None:
+            error(f"T18: unique_id {uid} absent (§11.2)")
+            continue
+        if b.get("device_class") != "problem":
+            error(f"T18: {uid} — device_class problem attendu (on = incohérent)")
+        etat = str(b.get("state", ""))
+        for pattern, label in [
+            (rf"input_text\.telephone_parent_{n}_wifi_bssid", "helper BSSID"),
+            (rf"input_text\.telephone_parent_{n}_tracker", "helper tracker"),
+            (r"device_id\(\s*w\s*\)", "device_id du capteur BSSID"),
+            (r"device_id\(\s*t\s*\)", "device_id du tracker"),
+            (r"dw\s+is\s+none", "capteur BSSID absent du registre"),
+            (r"dt\s+is\s+none", "tracker absent du registre"),
+            (r"dw\s*!=\s*dt", "même appareil"),
+            (rf"state_attr\('person\.parent_{n}',\s*'device_trackers'\)", "trackers de la personne"),
+            (r"t\s+not\s+in\s+suivis", "tracker suivi par la personne"),
+            (rf"state_attr\('person\.parent_{n}',\s*'source'\)", "source de la personne"),
+            (r"source\s*!=\s*t", "source = tracker configuré"),
+        ]:
+            if not re.search(pattern, etat):
+                error(f"T18: {uid} — critère « {label} » absent du template d'état (§11.2)")
+    if len(ERRORS) == n0:
+        ok("T18 — diagnostic de cohérence des téléphones (§11.2)")
+
+
+def test_presence_wifi_coherence() -> None:
+    """
+    T19 — binary_sensor.presence_wifi_maison ignore le téléphone d'un parent
+    dont le diagnostic de cohérence vaut on (§11.2), et seulement on.
+    """
+    code = _code(FILE_WIFI_PRESENCE)
+    n0 = len(ERRORS)
+    for n in ("1", "2"):
+        if f"binary_sensor.telephone_incoherent_parent_{n}" not in code:
+            error(f"T19: presence_wifi_maison ne lit pas binary_sensor.telephone_incoherent_parent_{n} (§11.2)")
+    if not re.search(r"not\s+is_state\(\s*diag_ent\s*,\s*'on'\s*\)", code):
+        error("T19: presence_wifi_maison ne coupe pas le Wi-Fi sur diagnostic 'on' (§11.2)")
+    if len(ERRORS) == n0:
+        ok("T19 — presence_wifi_maison coupe le Wi-Fi d'un téléphone incohérent (§11.2)")
+
+
+def test_apprentissage_coherence_fraicheur() -> None:
+    """
+    T20 — Apprentissage : source éligible seulement si le diagnostic vaut off
+    (§8.1), candidat seulement frais et stable (§8.7) ; la garde résiduelle de
+    l'automation ré-évalue la cohérence (§8.6).
+    """
+    code = _code(FILE_NOUVEAU_BSSID)
+    auto = _code(FILE_BSSID_WIFI_AUTO)
+    n0 = len(ERRORS)
+    for n in ("1", "2"):
+        diag = rf"is_state\('binary_sensor\.telephone_incoherent_parent_{n}',\s*'off'\)"
+        if len(re.findall(diag, code)) < 4:
+            error(f"T20: wifi_nouveau_bssid — éligibilité parent_{n} sans diagnostic 'off' dans chaque bloc (§8.1)")
+        if len(re.findall(rf"expand\(states\('input_text\.telephone_parent_{n}_wifi_bssid'\)\)", code)) < 3:
+            error(f"T20: wifi_nouveau_bssid — fraîcheur parent_{n} non lue sur le capteur Companion (§8.7)")
+        if not re.search(diag, auto):
+            error(f"T20: garde résiduelle de bssid_wifi.yaml sans diagnostic parent_{n} (§8.6)")
+    for pattern, label in [
+        (r"src\.last_changed\s*>\s*pers\.last_changed", "BSSID postérieur à l'entrée dans la zone"),
+        (r"now\(\)\s*-\s*src\.last_changed\s*>=\s*timedelta\(minutes=2\)", "stabilité de 2 min"),
+    ]:
+        if len(re.findall(pattern, code)) < 6:
+            error(f"T20: wifi_nouveau_bssid — {label} absent d'un bloc candidat (§8.7)")
+    if len(re.findall(r"and frais", code)) < 6:
+        error("T20: wifi_nouveau_bssid — un bloc candidat n'exige pas la fraîcheur (§8.7)")
+    if len(ERRORS) == n0:
+        ok("T20 — apprentissage : cohérence, fraîcheur et stabilité (§8.1, §8.6, §8.7)")
+
+
+def test_notification_coherence() -> None:
+    """
+    T21 — L'automation 10120000000035 projette l'incohérence en notification
+    persistante (création / suppression) et se re-projette au démarrage.
+    """
+    if not FILE_COHERENCE_NOTIF.is_file():
+        error("T21: telephones_coherence_notification.yaml introuvable dans 11_automations/system/")
+        return
+    code = _code(FILE_COHERENCE_NOTIF)
+    n0 = len(ERRORS)
+    for pattern, label in [
+        (r'id:\s*"10120000000035"', "ID 10120000000035"),
+        (r"persistent_notification\.create", "création"),
+        (r"persistent_notification\.dismiss", "suppression"),
+        (r"input_boolean\.systeme_stable", "re-projection au démarrage"),
+        (r'notification_id:\s*"telephone_incoherent_parent_1"', "notification_id parent_1"),
+        (r'notification_id:\s*"telephone_incoherent_parent_2"', "notification_id parent_2"),
+    ]:
+        if not re.search(pattern, code):
+            error(f"T21: notification de cohérence — {label} absent (§11.2)")
+    if len(ERRORS) == n0:
+        ok("T21 — notification persistante de cohérence des téléphones (§11.2)")
+
+
 # ──────────────────────────────────────────────────────────────
 # Exécution
 # ──────────────────────────────────────────────────────────────
@@ -420,6 +543,10 @@ TESTS = [
     test_apprentissage_consumes_candidats_par_source,
     test_bssid_maison_written_only_by_authorized,
     test_alerte_triggered_on_bssid_maison,
+    test_diagnostic_coherence_telephones,
+    test_presence_wifi_coherence,
+    test_apprentissage_coherence_fraicheur,
+    test_notification_coherence,
 ]
 
 if __name__ == "__main__":

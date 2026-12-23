@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Rendre fiable et rapide le cycle **présence → désarmement → absence → réarmement** de l'alarme, en traitant les causes de latence et d'incohérence dans les **sources de présence**, sans complexifier la décision. |
 | **Domaine** | Transverse — présence (sécurité) ; consommateur principal : alarme. |
-| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 proposé, non engagé.** |
+| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 engagé le 2026-12-23 et livré (runtime + contrat + CI), non déployé.** |
 | **Priorité** | P1 |
 | **Ouvert le** | 2026-10-13, par promotion partielle du dossier dormant **D-PRES** sur décision de l'opérateur. |
 | **Dossier d'origine** | [`cadrage_dette_modelisation_presence.md`](../../02_constats/transverses/cadrage_dette_modelisation_presence.md) (D-PRES) — questions §9-1, §9-4 et §9-6, risques R4, R7, R8. Le reste de D-PRES demeure dormant. |
@@ -52,7 +52,7 @@
 | **L4** | Mesure avant / après (analyse hors ligne d'une sauvegarde) | analyse | après L1–L3 |
 | **L5** | Améliorations GPS conditionnelles : anneau d'approche haute précision natif Companion (exige la fin du `turn_off` Arsenal, amendement `mobile.high_accuracy.contextuel`), et/ou rayon de `zone.maison_securite` | contrat + runtime | conditionnel aux résultats de L4 |
 | **L6** | Alignement contractuel des sources de présence sécurité (D4) | contrat | sur arbitrage |
-| **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **proposé, non engagé** ; sur GO |
+| **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **livré, non déployé** (engagé le 2026-12-23) |
 
 ### 3.1 Lot 1 — Wi-Fi (préparé)
 
@@ -141,7 +141,19 @@ Relevé en lecture seule de l'instance (registres des appareils et des entités,
 4. **Fraîcheur de l'apprentissage** (D12) : un BSSID n'est candidat que si le capteur Companion (lu par l'indirection, comme en §11.1) a changé **après** l'entrée de la personne dans `Maison securite` et reste stable pendant une durée à arbitrer. Révision de `bssid.md` §8.1 et §10.1.
 5. **Contrôles** : `check_bssid_contracts.py` étendu, test de rendu des cas de l'incident (helpers sur un appareil muet, BSSID figé antérieur à l'entrée dans la zone).
 
-À arbitrer avant implémentation : durée de stabilité (point 4) ; inertie de la présence Wi-Fi sur incohérence (point 3), recommandée au regard de l'orientation §1-3.
+**Arbitrages et réalisation (2026-12-23).** L7 engagé par l'opérateur avec **coupure du Wi-Fi sur incohérence** (point 3). Durée de stabilité (point 4) : **2 minutes**, valeur par défaut retenue à la réalisation, sans arbitrage contraire ; elle se règle en un point (`nouveau.yaml`) et dans `bssid.md` §8.7.
+
+| Élément | Réalisation |
+|---|---|
+| Diagnostic | `binary_sensor.telephone_incoherent_parent_{1,2}` (`12_template_sensors/system/bssid/telephones_coherence.yaml`), `device_class: problem`, attribut `motif` lisible ; indisponible tant que les helpers ne sont pas restaurés |
+| Présence Wi-Fi | un téléphone au diagnostic `on` ne compte pas ; indisponible ne coupe rien (pas de fausse absence au démarrage) |
+| Apprentissage | source éligible seulement si le diagnostic vaut `off` ; candidat seulement si le BSSID Companion a changé après l'entrée de la personne dans la zone et n'a pas changé depuis 2 min ; garde résiduelle de `10120000000016` complétée |
+| Notification | automatisation `10120000000035` (ID attribué selon la doctrine : dernier ID `1012` observé au dépôt et sur l'instance = `…034`, aucun usage dans les branches ou PR ouvertes) : persistante `📱 Téléphone Parent N – Configuration incohérente` après 2 min, mise à jour sur changement de motif, retirée au retour à `off`, re-projetée à la stabilisation |
+| Contrats | `bssid.md` §8.1, §8.6, §8.7 (nouveau), §10.1, §10.3, §11.2 (nouveau), §12–§14, §16, §17 ; `architecture/notifications_mobiles.md` (diagnostic, procédure de changement de téléphone) ; `presence.md` (renvoi §11.2) |
+| CI | `check_bssid_contracts.py` T18–T21, éprouvés par mutation (9 mutations distinctes, toutes détectées) ; tests de rendu `test_presence_wifi_maison.py` (+5, dont l'incident rejoué) et `test_bssid_apprentissage_l7.py` (14) |
+| Vérifications sur l'instance | rendu des nouveaux templates par l'API de rendu (lecture seule) : diagnostic `off` pour les deux parents dans la configuration actuelle ; configurations de l'incident (capteur `_2` introuvable, tracker d'un autre appareil, tracker non suivi) détectées avec leur motif ; BSSID extérieur courant non candidat même garde de zone forcée |
+
+Validation terrain attendue après déploiement : les deux diagnostics à `off` ; présence Wi-Fi inchangée au domicile ; au prochain changement de téléphone, notification persistante jusqu'à la remise en cohérence.
 
 ## 4. Cycle désarmement / réarmement — constats (2026-10-13)
 

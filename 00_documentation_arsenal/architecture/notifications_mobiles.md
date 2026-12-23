@@ -164,6 +164,35 @@ Cette automation garantit :
 * Changement de téléphone sans refactor
 * Centralisation absolue de la configuration mobile
 
+### 🩺 Diagnostic de cohérence (C58 L7)
+
+La dérivation par convention de nommage échoue **silencieusement** si les entités du
+nouvel appareil ne suivent pas `<tel>`. C'est le cas quand Home Assistant enregistre un
+téléphone de remplacement comme un **second appareil** du même nom : ses entités reçoivent
+un suffixe `_2`, parfois en fin de nom (`sensor.<tel>_wi_fi_bssid_2`). Les helpers
+restent alors sur l'ancien appareil, muet.
+
+Garde-fou : `binary_sensor.telephone_incoherent_parent_*`
+(`12_template_sensors/system/bssid/telephones_coherence.yaml`) vaut `on` si :
+
+* le capteur BSSID ou le tracker désigné n'existe pas au registre ;
+* ils n'appartiennent pas au même appareil ;
+* le tracker désigné ne figure pas dans `person.parent_*` ;
+* la personne est localisée par un autre appareil que ce tracker.
+
+Effets (contrat [`bssid.md`](../contrats/bssid.md) §8.1, §11.2) :
+
+* le Wi-Fi du téléphone ne compte plus pour la présence ni pour l'apprentissage BSSID ;
+* une notification persistante `📱 Téléphone Parent N – Configuration incohérente`
+  donne le motif (automatisation `10120000000035`).
+
+Le service de notification n'est pas vérifiable depuis un template : il n'est pas couvert.
+
+**Changer de téléphone, procédure sûre** : supprimer l'ancien appareil Mobile App,
+renommer les entités du nouveau sans suffixe (ou modifier le helper maître si le nom
+change), puis vérifier que `person.parent_*` suit le tracker du nouvel appareil. Le
+diagnostic doit revenir à `off`.
+
 ---
 
 ## 📌 Scripts fournis

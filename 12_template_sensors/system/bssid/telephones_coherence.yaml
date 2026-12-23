@@ -1,0 +1,118 @@
+# ==========================================================
+# 📱 ARSENAL — TEMPLATE BINARY SENSORS
+#     Téléphones — Cohérence de la configuration (C58 L7)
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#
+#     Vérifier, pour chaque parent, que la couche téléphones
+#     (helpers input_text.telephone_parent_*) désigne bien le
+#     téléphone qui localise la personne.
+#
+#     on  → configuration incohérente (problème)
+#     off → configuration cohérente
+#
+# 🧩 CRITÈRES (tous requis pour off)
+#
+#     1. le capteur BSSID configuré existe au registre ;
+#     2. le tracker configuré existe au registre ;
+#     3. capteur BSSID et tracker appartiennent au MÊME appareil ;
+#     4. le tracker configuré figure dans person.parent_* ;
+#     5. si la personne publie une source, c'est ce tracker.
+#
+#     Incident d'origine (2026-12, C58 §3.7) : après un
+#     changement de téléphone, les helpers désignaient l'ancien
+#     appareil muet (critère 5), puis la personne suivait une
+#     entité morte (critère 4).
+#
+# 🔒 DISPONIBILITÉ
+#
+#     Indisponible tant que les helpers ne sont pas restaurés
+#     (démarrage). Consommateurs :
+#     - présence Wi-Fi : source ignorée seulement si on
+#       (un diagnostic indisponible ne coupe rien) ;
+#     - apprentissage BSSID : source éligible seulement si off.
+#
+# 🚫 NE FAIT PAS
+#
+#     - Ne modifie aucun helper
+#     - Ne notifie pas (couche notification séparée)
+#     - Ne vérifie pas le service notify (non lisible en template)
+#
+# 📐 CONTRAT
+#
+#     00_documentation_arsenal/contrats/bssid.md §8.1, §11.2
+#     00_documentation_arsenal/architecture/notifications_mobiles.md
+#
+# ==========================================================
+
+- binary_sensor:
+
+    - name: "Téléphone incohérent Parent 1"
+      unique_id: telephone_incoherent_parent_1
+      default_entity_id: binary_sensor.telephone_incoherent_parent_1
+      device_class: problem
+
+      availability: >
+        {{ states('input_text.telephone_parent_1_wifi_bssid') not in ['unknown', 'unavailable']
+           and states('input_text.telephone_parent_1_tracker') not in ['unknown', 'unavailable'] }}
+
+      state: >
+        {% set w = states('input_text.telephone_parent_1_wifi_bssid') | string | trim %}
+        {% set t = states('input_text.telephone_parent_1_tracker') | string | trim %}
+        {% set dw = device_id(w) if w.startswith('sensor.') else none %}
+        {% set dt = device_id(t) if t.startswith('device_tracker.') else none %}
+        {% set suivis = state_attr('person.parent_1', 'device_trackers') or [] %}
+        {% set source = state_attr('person.parent_1', 'source') %}
+        {{ dw is none or dt is none or dw != dt or t not in suivis
+           or (source is not none and source != t) }}
+
+      attributes:
+
+        motif: >
+          {% set w = states('input_text.telephone_parent_1_wifi_bssid') | string | trim %}
+          {% set t = states('input_text.telephone_parent_1_tracker') | string | trim %}
+          {% set dw = device_id(w) if w.startswith('sensor.') else none %}
+          {% set dt = device_id(t) if t.startswith('device_tracker.') else none %}
+          {% set suivis = state_attr('person.parent_1', 'device_trackers') or [] %}
+          {% set source = state_attr('person.parent_1', 'source') %}
+          {% if dw is none %}capteur Wi-Fi du téléphone introuvable
+          {% elif dt is none %}suivi de position du téléphone introuvable
+          {% elif dw != dt %}capteur Wi-Fi et suivi de position issus de deux appareils différents
+          {% elif t not in suivis %}le téléphone configuré n'est pas suivi par la personne
+          {% elif source is not none and source != t %}la personne est localisée par un autre appareil que le téléphone configuré
+          {% else %}aucun{% endif %}
+
+    - name: "Téléphone incohérent Parent 2"
+      unique_id: telephone_incoherent_parent_2
+      default_entity_id: binary_sensor.telephone_incoherent_parent_2
+      device_class: problem
+
+      availability: >
+        {{ states('input_text.telephone_parent_2_wifi_bssid') not in ['unknown', 'unavailable']
+           and states('input_text.telephone_parent_2_tracker') not in ['unknown', 'unavailable'] }}
+
+      state: >
+        {% set w = states('input_text.telephone_parent_2_wifi_bssid') | string | trim %}
+        {% set t = states('input_text.telephone_parent_2_tracker') | string | trim %}
+        {% set dw = device_id(w) if w.startswith('sensor.') else none %}
+        {% set dt = device_id(t) if t.startswith('device_tracker.') else none %}
+        {% set suivis = state_attr('person.parent_2', 'device_trackers') or [] %}
+        {% set source = state_attr('person.parent_2', 'source') %}
+        {{ dw is none or dt is none or dw != dt or t not in suivis
+           or (source is not none and source != t) }}
+
+      attributes:
+
+        motif: >
+          {% set w = states('input_text.telephone_parent_2_wifi_bssid') | string | trim %}
+          {% set t = states('input_text.telephone_parent_2_tracker') | string | trim %}
+          {% set dw = device_id(w) if w.startswith('sensor.') else none %}
+          {% set dt = device_id(t) if t.startswith('device_tracker.') else none %}
+          {% set suivis = state_attr('person.parent_2', 'device_trackers') or [] %}
+          {% set source = state_attr('person.parent_2', 'source') %}
+          {% if dw is none %}capteur Wi-Fi du téléphone introuvable
+          {% elif dt is none %}suivi de position du téléphone introuvable
+          {% elif dw != dt %}capteur Wi-Fi et suivi de position issus de deux appareils différents
+          {% elif t not in suivis %}le téléphone configuré n'est pas suivi par la personne
+          {% elif source is not none and source != t %}la personne est localisée par un autre appareil que le téléphone configuré
+          {% else %}aucun{% endif %}
