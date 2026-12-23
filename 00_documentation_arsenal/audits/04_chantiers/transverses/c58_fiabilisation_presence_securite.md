@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Rendre fiable et rapide le cycle **présence → désarmement → absence → réarmement** de l'alarme, en traitant les causes de latence et d'incohérence dans les **sources de présence**, sans complexifier la décision. |
 | **Domaine** | Transverse — présence (sécurité) ; consommateur principal : alarme. |
-| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 engagé le 2026-12-23 et livré (runtime + contrat + CI), non déployé.** |
+| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 engagé le 2026-12-23 et livré (runtime + contrat + CI, #902), déployé ; état nominal constaté sur l'instance le 2026-12-23 ; L3 réalisé le 2026-12-23 (D3 levé).** |
 | **Priorité** | P1 |
 | **Ouvert le** | 2026-10-13, par promotion partielle du dossier dormant **D-PRES** sur décision de l'opérateur. |
 | **Dossier d'origine** | [`cadrage_dette_modelisation_presence.md`](../../02_constats/transverses/cadrage_dette_modelisation_presence.md) (D-PRES) — questions §9-1, §9-4 et §9-6, risques R4, R7, R8. Le reste de D-PRES demeure dormant. |
@@ -33,7 +33,7 @@
 |---|---|---|---|
 | **D1** | **Branche Wi-Fi inerte depuis le 2026-03-31.** `binary_sensor.presence_wifi_maison` comparait le référentiel canonique (12 hex) au BSSID brut Companion (`aa:bb:…`) sans normaliser ce dernier, en violation de `bssid.md` §6/§11. `binary_sensor.wifi_nouveau_bssid` normalisait correctement. | lecture du code ; format du référentiel vérifié dans les sauvegardes ; test de rendu (l'ancien template échoue sur 9 cas sur 14) | le Wi-Fi, conçu comme source rapide et indépendante du GPS, n'a contribué à aucune présence ; plus de fausses absences au domicile |
 | **D2** | **Aucune protection contre un BSSID figé.** Le capteur BSSID n'est publié qu'au changement ; une transition perdue fige la valeur sans expiration. | code Companion (`NetworkSensorManager`) et HA (`mobile_app`) | sans correction, D1 corrigé seul aurait pu maintenir une présence fictive |
-| **D3** | **Appareil inutilisé dans les sources de `person.parent_1`.** Un appareil rangé reste un tracker actif de la personne ; HA retient le tracker GPS le plus récent. | registre `person` | chemin potentiel de présence fictive pour Parent 1 (terme `person.parent_1 == 'Maison securite'`) |
+| **D3** | **Appareil inutilisé dans les sources de `person.parent_1`.** Un appareil rangé reste un tracker actif de la personne ; HA retient le tracker GPS le plus récent. | registre `person` | chemin potentiel de présence fictive pour Parent 1 (terme `person.parent_1 == 'Maison securite'`) — **levé par L3 le 2026-12-23** |
 | **D4** | **Divergence contrat / code sur `person.*`.** `presence.md` affirme que la présence sécurité ne consomme aucune projection `person.*` ; `presence.yaml` teste `person.parent_* == 'Maison securite'`. | lecture | ambiguïté sur les sources autorisées ; D3 n'est un risque que parce que ce terme existe |
 | **D5** | **Haute précision tardive et neutralisée.** Activée par HA sur l'approche vue par HA (donc après une livraison parfois retardée), envoyée sans priorité FCM, et désactivée en totalité par `turn_off` à chaque désarmement. | contrat `mobile.high_accuracy.contextuel`, code Companion | la densification GPS n'aide presque jamais au moment de l'arrivée (cf. constat d'entrée) |
 | **D6** | **Détection d'arrivée GPS sur une géofence de 40 m**, sous le minimum recommandé par Android (100 à 150 m). | doc Android ; distances mesurées | cause structurelle de la latence GPS (constat d'entrée) |
@@ -48,11 +48,11 @@
 |---|---|---|---|
 | **L1** | Wi-Fi : normalisation des deux côtés + règle de fraîcheur (`bssid.md` §11.1) ; contrôles T16/T17 ; test de rendu | runtime + contrat + CI | **fusionné (#879) et déployé** (constat indirect du 2026-12-23, §3.7) ; précondition (référentiel) levée |
 | **L2** | Réglages des téléphones (Parent 2 prioritaire, puis Parent 1), relevé de l'historique de localisation Companion | acte opérateur sur les téléphones | à faire |
-| **L3** | Retrait de l'appareil inutilisé des trackers de `person.parent_1`, après inventaire des dépendances | configuration HA (interface Personnes) | à faire, sur GO |
+| **L3** | Retrait de l'appareil inutilisé des trackers de `person.parent_1`, après inventaire des dépendances | configuration HA (interface Personnes) | **réalisé le 2026-12-23** (GO opérateur) — §3.7 |
 | **L4** | Mesure avant / après (analyse hors ligne d'une sauvegarde) | analyse | après L1–L3 |
 | **L5** | Améliorations GPS conditionnelles : anneau d'approche haute précision natif Companion (exige la fin du `turn_off` Arsenal, amendement `mobile.high_accuracy.contextuel`), et/ou rayon de `zone.maison_securite` | contrat + runtime | conditionnel aux résultats de L4 |
 | **L6** | Alignement contractuel des sources de présence sécurité (D4) | contrat | sur arbitrage |
-| **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **livré, non déployé** (engagé le 2026-12-23) |
+| **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **livré (#902) et déployé ; état nominal constaté le 2026-12-23** (engagé le 2026-12-23) |
 
 ### 3.1 Lot 1 — Wi-Fi (préparé)
 
@@ -152,6 +152,10 @@ Relevé en lecture seule de l'instance (registres des appareils et des entités,
 | Contrats | `bssid.md` §8.1, §8.6, §8.7 (nouveau), §10.1, §10.3, §11.2 (nouveau), §12–§14, §16, §17 ; `architecture/notifications_mobiles.md` (diagnostic, procédure de changement de téléphone) ; `presence.md` (renvoi §11.2) |
 | CI | `check_bssid_contracts.py` T18–T21, éprouvés par mutation (9 mutations distinctes, toutes détectées) ; tests de rendu `test_presence_wifi_maison.py` (+5, dont l'incident rejoué) et `test_bssid_apprentissage_l7.py` (14) |
 | Vérifications sur l'instance | rendu des nouveaux templates par l'API de rendu (lecture seule) : diagnostic `off` pour les deux parents dans la configuration actuelle ; configurations de l'incident (capteur `_2` introuvable, tracker d'un autre appareil, tracker non suivi) détectées avec leur motif ; BSSID extérieur courant non candidat même garde de zone forcée |
+
+**Déploiement (2026-12-23).** #902 fusionné et déployé par l'opérateur. Constat sur l'instance (lecture seule, après déploiement) : `binary_sensor.telephone_incoherent_parent_1` et `_2` à `off`, `motif` = `aucun` ; automatisation `10120000000035` chargée, jamais déclenchée ; aucune notification persistante `telephone_incoherent_parent_*` ; `binary_sensor.presence_wifi_maison` à `on` avec Parent 1 au domicile ; `binary_sensor.wifi_nouveau_bssid` à `off`, aucun candidat ; référentiel BSSID intact (12 entrées). **L3 (2026-12-23, GO opérateur).** Inventaire des dépendances du tracker de l'appareil inutilisé (recherche des éléments liés sur l'instance, dépôt, helpers) : seule dépendance `person.parent_1` ; aucune automatisation, aucun script, aucun helper, aucun usage de son service de notification. Tracker retiré de la personne (seul champ modifié, utilisateur lié conservé). Constat : `person.parent_1` n'a plus que le téléphone pour tracker, état et source inchangés, diagnostic de cohérence `off`, présence Wi-Fi `on`. L'appareil reste déclaré dans l'intégration Companion (hors périmètre de L3).
+
+Reste à observer : le cas incohérent en conditions réelles (prochain changement de téléphone ou de helper), seul à prouver la coupure et la notification hors rendu de test.
 
 Validation terrain attendue après déploiement : les deux diagnostics à `off` ; présence Wi-Fi inchangée au domicile ; au prochain changement de téléphone, notification persistante jusqu'à la remise en cohérence.
 
