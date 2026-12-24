@@ -6,6 +6,9 @@ name: "Arsenal CI — Climatisation (oracle politique d'absence COOL)"
 # climatisation concerné ou de l'outil. La suite pytest est BLOQUANTE : une
 # dérive du runtime hors du contrat 15 échoue le job.
 #
+# Porte aussi le déclenchement des tests arsenal_ci des autres domaines rendus
+# depuis le runtime (présence, BSSID, ECS, déshumidificateur).
+#
 # Orchestrateur (n'appelle aucun scripts/arsenal_contracts/check_*.py) — cf.
 # 00_documentation_arsenal/audits/REGISTRE_COUVERTURE_VERIFICATION.md §3.
 
@@ -20,6 +23,16 @@ on:
       - "11_automations/climatisation/**"
       - "03_input_numbers/climatisation/**"
       - "07_input_datetimes/climatisation/**"
+      # Tests rendant le runtime presence, bssid, ecs et deshumidificateur :
+      # sans ces chemins, modifier ce qu'ils testent ne les executait pas.
+      - "12_template_sensors/presence/**"
+      - "12_template_sensors/system/bssid/**"
+      - "12_template_sensors/ecs/**"
+      - "10_scripts/ecs/**"
+      - "11_automations/ecs/**"
+      - "10_scripts/deshumidificateur/**"
+      - "11_automations/deshumidificateur/**"
+      - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
       - ".github/workflows/arsenal-ci-climatisation.yml"
   pull_request:
     paths:
@@ -28,6 +41,16 @@ on:
       - "11_automations/climatisation/**"
       - "03_input_numbers/climatisation/**"
       - "07_input_datetimes/climatisation/**"
+      # Tests rendant le runtime presence, bssid, ecs et deshumidificateur :
+      # sans ces chemins, modifier ce qu'ils testent ne les executait pas.
+      - "12_template_sensors/presence/**"
+      - "12_template_sensors/system/bssid/**"
+      - "12_template_sensors/ecs/**"
+      - "10_scripts/ecs/**"
+      - "11_automations/ecs/**"
+      - "10_scripts/deshumidificateur/**"
+      - "11_automations/deshumidificateur/**"
+      - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
       - ".github/workflows/arsenal-ci-climatisation.yml"
 
 permissions:

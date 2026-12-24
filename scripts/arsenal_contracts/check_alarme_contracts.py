@@ -5,6 +5,7 @@ Contrats (source normative) : 00_documentation_arsenal/contrats/alarme/ (00_gouv
 Script  : scripts/arsenal_contracts/check_alarme_contracts.py
 """
 
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -323,29 +324,88 @@ def test_helpers_decision_non_ecrits_hors_cerveau() -> None:
 # §30 — Décision centrale : sans action
 # ---------------------------------------------------------------------------
 
+# Tout appel de service du domaine, quelle que soit la forme (`action:` /
+# `service:`, guillemets). Les noms réels sont `alarm_arm_away`,
+# `alarm_disarm`, `alarm_trigger`… : une liste de noms approximatifs ne les
+# reconnaissait pas. Une lecture (`entity_id:`, `states(...)`) reste permise.
+APPEL_PANNEAU = re.compile(
+    r"(?:action|service)\s*:\s*['\"]?(alarm_control_panel\.\w+)"
+)
+
+
 def test_script_decision_sans_action_materielle() -> None:
     """30 — script.alarme_decision_centrale ne contient aucun appel alarm_control_panel.*."""
-    forbidden = [
-        "alarm_control_panel.arm",
-        "alarm_control_panel.disarm",
-        "alarm_control_panel.alarm_trigger",
-        "alarm_control_panel.trigger",
-    ]
     for path in yaml_files(DIR_SCRIPTS):
         content = read(path)
         if "alarme_decision_centrale" not in content:
             continue
-        ac = active_content(content)
-        for f in forbidden:
-            if f in ac:
-                ERRORS.append(
-                    f"D1 — Action matérielle '{f}' dans script.alarme_decision_centrale "
-                    f"(30_decision §Interdictions) : {path.relative_to(REPO_ROOT)}"
-                )
-                return
+        appel = APPEL_PANNEAU.search(active_content(content))
+        if appel:
+            ERRORS.append(
+                f"D1 — Action matérielle '{appel.group(1)}' dans script.alarme_decision_centrale "
+                f"(30_decision §Interdictions) : {path.relative_to(REPO_ROOT)}"
+            )
+            return
         print("✔ D1 — script.alarme_decision_centrale sans action matérielle alarm_control_panel")
         return
     print("✔ D1 — script.alarme_decision_centrale : non trouvé (non bloquant si déclaré ailleurs)")
+
+
+def _decision_attendue(visiteur, presence, automatique, absence, blocage, delai) -> tuple:
+    """Canon décisionnel de 30_decision_centrale.md, dans l'ordre du contrat."""
+    if visiteur:
+        return "VISITEUR_PRESENT", "DISARMED"
+    if presence:
+        return "PRESENCE", "DISARMED"
+    if not automatique:
+        return "MODE_NON_AUTOMATIQUE", "NOOP"
+    if not absence:
+        return "ABSENCE_NON_STABLE", "NOOP"
+    if blocage:
+        return "BLOCAGE_AUTO", "NOOP"
+    if delai:
+        return "DELAI_ENTREE", "NOOP"
+    return "ARMEMENT_AUTORISE", "ARMED_AWAY"
+
+
+def test_canon_decisionnel_comportement() -> None:
+    """30 — Le cerveau réel, évalué sur ses 64 combinaisons d'entrées, suit le canon."""
+    path = DIR_SCRIPTS / "alarme/decision_centrale.yaml"
+    try:
+        sequence = yaml.safe_load(read(path))["alarme_decision_centrale"]["sequence"]
+        variables = sequence[0]["variables"]
+    except (yaml.YAMLError, KeyError, TypeError, IndexError) as exc:
+        ERRORS.append(f"D3 — Cerveau illisible ({exc!r}) : {path.relative_to(REPO_ROOT)}")
+        return
+    entites = [
+        "input_boolean.presence_visiteur",
+        "binary_sensor.presence_famille_securite_confirmee_alarme",
+        "input_select.mode_alarme",
+        "binary_sensor.presence_famille_securite_absence_confirmee_alarme",
+        "input_boolean.blocage_armement_auto",
+        "binary_sensor.delai_desarmement_en_cours",
+    ]
+    env = Environment()
+    ecarts = []
+    for combo in itertools.product([False, True], repeat=6):
+        etats = {e: "on" if v else "off" for e, v in zip(entites, combo)}
+        etats["input_select.mode_alarme"] = "Automatique" if combo[2] else "Manuel"
+        env.globals["states"] = lambda e: etats.get(e, "unknown")
+        env.globals["is_state"] = lambda e, v: etats.get(e, "unknown") == v
+        contexte: dict = {}
+        for nom, gabarit in variables.items():
+            rendu = env.from_string(str(gabarit)).render(**contexte).strip()
+            contexte[nom] = {"True": True, "False": False}.get(rendu, rendu)
+        obtenu = (contexte.get("decision"), contexte.get("etat_cible"))
+        if obtenu != _decision_attendue(*combo):
+            ecarts.append(f"{etats} → {obtenu}, attendu {_decision_attendue(*combo)}")
+    if ecarts:
+        ERRORS.append(
+            f"D3 — {len(ecarts)}/64 combinaisons hors canon (30_decision §Canon) ; "
+            f"première : {ecarts[0]}"
+        )
+    else:
+        print("✔ D3 — Canon décisionnel respecté sur les 64 combinaisons d'entrées")
 
 
 def test_script_decision_sans_timer_sirene() -> None:
@@ -395,16 +455,14 @@ def test_application_via_scripts_armer_desarmer() -> None:
         if AUTO_APPLICATION_ID not in content:
             continue
         ac = active_content(content)
-        # Ne doit pas appeler alarm_control_panel.arm/disarm directement
-        forbidden = ["alarm_control_panel.arm_away", "alarm_control_panel.disarm"]
-        for f in forbidden:
-            if f in ac:
-                ERRORS.append(
-                    f"A2 — Automation d'application appelle '{f}' directement "
-                    f"(doit passer par script.alarme_armer/desarmer) : "
-                    f"{path.relative_to(REPO_ROOT)}"
-                )
-                return
+        appel = APPEL_PANNEAU.search(ac)
+        if appel:
+            ERRORS.append(
+                f"A2 — Automation d'application appelle '{appel.group(1)}' directement "
+                f"(doit passer par script.alarme_armer/desarmer) : "
+                f"{path.relative_to(REPO_ROOT)}"
+            )
+            return
         print("✔ A2 — Automation d'application sans appel direct arm/disarm")
         return
 
@@ -1204,6 +1262,7 @@ TESTS = [
     test_helpers_decision_non_ecrits_hors_cerveau,
     # §30 Décision
     test_script_decision_sans_action_materielle,
+    test_canon_decisionnel_comportement,
     test_script_decision_sans_timer_sirene,
     # §40 Application
     test_application_consomme_cerveau,
