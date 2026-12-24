@@ -141,6 +141,7 @@ Valeurs possibles de `cause` :
 | `degrade: 1_passerelle_indisponible` | 3/4 disponibles |
 | `critique: <n>_passerelles_indisponibles` | 2/4 disponibles ou moins |
 | `indetermine: <entity_id>[, ...]` | au moins une source indéterminée |
+| `indetermine: <n>_passerelles_sur_4` | périmètre mal formé (entité absente du groupe) |
 
 ## Tests d'acceptation
 
@@ -151,6 +152,7 @@ Valeurs possibles de `cause` :
 | 3 | 2 passerelles `off`, reste `on` | `critical` | `critique: 2_passerelles_indisponibles` |
 | 4 | 3 passerelles `off`, reste `on` | `critical` | `critique: 3_passerelles_indisponibles` |
 | 5 | 1 passerelle `unknown`, reste `on` | `unknown` | `indetermine: <entity_id>` |
+| 6 | 1 entité absente, les 3 autres `on` | `unknown` | `indetermine: 3_passerelles_sur_4` |
 
 ## Doctrine Arsenal
 

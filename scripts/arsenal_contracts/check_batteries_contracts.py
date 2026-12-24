@@ -397,6 +397,26 @@ def test_reset_automation_no_notification() -> None:
     ok("T21 — automation reset sans notification")
 
 
+def test_valeurs_decimales_prises_en_compte() -> None:
+    """
+    T22 — « état numérique ∧ valeur < 28 » : un état décimal (« 12.5 ») est
+    numérique. Le motif de sélection de chaque capteur doit l'accepter et
+    rejeter les états non numériques.
+    """
+    for path in (FILE_FAIBLES, FILE_A_REMPLACER):
+        motifs = re.findall(r"select\('match',\s*'([^']+)'\)", read(path))
+        if not motifs:
+            error(f"T22: aucun filtre numérique dans {path.name}")
+        for motif in motifs:
+            if not (re.match(motif, "12") and re.match(motif, "12.5")):
+                error(f"T22: {path.name} ignore un état numérique (motif {motif})")
+            if any(re.match(motif, v) for v in ("unknown", "unavailable", "")):
+                error(f"T22: {path.name} accepte un état non numérique (motif {motif})")
+        if re.search(r"map\('int'\)", read(path)):
+            error(f"T22: {path.name} tronque la valeur avant comparaison")
+    ok("T22 — états décimaux pris en compte par les deux capteurs")
+
+
 # ──────────────────────────────────────────────────────────────
 # Exécution
 # ──────────────────────────────────────────────────────────────
@@ -423,6 +443,7 @@ TESTS = [
     test_reset_automation_declared,
     test_reset_automation_triggered_at_midnight,
     test_reset_automation_no_notification,
+    test_valeurs_decimales_prises_en_compte,
 ]
 
 if __name__ == "__main__":
