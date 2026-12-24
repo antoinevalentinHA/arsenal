@@ -23,6 +23,9 @@
 # 🧱 PRINCIPE
 #
 #     - Declenchement sur cible robuste instantanee
+#     - Declenchement periodique /5 min : une cible qui PLAFONNE n'emet
+#       plus de changement d'etat ; sans tick, le lissage s'arretait la
+#       ou il en etait (contrat §8 « a chaque cycle », §8.4)
 #     - Declenchement au demarrage Home Assistant
 #     - Aucune ecriture si cible non exploitable
 #     - Initialisation directe si aucune valeur precedente exploitable
@@ -51,6 +54,9 @@
   trigger:
     - platform: state
       entity_id: sensor.humidite_relative_jardin_cible_robuste_instantanee
+
+    - platform: time_pattern
+      minutes: "/5"
 
     - platform: homeassistant
       event: start

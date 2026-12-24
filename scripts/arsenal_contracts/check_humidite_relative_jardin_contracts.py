@@ -255,73 +255,36 @@ def test_suspect_per_source() -> None:
 
 
 # ---------------------------------------------------------------------------
-# T7 — α_EWMA dans la plage admissible [0.2, 0.5] (§5)
+# T7 / T8 — α_EWMA et δ_max dans leurs plages admissibles (§5)
 #
-# Invariant (§5) : α_EWMA doit être dans [0.2, 0.5].
-# Extraction de la valeur initiale dans F_INPUT_NUMBERS.
+# Les deux paramètres sont portés par les `variables:` de l'automation
+# d'écriture. Leur absence est une erreur : un paramètre introuvable n'est
+# jamais « conforme ».
 # ---------------------------------------------------------------------------
+
+def _check_parametre(test: str, cle: str, mini: float, maxi: float) -> None:
+    match = re.search(
+        rf"^\s*{cle}\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$", read(F_AUTOMATION), re.MULTILINE
+    )
+    if not match:
+        ERRORS.append(
+            f"{test} — Paramètre '{cle}' introuvable dans "
+            f"{F_AUTOMATION.relative_to(REPO_ROOT)} (§5)"
+        )
+        return
+    val = float(match.group(1))
+    if not (mini <= val <= maxi):
+        ERRORS.append(f"{test} — {cle} = {val} hors plage admissible [{mini}, {maxi}] (§5)")
+    else:
+        print(f"✔ {test} — {cle} = {val} dans la plage [{mini}, {maxi}]")
+
 
 def test_alpha_ewma_in_range() -> None:
-    content = read(F_INPUT_NUMBERS)
-    if not content:
-        ERRORS.append(
-            f"T7 — Fichier input_numbers inaccessible : {F_INPUT_NUMBERS.relative_to(REPO_ROOT)}"
-        )
-        return
-    match = re.search(
-        r"humidite_relative_jardin_alpha_ewma\s*:(.+?)(?=^\S|\Z)",
-        content, re.DOTALL | re.MULTILINE
-    )
-    if not match:
-        print("✔ T7 — α_EWMA : helper non présent ou non isolable (non testable)")
-        return
-    val_match = re.search(r"initial\s*:\s*([0-9.]+)", match.group(1))
-    if not val_match:
-        print("✔ T7 — α_EWMA : valeur initiale non encodée en dur (non testable)")
-        return
-    val = float(val_match.group(1))
-    if not (ALPHA_EWMA_MIN <= val <= ALPHA_EWMA_MAX):
-        ERRORS.append(
-            f"T7 — α_EWMA = {val} hors plage admissible "
-            f"[{ALPHA_EWMA_MIN}, {ALPHA_EWMA_MAX}] (§5)"
-        )
-    else:
-        print(f"✔ T7 — α_EWMA = {val} dans la plage [{ALPHA_EWMA_MIN}, {ALPHA_EWMA_MAX}]")
+    _check_parametre("T7", "alpha_ewma", ALPHA_EWMA_MIN, ALPHA_EWMA_MAX)
 
-
-# ---------------------------------------------------------------------------
-# T8 — δ_max dans la plage admissible [0.5, 3.0] (§5)
-#
-# Invariant (§5) : δ_max doit être dans [0.5, 3.0] % HR / cycle.
-# Plage différente de l'axe température ([0.3, 1.0] °C).
-# ---------------------------------------------------------------------------
 
 def test_delta_max_in_range() -> None:
-    content = read(F_INPUT_NUMBERS)
-    if not content:
-        ERRORS.append(
-            f"T8 — Fichier input_numbers inaccessible : {F_INPUT_NUMBERS.relative_to(REPO_ROOT)}"
-        )
-        return
-    match = re.search(
-        r"humidite_relative_jardin_delta_max\s*:(.+?)(?=^\S|\Z)",
-        content, re.DOTALL | re.MULTILINE
-    )
-    if not match:
-        print("✔ T8 — δ_max : helper non présent ou non isolable (non testable)")
-        return
-    val_match = re.search(r"initial\s*:\s*([0-9.]+)", match.group(1))
-    if not val_match:
-        print("✔ T8 — δ_max : valeur initiale non encodée en dur (non testable)")
-        return
-    val = float(val_match.group(1))
-    if not (DELTA_MAX_MIN <= val <= DELTA_MAX_MAX):
-        ERRORS.append(
-            f"T8 — δ_max = {val} hors plage admissible "
-            f"[{DELTA_MAX_MIN}, {DELTA_MAX_MAX}] % HR (§5)"
-        )
-    else:
-        print(f"✔ T8 — δ_max = {val} dans la plage [{DELTA_MAX_MIN}, {DELTA_MAX_MAX}]")
+    _check_parametre("T8", "delta_max", DELTA_MAX_MIN, DELTA_MAX_MAX)
 
 
 # ---------------------------------------------------------------------------
@@ -339,12 +302,10 @@ _TTL_PATTERNS = [
 ]
 
 def test_ttl_mechanism_present() -> None:
-    # Le mécanisme TTL peut être dans l'automation OU dans les template sensors
-    # du pipeline (ex. age_memoire.yaml embarque un time_pattern interne).
-    # Scope : automation + sous-dossier jardin complet.
-    files_to_scan = [F_AUTOMATION] + [
-        p for p in DIR_JARDIN.rglob("*.yaml") if p.is_file()
-    ]
+    # Le TTL expire dans les template sensors du pipeline (age_memoire.yaml
+    # embarque un time_pattern interne). L'automation d'écriture est exclue :
+    # son tick fait avancer le lissage (T11), pas l'expiration de la mémoire.
+    files_to_scan = [p for p in DIR_JARDIN.rglob("*.yaml") if p.is_file()]
     found_in = None
     for path in files_to_scan:
         content = read(path)
@@ -354,8 +315,8 @@ def test_ttl_mechanism_present() -> None:
 
     if found_in is None:
         ERRORS.append(
-            f"T9 — Aucun mécanisme temporel TTL détecté dans l'automation "
-            f"ni dans le sous-dossier jardin "
+            f"T9 — Aucun mécanisme temporel TTL détecté "
+            f"dans le sous-dossier jardin "
             f"(time_pattern ou timer requis — §9.1)"
         )
     else:
@@ -387,6 +348,45 @@ def test_facade_unique_id() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T11 — Le lissage avance même quand la cible ne change plus (§8, §8.4)
+#
+# Un trigger d'état seul s'arrête dès que la cible plafonne : la valeur
+# publiée reste alors figée loin d'elle. Un tick périodique est requis.
+# ---------------------------------------------------------------------------
+
+def test_lissage_periodique() -> None:
+    code = "\n".join(
+        l for l in read(F_AUTOMATION).splitlines() if not l.lstrip().startswith("#")
+    )
+    if not re.search(r"platform\s*:\s*time_pattern\s+minutes\s*:\s*['\"]?/\d+", code):
+        ERRORS.append(
+            f"T11 — Aucun déclencheur périodique dans {F_AUTOMATION.relative_to(REPO_ROOT)} : "
+            f"le rattrapage s'arrête quand la cible plafonne (§8, §8.4)"
+        )
+    else:
+        print("✔ T11 — Lissage réévalué périodiquement (§8, §8.4)")
+
+
+# ---------------------------------------------------------------------------
+# T12 — `incoherence_retenue` prime `suspect_hr` (§10.2)
+# ---------------------------------------------------------------------------
+
+def test_priorite_statuts() -> None:
+    code = "\n".join(
+        l for l in read(F_STATUT).splitlines() if not l.lstrip().startswith("#")
+    )
+    inc = re.search(r"^\s*incoherence_retenue\s*$", code, re.MULTILINE)
+    sus = re.search(r"^\s*suspect_hr\s*$", code, re.MULTILINE)
+    if not inc or not sus or inc.start() > sus.start():
+        ERRORS.append(
+            f"T12 — {F_STATUT.relative_to(REPO_ROOT)} : 'incoherence_retenue' doit être "
+            f"évalué avant 'suspect_hr' (§10.2)"
+        )
+    else:
+        print("✔ T12 — Priorité incoherence_retenue > suspect_hr respectée (§10.2)")
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -401,6 +401,8 @@ TESTS = [
     test_delta_max_in_range,
     test_ttl_mechanism_present,
     test_facade_unique_id,
+    test_lissage_periodique,
+    test_priorite_statuts,
 ]
 
 # ---------------------------------------------------------------------------
