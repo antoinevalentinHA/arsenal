@@ -117,7 +117,7 @@
           {% if off is none or v is none %}
             Non calculable
           {% else %}
-            {{ 'Mesure sous la frontière' if v <= off
+            {{ 'Mesure sous la frontière' if v < off
                else 'Mesure au-dessus de la frontière' }}
           {% endif %}
 

@@ -16,6 +16,13 @@
 # 🚨 ETAT REPRESENTE
 #   binary_sensor.vmc_conformite_decision = off
 #   ET non_conformite_legitime = false
+#   ET cause_indetermination = none
+#   (un binary_sensor template rend `off`, et non `unknown`, quand la
+#   conformité est indéterminée : la cause exposée fait foi)
+#
+#   La conjonction est surveillée, pas le seul état `off` : après une
+#   descente échouée, l'écart ne devient illégitime qu'à la fin de la
+#   durée minimale de haute vitesse, sans changement d'état.
 #
 # 🔁 CYCLE DE VIE
 #   - apparition : etat non conforme persistant
@@ -38,17 +45,19 @@
   mode: restart
 
   trigger:
-    - platform: state
-      entity_id: binary_sensor.vmc_conformite_decision
-      to: "off"
+    - platform: template
+      value_template: >
+        {{ is_state('binary_sensor.vmc_conformite_decision', 'off')
+           and state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') != true
+           and state_attr('binary_sensor.vmc_conformite_decision', 'cause_indetermination') | string | lower == 'none' }}
       for: "00:03:00"
 
-    - platform: state
-      entity_id: binary_sensor.vmc_conformite_decision
-      to:
-        - "on"
-        - "unknown"
-        - "unavailable"
+    # Disparition de l'état : retour conforme, légitime ou indéterminé.
+    - platform: template
+      value_template: >
+        {{ not is_state('binary_sensor.vmc_conformite_decision', 'off')
+           or state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') == true
+           or state_attr('binary_sensor.vmc_conformite_decision', 'cause_indetermination') | string | lower != 'none' }}
 
     # Re-projection post-démarrage : HA ne restaure pas les persistantes.
     # Si l'état non conforme est encore vrai au boot, la notification est recréée.
@@ -63,13 +72,11 @@
         # 🟥 ETAT NON CONFORME → NOTIFICATION PERSISTANTE
         # ==================================================
         - conditions:
-            - condition: state
-              entity_id: binary_sensor.vmc_conformite_decision
-              state: "off"
-
             - condition: template
               value_template: >
-                {{ state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') != true }}
+                {{ is_state('binary_sensor.vmc_conformite_decision', 'off')
+                   and state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') != true
+                   and state_attr('binary_sensor.vmc_conformite_decision', 'cause_indetermination') | string | lower == 'none' }}
 
           sequence:
             - service: persistent_notification.create
@@ -92,7 +99,8 @@
             - condition: template
               value_template: >
                 {{ not is_state('binary_sensor.vmc_conformite_decision', 'off')
-                   or state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') == true }}
+                   or state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') == true
+                   or state_attr('binary_sensor.vmc_conformite_decision', 'cause_indetermination') | string | lower != 'none' }}
 
           sequence:
             - service: persistent_notification.dismiss
