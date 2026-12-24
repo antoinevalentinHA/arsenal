@@ -196,11 +196,24 @@
          and not date_deja_presente
          and (not palmares_plein or snapshot < rang_10_val) }}
 
+  # Snapshot hors plage métier ⇒ aucune évaluation, horodatage inchangé (B4 le signalera).
   condition:
+    - condition: template
+      value_template: "{{ snapshot_dans_plage_metier }}"
+
+  action:
+    # Horodatage de l'ÉVALUATION, quelle que soit l'issue : B4 surveille le
+    # moteur, pas la dernière insertion.
+    - service: input_datetime.set_datetime
+      target:
+        entity_id: input_datetime.palmares_temperature_journalier_froid_derniere_evaluation
+      data:
+        datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+    # Date déjà présente ou valeur insuffisante : évalué, non inséré.
     - condition: template
       value_template: "{{ merite_rang }}"
 
-  action:
     - variables:
         nouveau_palmares: >
           {# Accumulation des rangs existants non vides via namespace.       #}
@@ -334,9 +347,3 @@
         entity_id: input_text.palmares_temperature_journalier_froid_rang_10_date
       data:
         value: "{{ nouveau_palmares.dts[9] }}"
-
-    - service: input_datetime.set_datetime
-      target:
-        entity_id: input_datetime.palmares_temperature_journalier_froid_derniere_evaluation
-      data:
-        datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"

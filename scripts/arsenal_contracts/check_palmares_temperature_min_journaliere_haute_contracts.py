@@ -282,6 +282,33 @@ def test_recorder():
 
 
 # ---------------------------------------------------------------------
+# Horodatage de l'évaluation (B4) : écrit avant la garde de mérite
+# ---------------------------------------------------------------------
+
+def test_horodatage_independant_de_l_insertion():
+    """
+    B4 = « dernière évaluation <= 36 h ». Si l'horodatage est subordonné à
+    l'insertion, 36 h sans record suffisent à lever `evaluation_manquante`.
+    """
+    chemin = Path(__file__).resolve().parents[2] / "11_automations/meteo/evaluation_temperature_min_haute.yaml"
+    code = "\n".join(
+        l for l in chemin.read_text(encoding="utf-8").splitlines()
+        if not l.lstrip().startswith("#")
+    )
+    avant, _, action = code.partition("\n  action:\n")
+    pos_h = action.find("entity_id: input_datetime.palmares_temperature_min_journaliere_haute_derniere_evaluation")
+    pos_m = action.find('value_template: "{{ merite_rang }}"')
+    if 'value_template: "{{ source_dans_plage_metier }}"' not in avant:
+        ERRORS.append("Évaluation : condition globale différente de la validité de la source")
+    if pos_h < 0:
+        ERRORS.append("Évaluation : horodatage de dernière évaluation absent")
+    elif pos_m < 0 or pos_h > pos_m:
+        ERRORS.append("Évaluation : horodatage subordonné à l'insertion (B4 faussé)")
+    else:
+        print("  ✔ horodatage indépendant de l'insertion")
+
+
+# ---------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------
 
@@ -295,6 +322,7 @@ TESTS = [
     test_carte,
     test_dashboard,
     test_recorder,
+    test_horodatage_independant_de_l_insertion,
 ]
 
 
