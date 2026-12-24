@@ -10,7 +10,9 @@
 #   non-convergence observable.
 #
 # 🧩 PERIMETRE
-#   - surveille le verdict du guard
+#   - s'évalue à la FIN de script.set_deshumidificateur_state, donc
+#     après l'écriture complète du compte rendu du guard : pendant
+#     l'exécution, le script (mode single) refuserait la réémission
 #   - agit uniquement sur :
 #       * verdict = not_confirmed
 #       * etat attendu = off
@@ -47,10 +49,15 @@
 
   trigger:
     - platform: state
-      entity_id: input_text.deshum_guard_last_verdict
-      to: "not_confirmed"
+      entity_id: script.set_deshumidificateur_state
+      from: "on"
+      to: "off"
 
   condition:
+    - condition: state
+      entity_id: input_text.deshum_guard_last_verdict
+      state: "not_confirmed"
+
     - condition: state
       entity_id: input_text.deshum_guard_last_expected_state
       state: "off"
