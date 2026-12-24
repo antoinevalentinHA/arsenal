@@ -402,7 +402,7 @@ W2 conclut, confirmé ou non. **Il n'y a plus ni échec perdu, ni échec faux.**
 | **Amarrage prouvé** **après** un retour ordonné par Arsenal — verdict de classe O-R | `CLOTURE/APRES_RETOUR_CONFIRME` — **T** |
 | **Amarrage prouvé** **sans** retour ordonné par Arsenal | `CLOTURE/FIN_NOMINALE` — **T** |
 | Erreur robot **ou** erreur de dock | `ECHEC/ERREUR_EN_MISSION` — **T** |
-| État machine **`idle`**, **précédé d'un passage par `returning_home`/`docking` observé depuis l'ouverture de la mission**, sur une carte `dock_accessible = false`, sans amarrage, sans erreur (§5.3, `ASP-INV-101`) | `CLOTURE/FIN_NOMINALE_HORS_BASE` — **T** — **lot runtime dû, non actif** |
+| État machine **`idle`**, **précédé d'un passage par `returning_home`/`docking` observé depuis l'ouverture de la mission**, sur une carte `dock_accessible = false`, sans amarrage, sans erreur (§5.3, `ASP-INV-101`) | `CLOTURE/FIN_NOMINALE_HORS_BASE` — **T** |
 | État machine **`idle`**, hors amarrage et hors engagement, **hors cas ci-dessus** | `ECHEC/MISSION_INTERROMPUE` — **T** — **ne présume aucune cause** |
 | **Tout autre état**, y compris de classe **N** | **Rien.** La mission reste ouverte |
 
@@ -523,12 +523,10 @@ mission entièrement réussie s'y trouvait qualifiée, et notifiée
 > validation terrain du lot runtime — elle ne se referme pas en silence
 > (`ASP-INV-49`).
 >
-> **Portée non normative pour le runtime, à ce stade.** Comme `ASP-INV-100`,
-> cette clause est opposable dès son adoption contractuelle mais son exécution
-> est **due** : `W3` ne produit pas encore `CLOTURE/FIN_NOMINALE_HORS_BASE`
-> aujourd'hui, faute de la mémoire de mission qu'elle suppose. Tant que le lot
-> runtime n'est pas livré, une fin de cycle normale sans dock continue, en
-> pratique, de produire `ECHEC/MISSION_INTERROMPUE`.
+> **Exécution.** Le lot runtime est livré
+> ([`C53`](../../audits/04_chantiers/aspirateur/c53_lancement_cloture_carte_sans_dock.md)) :
+> `W3` produit `CLOTURE/FIN_NOMINALE_HORS_BASE`, à partir de la mémoire de
+> mission que cette clause suppose.
 
 ---
 
