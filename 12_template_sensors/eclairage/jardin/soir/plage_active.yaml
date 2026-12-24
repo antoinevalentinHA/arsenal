@@ -32,11 +32,10 @@
 #           • adoucir l’extinction
 #
 #     Tolérance pratique :
-#       - si Home Assistant n’a pas encore fourni
-#         de timestamp de coucher exploitable
-#         mais que la nuit est confirmée,
-#         le cycle SOIR est considéré comme ouvert
-#         avec un léger décalage toléré.
+#       - `sun.sun` n’expose pas le coucher passé.
+#         La nuit, le coucher de référence est donc
+#         le prochain coucher moins 24 h
+#         (écart de quelques minutes au plus).
 #
 # ----------------------------------------------------------
 # 🧠 SOURCES UTILISÉES
@@ -44,7 +43,7 @@
 #     - input_boolean.auto_lumiere_jardin_soir
 #     - input_number.delai_allumage_jardin_soir
 #     - binary_sensor.jardin_soir_fin_absolue
-#     - sun.sun (last_setting / next_setting)
+#     - sun.sun (état / next_setting)
 #
 # ==========================================================
 
@@ -60,25 +59,16 @@
         {# Etat nuit / jour #}
         {% set nuit = is_state('sun.sun', 'below_horizon') %}
 
-        {# Coucher fourni par Home Assistant #}
-        {% set ls = state_attr('sun.sun', 'last_setting') %}
+        {# Seul coucher fourni par Home Assistant : le prochain #}
         {% set ns = state_attr('sun.sun', 'next_setting') %}
 
-        {# Détermination du coucher de référence #}
-        {% if nuit and ls is not none %}
-          {% set coucher = as_local(as_datetime(ls)) %}
-        {% elif (not nuit) and ns is not none %}
-          {% set coucher = as_local(as_datetime(ns)) %}
-        {% elif ls is not none %}
-          {% set coucher = as_local(as_datetime(ls)) %}
-        {% else %}
+        {# Coucher de référence : à venir le jour, passé la nuit #}
+        {% if ns is none %}
           {% set coucher = none %}
-        {% endif %}
-
-        {# Fallback pratique post-redémarrage :
-           nuit confirmée mais pas de coucher exploitable #}
-        {% if coucher is none and nuit %}
-          {% set coucher = now() - timedelta(minutes=5) %}
+        {% elif nuit %}
+          {% set coucher = as_local(as_datetime(ns)) - timedelta(hours=24) %}
+        {% else %}
+          {% set coucher = as_local(as_datetime(ns)) %}
         {% endif %}
 
         {{

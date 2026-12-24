@@ -6,7 +6,11 @@ Contrat (source normative) : 00_documentation_arsenal/contrats/eclairage/jardin.
 
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import yaml
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]  # racine homeassistant/
 
@@ -387,6 +391,55 @@ def test_sensor_off_not_trigger():
     ok("T11 — sensor d'observabilité sans rôle causal dans les triggers (§3)")
 
 
+def test_ouverture_soir_au_coucher_decale() -> None:
+    """
+    T12 — Cadre SOIR : ouverture = « coucher du soleil avec décalage ».
+    Le gabarit réel est évalué de part et d'autre de coucher + décalage, avec
+    les seuls attributs que sun.sun expose réellement.
+    """
+    path = ROOT / "12_template_sensors/eclairage/jardin/soir/plage_active.yaml"
+    try:
+        gabarit = yaml.safe_load(read(path))[0]["binary_sensor"][0]["state"]
+    except (yaml.YAMLError, KeyError, TypeError, IndexError) as exc:
+        check(False, f"T12 — cycle soir illisible ({exc!r}) : {path.relative_to(ROOT)}")
+        return
+    coucher = datetime(2026, 6, 15, 20, 0, tzinfo=timezone.utc)
+    ecarts = []
+    for decalage in (-60, -15, 0, 5, 15, 60):
+        for ecart, attendu in ((-10, "False"), (10, "True"), (240, "True")):
+            instant = coucher + timedelta(minutes=decalage + ecart)
+            nuit = instant >= coucher
+            prochain = coucher + timedelta(hours=24, minutes=1) if nuit else coucher
+            etats = {
+                "input_boolean.auto_lumiere_jardin_soir": "on",
+                "binary_sensor.jardin_soir_fin_absolue": "off",
+                "input_number.delai_allumage_jardin_soir": str(float(decalage)),
+                "sun.sun": "below_horizon" if nuit else "above_horizon",
+            }
+            attributs = {"next_setting": prochain.isoformat()}
+            env = Environment()
+            env.filters["int"] = lambda v, d=0: int(float(v))
+            env.globals.update(
+                states=lambda e: etats.get(e, "unknown"),
+                is_state=lambda e, v: etats.get(e, "unknown") == v,
+                state_attr=lambda e, a: attributs.get(a) if e == "sun.sun" else None,
+                as_datetime=datetime.fromisoformat,
+                as_local=lambda d: d,
+                timedelta=timedelta,
+                now=lambda: instant,
+            )
+            rendu = env.from_string(gabarit).render().strip()
+            if rendu != attendu:
+                ecarts.append(f"décalage {decalage} min, {ecart:+d} min → {rendu}")
+    check(
+        not ecarts,
+        "T12 — ouverture du soir incohérente avec « coucher du soleil avec décalage » "
+        f"(§2 Cadre SOIR) : {' ; '.join(ecarts)}",
+    )
+    if not ecarts:
+        ok("T12 — ouverture du soir au coucher décalé, de -60 à +60 min (§2)")
+
+
 # ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
@@ -403,6 +456,7 @@ TESTS = [
     test_allumage_soir_writes_deadline,
     test_switch_exclusivity,
     test_sensor_off_not_trigger,
+    test_ouverture_soir_au_coucher_decale,
 ]
 
 # ---------------------------------------------------------------------------
