@@ -15,8 +15,12 @@
 #   - la notification PERSISTANTE est une PROJECTION D'ETAT :
 #     create si alerte active, dismiss sinon, recalculable au boot
 #     (trigger systeme_stable → on) ;
+#   - une source INDETERMINEE (alerte `unavailable`) n'efface pas la
+#     persistante : seul un retour `off` le fait (contrat bluetti §6) ;
 #   - le push MOBILE est un EVENEMENT : emis uniquement sur la
-#     transition reelle vers l'alerte, jamais lors d'une re-projection.
+#     transition reelle vers l'alerte, ou sur une aggravation
+#     critical -> offline pendant une alerte deja active (§6 : les deux
+#     passages sont notifies), jamais lors d'une re-projection.
 #
 # Invariant :
 # Cette automation ne qualifie jamais une panne secteur Arsenal.
@@ -35,6 +39,15 @@
     - platform: state
       entity_id: binary_sensor.bluetti_alerte_active
 
+    # Aggravation : l'alerte reste `on` de critical à offline, elle n'émet
+    # donc aucune transition. Même confirmation de 2 min que l'alerte.
+    - platform: state
+      entity_id: sensor.bluetti_sante_synthese
+      from: "critical"
+      to: "offline"
+      for: "00:02:00"
+      id: aggravation
+
     # Re-projection post-démarrage : HA ne restaure pas les persistantes
     - platform: state
       entity_id: input_boolean.systeme_stable
@@ -44,7 +57,8 @@
 
   action:
 
-    # 1) Projection d'état persistant : create si alerte active, sinon dismiss.
+    # 1) Projection d'état persistant : create si `on`, dismiss si `off`,
+    #    rien si l'état est indéterminé.
     #    Recalculable au boot depuis le seul état courant.
     - choose:
         - conditions:
@@ -62,28 +76,39 @@
                   SOC : {{ states('sensor.bluetti_battery_soc') }} %
 
                   Tension sortie : {{ states('sensor.bluetti_ac_output_voltage') }} V
-      default:
-        - service: persistent_notification.dismiss
-          data:
-            notification_id: energie_chaudiere_bluetti
+        - conditions:
+            - condition: state
+              entity_id: binary_sensor.bluetti_alerte_active
+              state: "off"
+          sequence:
+            - service: persistent_notification.dismiss
+              data:
+                notification_id: energie_chaudiere_bluetti
 
     # 2) Push mobile (ÉVÉNEMENT) : uniquement sur la transition réelle
-    #    vers l'alerte (off/inconnu → on), jamais lors d'une re-projection boot.
+    #    vers l'alerte (off/inconnu → on) ou l'aggravation critical → offline
+    #    d'une alerte antérieure, jamais lors d'une re-projection boot.
     - choose:
         - conditions:
             - condition: template
               value_template: >
-                {{ trigger.entity_id == 'binary_sensor.bluetti_alerte_active'
-                   and trigger.to_state is not none
-                   and trigger.to_state.state == 'on'
-                   and trigger.from_state is not none
-                   and trigger.from_state.state != 'on' }}
+                {% if trigger.id == 'aggravation' %}
+                  {{ is_state('binary_sensor.bluetti_alerte_active', 'on')
+                     and states.binary_sensor.bluetti_alerte_active.last_changed
+                         < trigger.to_state.last_changed }}
+                {% else %}
+                  {{ trigger.entity_id == 'binary_sensor.bluetti_alerte_active'
+                     and trigger.to_state is not none
+                     and trigger.to_state.state == 'on'
+                     and trigger.from_state is not none
+                     and trigger.from_state.state != 'on' }}
+                {% endif %}
           sequence:
-            - service: script.notification_envoyer
+            - service: script.notification_envoyer_avance
               data:
                 cible: input_text.telephone_parent_1_notify
                 titre: "⚡ Énergie chaudière – Bluetti actif"
                 message: >
                   Alerte Bluetti : {{ states('sensor.bluetti_sante_synthese') }}.
-                data:
+                extra:
                   tag: energie_chaudiere_bluetti
