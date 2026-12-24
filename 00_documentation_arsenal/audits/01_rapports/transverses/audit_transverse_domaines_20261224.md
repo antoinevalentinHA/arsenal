@@ -49,7 +49,7 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 
 | PR | Constat (classe A) | Gravité | Preuve |
 |---|---|---|---|
-| [#905](https://github.com/antoinevalentinHA/arsenal/pull/905) | ECS : helpers de sauvegarde absents du dépôt, exclus par `.gitignore` | haute | lecture |
+| [#905](https://github.com/antoinevalentinHA/arsenal/pull/905) | ECS : helpers de sauvegarde absents du dépôt, exclus par `.gitignore` ; s'ils manquent aussi sur l'hôte, « Restaurer » efface le planning | haute | lecture |
 | [#906](https://github.com/antoinevalentinHA/arsenal/pull/906) | ECS : désinfection de retour soldée sans atteinte de la cible (C46) | haute | rendu, mutations |
 | [#922](https://github.com/antoinevalentinHA/arsenal/pull/922) | Volets : séjour non fermé sous pluie forte après `template.reload` | haute | banc |
 | [#924](https://github.com/antoinevalentinHA/arsenal/pull/924) | ECS : cycle vaisselle refusé après le Nouvel An | moyenne, **échéance 1er janvier** | rendu |
@@ -67,6 +67,7 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 | [#918](https://github.com/antoinevalentinHA/arsenal/pull/918) | Deux capteurs d'affichage morts | basse | rendu |
 | [#923](https://github.com/antoinevalentinHA/arsenal/pull/923) | Cause affichée du mode DRY | basse | lecture |
 | [#919](https://github.com/antoinevalentinHA/arsenal/pull/919) | Contrat aspirateur en retard sur C53 | basse | lecture |
+| [#926](https://github.com/antoinevalentinHA/arsenal/pull/926) | CI : code commenté accepté comme présent | CI | mutations |
 | [#913](https://github.com/antoinevalentinHA/arsenal/pull/913) | CI : arrêt UPS testé en comportement | CI | mutations |
 | [#914](https://github.com/antoinevalentinHA/arsenal/pull/914) | CI : deux contrôles alarme inopérants, canon testé, tests non déclenchés | CI | mutations |
 
@@ -109,26 +110,26 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 
 ## 5. Ce que prouve la CI
 
-**Mesure.** Plus de 110 mutations du runtime, par lots de domaine : la grande majorité survit.
+**Mesure.** Deux campagnes de mutation du runtime, sur des copies.
 
-| Domaine | Mutations survivantes |
-|---|---|
-| Aération / ouvertures / volets | 25 sur 26 |
-| Climatisation / VMC / déshumidificateur | 19 sur 20 |
-| Chauffage | 18 sur 20 |
-| ECS | 13 sur 15 |
+- **Ciblée**, mutations graves choisies à la main : aération / ouvertures / volets, 25 survivantes sur 26 ; climatisation / VMC / déshumidificateur, 19 sur 20 ; chauffage, 18 sur 20 ; ECS, 13 sur 15.
+- **Automatique**, 1 376 mutations fines (alarme, ECS, VMC, arrosage) : 1 259 survivent, soit 91 %. Taux **brut** : il inclut des mutations bénignes, comme un texte de notification. Ce n'est pas un taux de défauts.
 
 **Prouvé** : présence des fichiers et des entités, unicité des écrivains, listes fermées d'appelants, synchronisation de quelques miroirs, cohérence documentaire.
 
-**Non prouvé** : l'effet. Exemples passant toute la CI : chauffage en confort fenêtre ouverte, vitesse haute de VMC remplacée par la basse, watchdog d'arrosage supprimé.
+**Non prouvé** : l'effet. Exemples acceptés par la CI : chauffage en confort fenêtre ouverte ; les deux relais de la VMC activés ensemble ; retour de consigne ECS à 60 °C au lieu de 10 °C ; arrêt de sûreté de l'arrosage supprimé.
 
 **Causes récurrentes.**
-1. Recherche de texte au lieu d'une évaluation : un commentaire suffit parfois à satisfaire le test.
+1. Recherche de texte dans le fichier brut : un fichier entièrement commenté pouvait passer pour présent. #926 le corrige pour 16 des 31 fichiers repérés ; les 15 autres ne sont contrôlés que par leur existence, dont les huit automations de retry chauffage et ECS.
 2. Noms de services inexacts : le contrôle ne peut jamais échouer (alarme, #914).
 3. Tests non déclenchés : filtres `paths:` incomplets (#914), `tools/arrosage/` lancé par aucun workflow.
 4. Aucun contrôle ne détecte une référence à un helper interne non défini ; #905 en est la conséquence.
 
-<!--CI-->
+**Autres constats.**
+- `check_aeration_m0_recover_contracts.py` T5 affiche « Trace logbook M0 présente » sur la foi de l'en-tête : le runtime n'écrit plus cette trace depuis la v11.1, le contrat la demande encore. À arbitrer : amender le contrat ou rétablir la trace.
+- Les quatre tests de `tools/arrosage/` passent ; il suffit de les brancher sur un workflow (C14).
+- Les trois étages `arsenal_ci` ont zéro violation : le préalable de C14 au mode bloquant `ARSENAL_CI_ENFORCE` est rempli. **Arbitrage.**
+- Aucun cas relevé aujourd'hui : clé YAML dupliquée, gabarit invalide, script inexistant ou appelé sans champ requis (311 appels).
 
 ---
 
@@ -139,7 +140,7 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 3. **Arbitrer** ARB-1 et ARB-2 : seuls constats restants pouvant figer un équipement.
 4. **Régulariser** ARB-4.
 5. **Fusionner** les autres PR, indépendantes entre elles (fusion d'essai locale des PR #905 à #923 sans conflit, CI locale verte).
-6. **CI** : un test comportemental par machine critique plutôt que de nouveaux contrôles textuels. Ordre proposé : raison → mode du chauffage, M4 / M5 / M6 de l'aération, câblage décision → relais de la VMC. Ajouter un contrôle des références à des helpers non définis.
+6. **CI** : un test comportemental par machine critique plutôt que de nouveaux contrôles textuels. Ordre proposé : raison → mode du chauffage, M4 / M5 / M6 de l'aération, câblage décision → relais de la VMC. Y joindre les relais VMC exclusifs, les retours de consigne ECS et l'arrêt de l'arrosage. Ajouter un contrôle des références à des helpers non définis (C14, à arbitrer).
 7. **Arbitrer** le §4.2 au fil de l'eau.
 
 **Petites corrections légitimes, non faites** : `vaisselle_bouclage.yaml` annonce un cycle lancé même s'il est refusé ; `ecs_cycle_boost_si_necessaire.md` indique `+ 1` à deux endroits contre `+ 5` au runtime ; entrée morte dans `logbook.yaml` ; `15_capteurs/06_capteurs_auto_ajustement_calibration.md` contredit le contrat 75 sur la validation humaine ; `infrastructure_puissance.md` décrit un seuil d'arrêt UPS différent du contrat ; `20_triggers_decisionnels.md` cite des déclencheurs remplacés.
@@ -155,5 +156,5 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 - **Arrosage** : contrat 19, demande climatique. **Aspirateur** : contrats 01 à 14 partiellement.
 - **Ouvertures** : contrat `ouvertures/alarme.md`.
 - **Transverse** : `17_zones`, `15_mqtt_binary_sensors`, plateformes statistiques, bornes thermiques, résilience Netatmo.
-- **CI** : checkers vacances et électroménager non éprouvés par mutation.
+- **CI** : checkers climatisation (partiel), Lovelace, vacances, électroménager, aspirateur et résilience non éprouvés par mutation automatique.
 - **Matériel** : comportement physique (Rain Bird, Zigbee, contacts, volets).
