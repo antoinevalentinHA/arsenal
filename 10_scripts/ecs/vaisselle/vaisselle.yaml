@@ -82,23 +82,10 @@ ecs_vaisselle_lancer_si_ok:
     # 3️⃣ Vérifie un délai minimal de 45 minutes depuis la dernière chauffe
     - condition: template
       value_template: >
-        {% set last = states('sensor.derniere_chauffe_ecs') %}
-        {% if last in [None, '', 'unknown', 'unavailable'] %}
-          true
-        {% else %}
-          {% set jour, heure = last.split(' ') %}
-          {% set j, m = jour.split('/') %}
-          {% set h, mi = heure.split(':') %}
-          {% set parsed = now().replace(
-            month = m | int,
-            day = j | int,
-            hour = h | int,
-            minute = mi | int,
-            second = 0,
-            microsecond = 0
-          ) %}
-          {{ (as_timestamp(now()) - as_timestamp(parsed)) > 45 * 60 }}
-        {% endif %}
+        {# Horodatage brut : l'état affiché n'a pas d'année et vaut « Jamais »
+           avant la première chauffe #}
+        {% set derniere = state_attr('sensor.derniere_chauffe_ecs', 'timestamp_brut') | float(0) %}
+        {{ as_timestamp(now()) - derniere > 45 * 60 }}
 
     # ======================================================
     # 🚿 Déclenchement du cycle ECS
