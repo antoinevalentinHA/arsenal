@@ -16,19 +16,21 @@
 #
 #     - Maintenance quotidienne de mémoire métier
 #     - Déclenchement calendaire fixe
-#     - Aucune condition contextuelle
+#     - Suspendue tant que le mode Babysitting est actif
 #
 #  ⚙️ PRINCIPE
 #
 #     - Exécution quotidienne à 05:00
-#     - Désactivation systématique des booléens :
+#     - Hors mode Babysitting, désactivation des booléens :
 #         • presence_enfants
 #
 #  🚫 CE QUE CETTE AUTOMATION NE FAIT PAS
 #
 #     - Ne détecte pas la présence réelle
 #     - Ne décide pas de l’occupation de la maison
-#     - Ne dépend pas du mode Babysitting
+#     - Ne met pas fin au mode Babysitting et ne lui retire pas son
+#       effet : la fin autorisée du mode (10090000000001, timer, arrêt
+#       manuel) remet elle-même la présence enfants à zéro
 #     - Ne tient compte d’aucun capteur
 #
 #  🔗 UTILISATION
@@ -39,9 +41,11 @@
 #
 #  🛡️ INTENTION
 #
-#     L’absence volontaire de conditions est assumée :
-#     cette remise à zéro est considérée comme
-#     une règle quotidienne fondatrice.
+#     Règle quotidienne, avec une seule condition : la présence enfants
+#     est l'unique levier du mode Babysitting. L'éteindre pendant une
+#     garde encore active l'invaliderait implicitement, et l'alarme
+#     pourrait s'armer sur les occupants (contrat babysitting.md :
+#     « Conditions de validité », « Sécurité / alarme »).
 #
 #  ✅ COMPATIBILITÉ
 #
@@ -52,7 +56,7 @@
   alias: "Modes - Babysitting - Reset quotidien présence enfants"
   description: >
     Réinitialise chaque jour les indicateurs de présence
-    des enfants à 05:00.
+    des enfants à 05:00, sauf pendant un babysitting actif.
 
   mode: single
 
@@ -62,6 +66,14 @@
   trigger:
     - platform: time
       at: "05:00:00"
+
+  # ======================================================
+  # ✅ Condition — Aucun babysitting en cours
+  # ======================================================
+  condition:
+    - condition: state
+      entity_id: input_boolean.mode_babysitting
+      state: "off"
 
   # ======================================================
   # 🔄 Action — Désactivation des booléens de présence

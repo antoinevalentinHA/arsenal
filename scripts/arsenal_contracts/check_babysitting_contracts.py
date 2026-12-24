@@ -256,6 +256,35 @@ def test_no_babysitting_write_from_scripts() -> None:
     ok("T10 — mode_babysitting non écrit depuis les scripts")
 
 
+def test_presence_enfants_preservee_pendant_babysitting() -> None:
+    """
+    T11 — Toute extinction de input_boolean.presence_enfants suppose que le
+    mode est éteint : mode déjà `off`, passage à `off`, ou extinction du mode
+    par la même automation sous autorisation (T04).
+    Contrat §Conditions de validité (« aucune invalidation implicite ») et
+    §Sécurité / alarme : la présence enfants est l'unique levier du mode.
+    """
+    mode = r"entity_id:\s*(?:-\s*)?input_boolean\.mode_babysitting"
+    for p in yaml_files(DIR_AUTOMATIONS):
+        code = "\n".join(
+            l for l in read(p).splitlines() if not l.lstrip().startswith("#")
+        )
+        for bloc in re.split(r"(?m)^(?=- id:)", code):
+            if not re.search(
+                r"input_boolean\.turn_off\s+target:\s+entity_id:\s*(?:-\s*\S+\s+)*?(?:-\s*)?"
+                r"input_boolean\.presence_enfants\b", bloc
+            ):
+                continue
+            eteint_le_mode = re.search(r"input_boolean\.turn_off\s+target:\s+" + mode, bloc)
+            mode_off = re.search(mode + r"\s+(?:from:\s*\S+\s+)?(?:state|to):\s*['\"]?off\b", bloc)
+            if not (eteint_le_mode or mode_off):
+                error(
+                    f"T11: {p.relative_to(ROOT)} éteint presence_enfants sans "
+                    f"tenir compte du mode babysitting"
+                )
+    ok("T11 — présence enfants préservée pendant un babysitting actif")
+
+
 # ──────────────────────────────────────────────────────────────
 # Exécution
 # ──────────────────────────────────────────────────────────────
@@ -271,6 +300,7 @@ TESTS = [
     test_no_climate_call_in_babysitting_automations,
     test_no_babysitting_write_from_other_automations,
     test_no_babysitting_write_from_scripts,
+    test_presence_enfants_preservee_pendant_babysitting,
 ]
 
 if __name__ == "__main__":
