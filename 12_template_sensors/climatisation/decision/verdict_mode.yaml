@@ -88,7 +88,7 @@
         {% elif is_state('binary_sensor.besoin_clim_dry_admissible', 'on') %}
           admissible
         {% elif is_state('binary_sensor.besoin_clim_dry', 'on') %}
-          {% if not (is_state('binary_sensor.presence_famille_unifiee', 'on')
+          {% if not (is_state('binary_sensor.presence_confort_thermique_stabilisee', 'on')
                      or is_state('input_boolean.mode_babysitting', 'on')) %}
             absence
           {% elif is_state('binary_sensor.fenetre_ouverte_maison_avec_delai', 'on') %}
