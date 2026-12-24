@@ -19,7 +19,8 @@
 #       ack_request_id == attempt1_id ET ack_status == 'timeout'
 #     Cas 2 — timeout local HA :
 #       aucun ACK terminal corrélé reçu (ack_request_id != attempt1_id
-#       ou ack_status non terminal) ET ack_status != 'applied'
+#       ou ack_status non terminal). L'ACK d'une AUTRE transaction ne
+#       conclut rien : bridge muet, les capteurs gardent la précédente.
 #     Cas none (pas de retry) :
 #       ack_request_id == attempt1_id ET ack_status in
 #       ['applied', 'rejected', 'aborted'] — conclusion propre, pas de retry
@@ -93,14 +94,13 @@
         #
         # IMPORTANT : aborted est explicitement exclu (même branche que
         # applied/rejected) — un aborted ne justifie jamais un retry automatique.
-        # IMPORTANT : ack_request_id != attempt1_id + ack_status == 'applied'
-        # → pas de retry car une autre transaction a réussi entretemps.
+        # IMPORTANT : ack_request_id != attempt1_id → aucun ACK corrélé, quel que
+        # soit ack_status. C'est l'état normal d'un bridge muet : les capteurs
+        # portent encore l'ACK (souvent 'applied') de la transaction précédente.
         timeout_kind: >
           {% if ack_request_id == attempt1_id and ack_status == 'timeout' %}
             timeout_correle
           {% elif ack_request_id == attempt1_id and ack_status in ['applied', 'rejected', 'aborted'] %}
-            none
-          {% elif ack_request_id != attempt1_id and ack_status == 'applied' %}
             none
           {% else %}
             timeout_local_HA
