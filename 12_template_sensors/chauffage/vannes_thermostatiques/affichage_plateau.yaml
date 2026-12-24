@@ -13,7 +13,7 @@
     icon: mdi:thermometer
     state: >
       {% set piece  = states('input_select.adjustment_piece') %}
-      {% set strict = states('sensor.plateau_thermostatique_chambre_' ~ piece) %}
+      {% set strict = states('sensor.plateau_thermostatique_' ~ piece) %}
       
       {% set memories = {
         'chambre_parents':  states('input_number.plateau_chambre_parents'),
