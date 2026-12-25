@@ -102,6 +102,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_overkiz', 'on')
           and (states('sensor.petite_maison_cumulus_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_overkiz', 'off')
         }}
 
     - name: "Indisponibilité franche — Overkiz"
@@ -139,6 +140,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_airstage', 'on')
           and (states('sensor.fujitsu_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_airstage', 'off')
         }}
 
     - name: "Indisponibilité franche — Airstage"
@@ -179,6 +181,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_station_enfants', 'on')
           and (states('sensor.homekit_station_enfants_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_homekit_station_enfants', 'off')
         }}
 
     - name: "Indisponibilité franche — HomeKit Station Enfants"
@@ -212,6 +215,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_station_salle_de_jeux', 'on')
           and (states('sensor.homekit_station_salle_de_jeux_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_homekit_station_salle_de_jeux', 'off')
         }}
 
     - name: "Indisponibilité franche — HomeKit Station Salle de Jeux"
@@ -318,6 +322,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_netatmo', 'on')
           and (states('sensor.netatmo_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_netatmo', 'off')
         }}
 
     - name: "Indisponibilité franche — Netatmo"
@@ -434,6 +439,7 @@
         {{
           is_state('binary_sensor.recovery_en_cours_synology', 'on')
           and (states('sensor.synology_age_donnees') | int(999)) < 10
+          and is_state('binary_sensor.indisponibilite_franche_synology', 'off')
         }}
 
     - name: "Indisponibilité franche — Synology"

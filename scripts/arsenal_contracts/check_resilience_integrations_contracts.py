@@ -219,6 +219,18 @@ def gel_thresholds():
     return thresholds
 
 
+def etats_templates_par_uid(path: Path):
+    """Map unique_id -> gabarit `state` d'un fichier de template sensors."""
+    etats = {}
+    data = load_yaml(path)
+    for block in data if isinstance(data, list) else []:
+        for entries in block.values() if isinstance(block, dict) else []:
+            for e in entries if isinstance(entries, list) else []:
+                if isinstance(e, dict) and e.get("unique_id"):
+                    etats[e["unique_id"]] = str(e.get("state", ""))
+    return etats
+
+
 def mapping_keys(folder: Path):
     keys = set()
     for f in sorted(folder.glob("*.yaml")):
@@ -1012,6 +1024,19 @@ def evaluate(integ, ctx):
     else:
         record(nom, "R10", PASS, "aucune référence morte")
 
+    # ---------- R22 : retour_ok lit l'axe disponibilité (§3, invariant 3) ----------
+    # L'âge ne prouve pas la disponibilité : quand la chaîne câble les deux
+    # maillons, un retour constaté sur le seul âge peut clore un épisode alors
+    # que toutes les entités sont encore indisponibles.
+    m_ok, m_indispo = maillon("binaire_retour_ok"), maillon("binaire_indisponibilite")
+    if m_ok.get("statut") == "present" and m_indispo.get("statut") == "present":
+        etat_ok = ctx["etats_templates"].get(short_id(str(m_ok.get("entity_id"))), "")
+        if re.search(rf"is_state\(\s*'{re.escape(str(m_indispo.get('entity_id')))}'\s*,\s*'off'\s*\)", etat_ok):
+            record(nom, "R22", PASS, "retour OK conditionné à la disponibilité")
+        else:
+            record(nom, "R22", FAIL,
+                   f"{m_ok.get('entity_id')} ne vérifie pas {m_indispo.get('entity_id')} == off (§3)")
+
     # ---------- R15 : aucune entite derivee dans le perimetre ----------
     # R-ANCRAGE-2 (contrat §12.3). Volet STATIQUEMENT decidable : une entite
     # produite par les templates du depot est derivee par construction.
@@ -1695,6 +1720,7 @@ def main():
             "derivees": entites_derivees(),
             "integrations": registre.get("integrations", []) or [],
             "etat_uids": template_unique_ids(FILE_ETAT),
+            "etats_templates": etats_templates_par_uid(FILE_ETAT),
             "etat_uids_full": {f"binary_sensor.{u}" for u in template_unique_ids(FILE_ETAT)},
             "gel_thresholds": gel_thresholds(),
             "timer_keys": mapping_keys(DIR_TIMERS),
