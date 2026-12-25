@@ -21,6 +21,9 @@
 #     « capteurs sol indisponibles → le secours reste le filet ») ; retour
 #     du canal ⇒ neutralisation re-posée. Bords seuls (to/from unavailable),
 #     pas de spam sur la valeur de la médiane ;
+#   - à chaque changement durable (10 min) des préconditions d'exécution
+#     (radio, batterie) → ré-application : sans elles Arsenal n'arrose
+#     pas, le secours doit donc reprendre la main (03 §5, 17 §4) ;
 #   - au démarrage de Home Assistant → réaffirme l'état voulu.
 #
 # 🧯 FAIL-SAFE PAR CONSTRUCTION
@@ -77,6 +80,20 @@
       platform: state
       entity_id: sensor.jardin_humidite_sol_mediane
       from: "unavailable"
+
+    # Capacité d'exécution perdue ou retrouvée. Confirmation 10 min : le RSSI
+    # peut osciller autour du plancher, inutile d'écrire à chaque passage.
+    - id: preconditions_perdues
+      platform: state
+      entity_id: binary_sensor.arrosage_rain_bird_preconditions_runtime
+      to: "off"
+      for: "00:10:00"
+
+    - id: preconditions_retour
+      platform: state
+      entity_id: binary_sensor.arrosage_rain_bird_preconditions_runtime
+      to: "on"
+      for: "00:10:00"
 
     - id: demarrage
       platform: homeassistant

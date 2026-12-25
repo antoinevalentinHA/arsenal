@@ -13,6 +13,10 @@
 #       → remet `rain_delay` à 0 : le secours interne reprend
 #         immédiatement la main. (Rendre la main est toujours la
 #         direction sûre : NON gaté par la fraîcheur.)
+#     - Préconditions d'exécution absentes (radio trop faible, batterie
+#       inconnue) + pont joignable et frais → remet `rain_delay` à 0 :
+#       Arsenal s'abstient d'arroser, le secours ne doit pas être
+#       neutralisé en même temps (03 §5, 17 §4 invariant 5).
 #     - Pont indisponible OU données périmées (non fraîches)
 #       → AUCUNE écriture : `rain_delay` n'est plus renouvelé,
 #         expire, et le secours reprend seul (direction de
@@ -28,6 +32,8 @@
 #   - number.rain_bird_bat_bt_2_e9a3_rain_delay (écrit, encadré)
 #   - input_boolean.arrosage_automatique_actif (autorité Arsenal)
 #   - binary_sensor.rain_bird_pont_donnees_disponibles (garde présence)
+#   - binary_sensor.arrosage_rain_bird_preconditions_runtime (capacité
+#     d'exécution, même autorité que binary_sensor.arrosage_intention)
 #   - binary_sensor.rain_bird_pont_donnees_fraiches (garde fraîcheur/liveness,
 #     R6 : ne neutralise le secours que si le pont rapporte encore — 03 §6)
 #
@@ -62,6 +68,10 @@ arrosage_rain_bird_rain_delay_appliquer:
         # le secours reste le filet » ; anti-pattern §5 : ne pas bloquer Arsenal ET
         # le secours). is_number gère unknown/unavailable (⇒ non exploitable).
         sol_exploitable: "{{ is_number(states('sensor.jardin_humidite_sol_mediane')) }}"
+        # Capacité d'exécution (contrat 10) : même gate que la décision
+        # (intention.yaml, `precond`). Absente ⇒ Arsenal n'arrosera pas ⇒ le
+        # secours ne doit pas rester neutralisé.
+        precond_ok: "{{ is_state('binary_sensor.arrosage_rain_bird_preconditions_runtime', 'on') }}"
 
     - choose:
         # Arsenal autorité + pont joignable ET FRAIS + CANAL SOL EXPLOITABLE →
@@ -69,7 +79,7 @@ arrosage_rain_bird_rain_delay_appliquer:
         # le secours peut rester dormant. La fraîcheur ne gate QUE cette branche.
         - conditions:
             - condition: template
-              value_template: "{{ maitre_on and dispo_ok and frais_ok and sol_exploitable }}"
+              value_template: "{{ maitre_on and dispo_ok and frais_ok and sol_exploitable and precond_ok }}"
           sequence:
             - service: number.set_value
               target:
@@ -85,7 +95,7 @@ arrosage_rain_bird_rain_delay_appliquer:
         # retrait « maître off » ci-dessous (rendre la main = direction sûre).
         - conditions:
             - condition: template
-              value_template: "{{ maitre_on and dispo_ok and frais_ok and not sol_exploitable }}"
+              value_template: "{{ maitre_on and dispo_ok and frais_ok and not (sol_exploitable and precond_ok) }}"
           sequence:
             - service: number.set_value
               target:
