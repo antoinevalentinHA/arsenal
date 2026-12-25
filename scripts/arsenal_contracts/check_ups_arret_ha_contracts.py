@@ -9,6 +9,9 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+from jinja2 import Environment
+
 # ---------------------------------------------------------------------------
 # Racine du repo Arsenal
 # ---------------------------------------------------------------------------
@@ -284,6 +287,122 @@ def test_shutdown_absent_from_sensors() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T8 — Structure de l'automation : gardes et action (§2.2, §4, I-1, I-2)
+#
+# T3 et T5 cherchent des chaînes n'importe où dans le fichier : elles restent
+# vraies si la section `condition:` disparaît, puisque le trigger les porte
+# aussi. Or c'est la condition qui rend CD obligatoire quand l'arrêt est
+# déclenché par l'agrégat. Vérification sur le YAML analysé.
+# ---------------------------------------------------------------------------
+
+def _liste(valeur) -> list:
+    return valeur if isinstance(valeur, list) else [valeur] if valeur else []
+
+
+def test_structure_automation() -> None:
+    try:
+        docs = _liste(yaml.safe_load(read(F_AUTOMATION)))
+    except yaml.YAMLError as exc:
+        ERRORS.append(f"T8 — YAML illisible : {exc}")
+        return
+    if len(docs) != 1 or not isinstance(docs[0], dict):
+        ERRORS.append("T8 — Une seule automation attendue dans le fichier canonique")
+        return
+    auto = docs[0]
+    conditions = _liste(auto.get("condition", auto.get("conditions")))
+    actions = _liste(auto.get("action", auto.get("actions")))
+    avant = len(ERRORS)
+
+    def exige(entity_id: str, duree: str | None) -> bool:
+        return any(
+            isinstance(c, dict)
+            and c.get("condition") == "state"
+            and c.get("entity_id") == entity_id
+            and str(c.get("state")) == "on"
+            and c.get("enabled", True) is True
+            and (duree is None or c.get("for") == duree)
+            for c in conditions
+        )
+
+    if not exige("binary_sensor.critere_ups_sur_batterie", CD_DELAI):
+        ERRORS.append(
+            f"T8 — Condition CD absente : critere_ups_sur_batterie == on depuis "
+            f"{CD_DELAI} (I-1, I-2)"
+        )
+    if not exige("binary_sensor.ups_arret_ha_recommande", None):
+        ERRORS.append("T8 — Condition ups_arret_ha_recommande == on absente (§4)")
+    services = [
+        a.get("service", a.get("action")) for a in actions if isinstance(a, dict)
+    ]
+    if services != ["hassio.host_shutdown"]:
+        ERRORS.append(
+            f"T8 — Action attendue : hassio.host_shutdown seule (§2.2) ; trouvé : {services}"
+        )
+    if len(ERRORS) == avant:
+        print("✔ T8 — Conditions CD + recommandation, action unique host_shutdown")
+
+
+# ---------------------------------------------------------------------------
+# T9 — Comportement des critères : table de décision §4 et fail-safe I-3
+#
+# Les gabarits réels sont évalués, et non cherchés comme texte : un
+# opérateur inversé ou un `true` par défaut est détecté.
+# ---------------------------------------------------------------------------
+
+_ETAT, _AUT, _SEUIL = (
+    "sensor.ups_code_d_etat",
+    "sensor.ups_autonomie_de_la_batterie",
+    "sensor.ups_autonomie_de_la_batterie_faible",
+)
+
+
+def _evaluer(etats: dict) -> dict:
+    """Rend les critères (dans l'ordre du fichier) puis renvoie {unique_id: bool}."""
+    etats = dict(etats)
+    env = Environment()
+    env.globals["states"] = lambda e: etats.get(e, "unknown")
+    env.globals["is_state"] = lambda e, v: etats.get(e, "unknown") == v
+    resultat = {}
+    for bloc in _liste(yaml.safe_load(read(F_TEMPLATE_UPS))):
+        for capteur in _liste(bloc.get("binary_sensor")):
+            uid = capteur["unique_id"]
+            rendu = env.from_string(str(capteur["state"])).render().strip().lower()
+            resultat[uid] = rendu == "true"
+            etats[f"binary_sensor.{uid}"] = "on" if resultat[uid] else "off"
+    return resultat
+
+
+def test_comportement_criteres() -> None:
+    cas = [
+        # (code d'état, autonomie, seuil bas, sur_batterie, recommandé)
+        ("OL", "3000", "120", False, False),
+        ("OB DISCHRG", "3000", "120", True, False),
+        ("OB DISCHRG", "600", "120", True, False),   # AHC strict : < 600
+        ("OB DISCHRG", "599", "120", True, True),    # AHC
+        ("OB DISCHRG", "700", "700", True, True),    # SBF seul
+        ("unavailable", "unavailable", "unavailable", False, False),  # I-3
+        ("unknown", "unknown", "120", False, False),                  # I-3
+    ]
+    avant = len(ERRORS)
+    for code, autonomie, seuil, sur_batterie, recommande in cas:
+        try:
+            r = _evaluer({_ETAT: code, _AUT: autonomie, _SEUIL: seuil})
+        except Exception as exc:  # gabarit illisible : jamais « conforme »
+            ERRORS.append(f"T9 — Gabarit UPS non évaluable : {exc}")
+            return
+        attendu = {"critere_ups_sur_batterie": sur_batterie,
+                   "ups_arret_ha_recommande": recommande}
+        for uid, valeur in attendu.items():
+            if r.get(uid) is not valeur:
+                ERRORS.append(
+                    f"T9 — {uid} = {r.get(uid)}, attendu {valeur} pour état={code}, "
+                    f"autonomie={autonomie}, seuil={seuil} (§3, §4, I-3)"
+                )
+    if len(ERRORS) == avant:
+        print(f"✔ T9 — Critères UPS conformes sur {len(cas)} situations (§4, I-3)")
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -295,6 +414,8 @@ TESTS = [
     test_cd_trigger_is_binary_sensor,
     test_shutdown_confined_to_canonical,
     test_shutdown_absent_from_sensors,
+    test_structure_automation,
+    test_comportement_criteres,
 ]
 
 # ---------------------------------------------------------------------------
