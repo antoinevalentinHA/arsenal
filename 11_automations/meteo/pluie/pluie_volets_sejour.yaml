@@ -57,10 +57,6 @@
     - condition: template
       alias: "Garde-fou : pluie forte active"
       value_template: "{{ is_state('binary_sensor.intention_pluie_forte','on') }}"
-    - condition: template
-      alias: "Optimisation : cibles séjour non vides"
-      value_template: >
-        {{ (state_attr('sensor.cibles_volets_pluie_sejour','entity_ids') or []) | length > 0 }}
     - condition: or
       conditions:
         - condition: trigger
@@ -74,6 +70,17 @@
               value_template: "{{ is_state('binary_sensor.intention_pluie_forte','on') }}"
 
   action:
+    # Les cibles dérivent de l'entité qui déclenche : selon l'ordre
+    # d'abonnement (template.reload), elles peuvent être calculées juste
+    # après le déclenchement. Attente bornée avant l'optimisation.
+    - wait_template: >
+        {{ (state_attr('sensor.cibles_volets_pluie_sejour','entity_ids') or []) | length > 0 }}
+      timeout: "00:00:03"
+      continue_on_timeout: true
+    - condition: template
+      alias: "Optimisation : cibles séjour non vides"
+      value_template: >
+        {{ (state_attr('sensor.cibles_volets_pluie_sejour','entity_ids') or []) | length > 0 }}
     - variables:
         cibles_sejour: "{{ state_attr('sensor.cibles_volets_pluie_sejour','entity_ids') or [] }}"
     - service: script.volets_fermeture_execute
