@@ -10,6 +10,9 @@ import sys
 import re
 from pathlib import Path
 
+import yaml
+from jinja2 import Environment
+
 ROOT = Path(__file__).resolve().parents[2]
 ERRORS = []
 
@@ -790,6 +793,45 @@ def _selftest() -> int:
 # Exécution
 # ──────────────────────────────────────────────────────────────
 
+def test_retry_chauffage_qualification_timeout() -> None:
+    """
+    T18 — Qualification du timeout à l'armement du retry chauffage.
+    Contrat retry §3 et §5.1 : timeout local HA = aucun ACK terminal CORRÉLÉ.
+    L'ACK resté affiché d'une transaction précédente ne conclut pas la tentative.
+    (Chauffage seul : l'orchestrateur ECS relève du chantier C59.)
+    """
+    path = ROOT / "11_automations/chauffage/retry_transactionnel/armement.yaml"
+    try:
+        action = yaml.safe_load(read(path))[0]["action"]
+        gabarit = next(a["variables"]["timeout_kind"] for a in action if "variables" in a)
+    except (yaml.YAMLError, KeyError, TypeError, IndexError, StopIteration) as exc:
+        error(f"T18: timeout_kind illisible ({exc!r}) : {path.relative_to(ROOT)}")
+        return
+    cas = [
+        ("t1", "timeout", "timeout_correle"),
+        ("t1", "applied", "none"),
+        ("t1", "rejected", "none"),
+        ("t1", "aborted", "none"),
+        ("t1", "accepted", "timeout_local_HA"),
+        ("t0", "applied", "timeout_local_HA"),
+        ("t0", "rejected", "timeout_local_HA"),
+        ("unknown", "unknown", "timeout_local_HA"),
+    ]
+    conforme = True
+    for ack_id, statut, attendu in cas:
+        rendu = Environment().from_string(gabarit).render(
+            attempt1_id="t1", ack_request_id=ack_id, ack_status=statut
+        ).strip()
+        if rendu != attendu:
+            conforme = False
+            error(
+                f"T18: ACK {ack_id}/{statut} pour la tentative t1 → '{rendu}', "
+                f"attendu '{attendu}' (retry §5.1)"
+            )
+    if conforme:
+        ok("T18 — Retry chauffage : timeout qualifié sur le seul ACK corrélé")
+
+
 TESTS = [
     test_request_helpers_declared,
     test_transaction_sensors_declared,
@@ -808,6 +850,7 @@ TESTS = [
     test_guard_stale_based_on_last_run,
     test_no_guard_data_in_boiler_logic,
     test_retry_helpers_declared,
+    test_retry_chauffage_qualification_timeout,
 ]
 
 if __name__ == "__main__":
