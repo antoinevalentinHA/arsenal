@@ -32,7 +32,7 @@
 | Climatisation | Aucun défaut décisionnel dans le périmètre lu. |
 | Déshumidificateur | Autorité saine. Retry jamais effectif (corrigé). |
 | VMC | Décision et exécution conformes. Alerte de non-conformité défaillante (corrigé). |
-| Alarme / présence | Décision centrale conforme sur ses 64 combinaisons d'entrées. Présence enfants effacée pendant un babysitting (corrigé). |
+| Alarme / présence | Décision centrale conforme sur ses 64 combinaisons d'entrées. Remise à zéro de la présence enfants à 05:00 : sécurité volontaire, conforme (§3). |
 | Météo / palmarès | Humidité jardin et fraîcheur des palmarès (corrigés). Tendance et pluie conformes. |
 | Volets pluie | Fermeture du séjour manquée après un rechargement des templates (corrigé). |
 | Arrosage | Vanne ouverte bien couverte. Arsenal et secours bloqués ensemble (corrigé). |
@@ -53,7 +53,6 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 | [#906](https://github.com/antoinevalentinHA/arsenal/pull/906) | ECS : désinfection de retour soldée sans atteinte de la cible (C46) | haute | rendu, mutations |
 | [#922](https://github.com/antoinevalentinHA/arsenal/pull/922) | Volets : séjour non fermé sous pluie forte après `template.reload` | haute | banc |
 | [#924](https://github.com/antoinevalentinHA/arsenal/pull/924) | ECS : cycle vaisselle refusé après le Nouvel An | moyenne, **échéance 1er janvier** | rendu |
-| [#909](https://github.com/antoinevalentinHA/arsenal/pull/909) | Babysitting : présence enfants effacée à 05:00 | moyenne à haute | lecture |
 | [#915](https://github.com/antoinevalentinHA/arsenal/pull/915) | Chauffage : retry non armé quand le pont est muet | moyenne | rendu |
 | [#916](https://github.com/antoinevalentinHA/arsenal/pull/916) | Arrosage : secours neutralisé alors qu'Arsenal s'abstient | moyenne | lecture |
 | [#920](https://github.com/antoinevalentinHA/arsenal/pull/920) | Déshumidificateur : retry jamais émis | moyenne | banc |
@@ -70,6 +69,8 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 | [#926](https://github.com/antoinevalentinHA/arsenal/pull/926) | CI : code commenté accepté comme présent | CI | mutations |
 | [#913](https://github.com/antoinevalentinHA/arsenal/pull/913) | CI : arrêt UPS testé en comportement | CI | mutations |
 | [#914](https://github.com/antoinevalentinHA/arsenal/pull/914) | CI : deux contrôles alarme inopérants, canon testé, tests non déclenchés | CI | mutations |
+
+**Constat retiré le 2026-12-25 : #909, fermée sans fusion.** Le rapport classait en anomalie la remise à zéro de la présence enfants à 05:00 pendant un babysitting. Le propriétaire a confirmé que c'est une **sécurité volontaire** : elle évite qu'un babysitting oublié empêche l'armement automatique de l'alarme au-delà d'une nuit. L'en-tête de l'automation `10090000000002` le revendiquait déjà ; le contrat `babysitting.md` le précise depuis sa v1.1.0. Effet de bord déduit du code, non observé : pendant une garde prolongée après 05:00, désactivation automatique coupée et parents absents, l'alarme en mode Automatique peut s'armer.
 
 ---
 
@@ -135,7 +136,7 @@ Chacune s'appuie sur une clause contractuelle existante, citée dans la PR.
 
 ## 6. Plan d'action hiérarchisé
 
-1. **Relire et déployer** les PR de gravité haute : #905, #906, #922, puis #909. Déployer #924 avant le 1er janvier.
+1. **Relire et déployer** les PR de gravité haute : #905, #906 et #922. Déployer #924 avant le 1er janvier.
 2. **Vérifier sur l'instance** : hôte NUT (ARB-3), attributs du chauffe-eau en absence (ARB-5), valeur de `input_number.delai_allumage_jardin_soir` (#917), attribut `nb_passerelles_total` = 4 (#911).
 3. **Arbitrer** ARB-1 et ARB-2 : seuls constats restants pouvant figer un équipement.
 4. **Régulariser** ARB-4.
