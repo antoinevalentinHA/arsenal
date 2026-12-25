@@ -1,7 +1,7 @@
 # 🧠 ARSENAL — CONTRAT MÉTIER · Mode Babysitting
 
-**Version** : v1.0.0
-**Date** : 2026-05-23
+**Version** : v1.1.0
+**Date** : 2026-12-25
 **Statut** : actif
 **Chemin** : `homeassistant/00_documentation_arsenal/contrats/babysitting.md`
 
@@ -166,6 +166,25 @@ Il ne redéfinit jamais :
 
 Il ne crée aucune nouvelle présence canonique.
 
+### Remise à zéro quotidienne de la présence enfants
+
+Chaque jour à 05:00, la présence enfants est remise à zéro
+**sans condition**, y compris lorsque le mode Babysitting est actif.
+
+C'est une **sécurité volontaire** : un babysitting oublié ne doit pas
+maintenir la présence enfants, et donc empêcher l'armement automatique
+de l'alarme, au-delà d'une nuit.
+
+Cette remise à zéro :
+
+- n'éteint pas le mode et n'en constitue pas une invalidation,
+- ne dépend pas de `input_boolean.reset_mode_babysitting_auto`,
+- ne doit pas être conditionnée à l'état du mode.
+
+**Conséquence assumée** : si une garde se prolonge après 05:00 avec la
+désactivation automatique coupée, le mode reste affiché actif mais ne
+force plus la présence enfants.
+
 ---
 
 ## 🏛️ Portée contractuelle par domaine
@@ -266,4 +285,4 @@ Toute production qui ne s'y conforme pas est **INVALIDE**.
 
 ---
 
-*Fin du contrat — Mode Babysitting v1.0.0 — Arsenal 2026.5*
+*Fin du contrat — Mode Babysitting v1.1.0 — Arsenal 2026.12*
