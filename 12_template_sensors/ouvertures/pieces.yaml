@@ -27,7 +27,6 @@
       device_class: opening
       state: >
         {{ is_state('binary_sensor.contact_sejour', 'on') }}
-        }}
 
     # ------------------------------------------------------
     #  🪟 Chambre parents
