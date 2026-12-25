@@ -49,8 +49,8 @@
         {{
           expand('group.batteries')
           | map(attribute='state')
-          | select('match', '^[0-9]+$')
-          | map('int')
+          | select('match', '^[0-9]+([.][0-9]+)?$')
+          | map('float')
           | select('lt', 28)
           | list
           | count > 0

@@ -13,6 +13,9 @@
 #   - Ne mesure PAS la couverture Bluetooth ni la présence de
 #     périphériques : uniquement la connectivité API ESPHome
 #     entre chaque passerelle et Home Assistant
+#   - Périmètre attendu : 4. `expand()` ignore une entité inexistante :
+#     un total différent de 4 est un périmètre mal formé ⇒ `unknown`,
+#     jamais `ok` (contrat, « Entité absente du groupe »)
 #
 # 🔖 NATURE
 #   synthese
@@ -96,6 +99,7 @@
             | list
             | count -%}
           {%- if indeterminees | count > 0 -%}indetermine: {{ indeterminees | join(', ') }}
+          {%- elif total != 4 -%}indetermine: {{ total }}_passerelles_sur_4
           {%- elif indisponibles == 0 -%}nominal
           {%- elif indisponibles == 1 -%}degrade: 1_passerelle_indisponible
           {%- else -%}critique: {{ indisponibles }}_passerelles_indisponibles
@@ -112,7 +116,7 @@
           | selectattr('state', 'eq', 'on')
           | list
           | count -%}
-        {%- if indeterminees > 0 -%}unknown
+        {%- if indeterminees > 0 or total != 4 -%}unknown
         {%- elif disponibles == total -%}ok
         {%- elif disponibles == total - 1 -%}degraded
         {%- else -%}critical
