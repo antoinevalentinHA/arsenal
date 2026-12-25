@@ -81,6 +81,9 @@ zigbee2mqtt/secret.yaml
 # =====================================================
 
 backups/
+# Exception : répertoire métier Arsenal (déclarations YAML de helpers), autorisé par
+# contrats/publication/securite_publication_git.md, § S5b.
+!04_input_texts/ecs/backups/
 
 *.tar
 *.tar.gz
