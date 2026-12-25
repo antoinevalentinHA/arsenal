@@ -12,8 +12,8 @@
 # 📐 PRIORITE (ordre decroissant de gravite)
 #     inconnu            → 0 source retenue
 #     degrade            → 1 source retenue
-#     suspect_hr         → 2+ retenues ET au moins 1 suspect actif
-#     incoherence_retenue→ 2+ retenues, pas de suspect, |v2-v1| > δ
+#     incoherence_retenue→ 2+ retenues, |v2-v1| > δ (prime suspect_hr, §10.2)
+#     suspect_hr         → 2+ retenues coherentes ET au moins 1 suspect actif
 #     nominal            → 2+ retenues, pas de suspect, coherence OK
 # ==========================================================
 
@@ -36,14 +36,12 @@
             or is_state('binary_sensor.humidite_relative_jardin_2_suspect', 'on')
             or is_state('binary_sensor.humidite_relative_jardin_3_suspect', 'on')
           %}
-          {% if has_suspect %}
+          {% set s = retenues | sort %}
+          {% if (s[1] - s[0]) | abs > 5 %}
+            incoherence_retenue
+          {% elif has_suspect %}
             suspect_hr
           {% else %}
-            {% set s = retenues | sort %}
-            {% if (s[1] - s[0]) | abs > 5 %}
-              incoherence_retenue
-            {% else %}
-              nominal
-            {% endif %}
+            nominal
           {% endif %}
         {% endif %}
