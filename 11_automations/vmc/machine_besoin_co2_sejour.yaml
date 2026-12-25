@@ -9,7 +9,7 @@
 #
 #   entree     : CO2 >= frontiere de declenchement
 #   maintien   : ni entree ni liberation satisfaites
-#   liberation : CO2 <= frontiere d'arret
+#   liberation : CO2 < frontiere d'arret (strictement, §6.6)
 #
 #   Les deux frontieres sont FIXES : la voie CO2 n'est pas
 #   modulee. Le §7.4 bis ne la concerne pas.
@@ -87,7 +87,7 @@
 
     # LIBERATION : exige mesure ET frontiere exploitables.
     liberation: >
-      {{ mesure is not none and seuil_off is not none and mesure <= seuil_off }}
+      {{ mesure is not none and seuil_off is not none and mesure < seuil_off }}
 
   action:
     - choose:
