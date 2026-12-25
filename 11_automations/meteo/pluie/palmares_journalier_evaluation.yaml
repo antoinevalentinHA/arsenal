@@ -70,8 +70,10 @@
         date_veille: >
           {{ (as_timestamp(now()) - 86400) | timestamp_custom('%Y-%m-%d', true) }}
 
+        # `last_reported` et non `last_updated` : réécrire une valeur IDENTIQUE
+        # (deux jours secs de suite) n'avance que `last_reported`.
         snapshot_age_ok: >
-          {% set ts = as_timestamp(states.input_number.palmares_pluie_journalier_snapshot_veille.last_updated, 0) %}
+          {% set ts = as_timestamp(states.input_number.palmares_pluie_journalier_snapshot_veille.last_reported, 0) %}
           {{ ts > 0 and (as_timestamp(now()) - ts) <= 23 * 3600 }}
 
         anomalie_structurelle: >
