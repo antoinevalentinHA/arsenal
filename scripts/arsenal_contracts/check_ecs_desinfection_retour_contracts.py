@@ -652,6 +652,83 @@ def test_timeout_non_pose_au_demarrage_de_la_tentative():
 
 
 # ---------------------------------------------------------------------------
+# T25 — `reussite` exige l'atteinte de la cible, pas le seul drapeau `valide`
+# ---------------------------------------------------------------------------
+
+def test_reussite_exige_atteinte_cible():
+    """
+    05 §3.3 : preuve exigée pour `reussite` = atteinte `>= cible - epsilon` ET
+    complétion canonique. `valide` n'atteste qu'une hausse >= 0,5 °C (11 §3.3) :
+    une désinfection interrompue à 50 °C est `valide=oui`. Le verdict doit donc
+    comparer le maximum réel figé à la consigne figée moins epsilon, et ses deux
+    branches (réussite / échec) doivent dépendre de cette comparaison.
+    """
+    body = strip_comments(read(CONSUMER))
+    flat = re.sub(r"\s+", " ", body)
+    check(
+        re.search(
+            r"set tmax = states\('input_number\.ecs_temperature_max_reelle_figee'\)", flat
+        ) is not None,
+        "T25 — la preuve d'atteinte ne lit pas le maximum réel figé "
+        "`input_number.ecs_temperature_max_reelle_figee`",
+    )
+    check(
+        re.search(r"set eps = states\('input_number\.ecs_eps_desinfection'\)", flat)
+        is not None,
+        "T25 — la preuve d'atteinte ne lit pas `input_number.ecs_eps_desinfection`",
+    )
+    check(
+        re.search(r"set cible = parts\[2\]", flat) is not None,
+        "T25 — la cible comparée n'est pas la consigne du résumé figé (parts[2])",
+    )
+    check(
+        "(tmax | float) >= (cible | float) - (eps | float)" in flat,
+        "T25 — comparaison `tmax >= cible - epsilon` absente du verdict (05 §3.3)",
+    )
+    check(
+        "{{ mode_fige == 'desinfection' and valide_fige == 'oui' and atteinte_prouvee }}"
+        in flat,
+        "T25 — la branche `reussite` n'exige pas l'atteinte prouvée",
+    )
+    check(
+        "{{ mode_fige == 'desinfection' and not (valide_fige == 'oui' and atteinte_prouvee) }}"
+        in flat,
+        "T25 — la branche `echec` n'est pas l'exact complément de `reussite`",
+    )
+    ok("T25 — `reussite` exige l'atteinte cible − epsilon (05 §3.3)")
+
+
+# ---------------------------------------------------------------------------
+# T26 — Le verrou ECS est relu après le délai de stabilisation (09 §2)
+# ---------------------------------------------------------------------------
+
+def test_launcher_relit_verrou_apres_delai():
+    """
+    09 §2 : déconfliction par pré-vérification du verrou. Le délai de 5 min du
+    chemin `retour` périme la première lecture : entre le `delay` et l'appel du
+    cycle, le verrou doit être relu et la tentative abandonnée s'il est `on`.
+    """
+    body = strip_comments(read(LAUNCHER))
+    m_delay = re.search(r"-\s*delay\s*:", body)
+    m_call = re.search(r"script\.chauffage_ecs_cycle", body)
+    if m_delay and m_call and m_delay.start() < m_call.start():
+        between = body[m_delay.end():m_call.start()]
+        check(
+            re.search(
+                r"entity_id\s*:\s*" + re.escape(CYCLE_LOCK) + r"\s+state\s*:\s*['\"]?on['\"]?",
+                between,
+            ) is not None,
+            f"T26 — `{CYCLE_LOCK}` n'est pas relu entre le délai de stabilisation et le "
+            f"lancement du cycle ({rel(LAUNCHER)})",
+        )
+        check(_OPT_RE("en_attente").search(between) is not None,
+              "T26 — tentative non lancée sans restitution du verdict `en_attente`")
+        check(re.search(r"-\s*stop\s*:", between) is not None,
+              "T26 — le lanceur n'abandonne pas la tentative quand le verrou est pris")
+    ok("T26 — verrou ECS relu après le délai de stabilisation (09 §2)")
+
+
+# ---------------------------------------------------------------------------
 # Registre
 # ---------------------------------------------------------------------------
 
@@ -680,6 +757,8 @@ TESTS = [
     test_ecs_ne_pilote_pas_le_switch,
     test_appel_unique_par_reussite,
     test_timeout_non_pose_au_demarrage_de_la_tentative,
+    test_reussite_exige_atteinte_cible,
+    test_launcher_relit_verrou_apres_delai,
 ]
 
 if __name__ == "__main__":

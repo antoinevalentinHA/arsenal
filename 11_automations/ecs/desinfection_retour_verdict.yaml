@@ -16,7 +16,9 @@
 #       - dette encore `on`
 #       - verdict `en_cours`
 #       - résumé figé de cycle `mode == 'desinfection'`
-#       - cycle `valide == 'oui'` (preuve thermique gelée)
+#       - cycle `valide == 'oui'` (résumé gelé cohérent : ≥ +0,5 °C)
+#       - ATTEINTE : T° max réelle figée ≥ consigne figée − epsilon
+#         (05 §3.3 ; `valide` seul ne prouve PAS l'atteinte, 11 §3)
 #       - complétion canonique observée (ecs_fin_cycle_signal off→on)
 #
 #  ⏱️ TIMEOUT (T-B, borne canonique existante)
@@ -40,7 +42,9 @@
 #              input_boolean.ecs_cycle_en_cours (discrimine préemption / échéance)
 #              input_select.ecs_desinfection_retour_verdict
 #              input_boolean.ecs_desinfection_retour_due
-#              input_text.ecs_resume_dernier_cycle_fige (mode|valide figés)
+#              input_text.ecs_resume_dernier_cycle_fige (mode|consigne|valide figés)
+#              input_number.ecs_temperature_max_reelle_figee (gel …026)
+#              input_number.ecs_eps_desinfection (epsilon du cycle)
 #     Écrit  : input_select.ecs_desinfection_retour_verdict (reussite/echec/timeout)
 #              input_boolean.ecs_desinfection_retour_due (OFF — UNIQUEMENT sur reussite)
 #
@@ -98,12 +102,22 @@
                 parts: "{{ (resume | string).split('|') }}"
                 mode_fige: "{{ parts[1] if (parts | length >= 6) else '' }}"
                 valide_fige: "{{ parts[5] if (parts | length >= 6) else '' }}"
+                # Preuve d'atteinte (05 §3.3). Fail-safe : toute valeur non
+                # numérique ou nulle ⇒ atteinte non prouvée ⇒ `echec`.
+                atteinte_prouvee: >
+                  {% set cible = parts[2] if (parts | length >= 6) else none %}
+                  {% set tmax = states('input_number.ecs_temperature_max_reelle_figee') %}
+                  {% set eps = states('input_number.ecs_eps_desinfection') %}
+                  {{ is_number(cible) and is_number(tmax) and is_number(eps)
+                     and (cible | float) > 0
+                     and (tmax | float) >= (cible | float) - (eps | float) }}
             - choose:
                 # ✅ Réussite : désinfection valide corrélée → dette consommée
                 - conditions:
                     - condition: template
                       value_template: >
-                        {{ mode_fige == 'desinfection' and valide_fige == 'oui' }}
+                        {{ mode_fige == 'desinfection' and valide_fige == 'oui'
+                           and atteinte_prouvee }}
                   sequence:
                     - action: input_select.select_option
                       target:
@@ -118,7 +132,7 @@
                         name: "ECS Désinfection"
                         message: >
                           ✅ Désinfection retour : réussite corrélée
-                          (désinfection valide + complétion canonique). Dette consommée.
+                          (cible atteinte + complétion canonique). Dette consommée.
                         entity_id: input_select.ecs_desinfection_retour_verdict
 
                     # 🔁 Circulation bouclage 5 min via la primitive EXISTANTE.
@@ -139,11 +153,12 @@
                           tronçons terminaux hors garantie.
                         entity_id: input_boolean.bouclage_ecs_5_minutes_en_cours
 
-                # ❌ Échec : désinfection non valide → dette conservée
+                # ❌ Échec : non valide OU cible non atteinte → dette conservée
                 - conditions:
                     - condition: template
                       value_template: >
-                        {{ mode_fige == 'desinfection' and valide_fige != 'oui' }}
+                        {{ mode_fige == 'desinfection'
+                           and not (valide_fige == 'oui' and atteinte_prouvee) }}
                   sequence:
                     - action: input_select.select_option
                       target:
@@ -154,8 +169,8 @@
                       data:
                         name: "ECS Désinfection"
                         message: >
-                          ❌ Désinfection retour : échec (cycle non valide au gel).
-                          Dette conservée.
+                          ❌ Désinfection retour : échec (cycle non valide au gel
+                          ou cible non atteinte). Dette conservée.
                         entity_id: input_select.ecs_desinfection_retour_verdict
 
                 # 🚫 Complétion étrangère (mode != désinfection) → ignorer,

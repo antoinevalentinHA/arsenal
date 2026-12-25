@@ -695,6 +695,32 @@ s'achève** dans ces 5 minutes (plausible seulement pour un cycle refusé/avort�
 **côté sûr** — un faux `timeout` **conserve** la dette et la réconcilie plus tard, il ne la brûle
 jamais — là où le défaut corrigé rendait la réussite impossible. À trancher avec les preuves terrain.
 
+### 10.15 Alignement sur `05` §3.3 et `09` §2 — atteinte prouvée, verrou relu
+
+> **Origine : audit statique du 2026-12-24. Aucun incident terrain constaté** ; le scénario 1 acquis en
+> L4 (maximum 59,6 °C) reste `reussite` avec le critère ci-dessous.
+
+**Écart A — `valide` tenu pour une preuve d'atteinte.** Le §10.4 corrèle `reussite` sur
+`mode == 'desinfection'` ET `valide == 'oui'`. Or `valide` n'atteste qu'une hausse ≥ 0,5 °C (`11` §3.3) :
+un cycle parti de 45 °C et arrêté à 50 °C était déclaré `reussite` et consommait la dette. `05` §3.3
+exige l'atteinte `≥ cible − epsilon`. *Correctif :* `…033` exige en plus
+`input_number.ecs_temperature_max_reelle_figee ≥ consigne figée − input_number.ecs_eps_desinfection`
+(l'epsilon du cycle lui-même) ; valeur non numérique ⇒ `echec`. **Cette règle prime sur le critère
+`valide == oui` seul écrit aux §10.4, §10.8 et §10.12.**
+
+**Écart B — verrou lu avant le délai, jamais après.** `…021` vérifie `ecs_cycle_en_cours`, attend 5 min
+(chemin `retour`), puis lance. Un cycle démarré entre-temps fait refuser l'appel en silence, tandis que
+`10250000000009` (déclenché par l'appel, non par l'acceptation) réécrit le résumé du cycle étranger en
+`desinfection` : la corrélation du §10.4 est faussée. *Correctif :* verrou relu après le délai ; s'il est
+pris, verdict `en_attente`, dette conservée, réconciliation au prochain `systeme_stable`.
+
+**CI.** T25 (atteinte) et T26 (relecture du verrou) ; 6/6 mutations négatives rouges. Aucun objet, ID ni
+durée nouveaux ; contrats inchangés.
+
+**Non traité ici.** Le défaut résiduel C3 (mode non revérifié après le délai, `VAC-IMP-5` §7) reste à la
+décision du propriétaire. La réécriture du résumé par un appel refusé subsiste pour les autres appelants.
+La preuve terrain d'un `echec` pour cible non atteinte n'existe pas.
+
 ---
 
 *Chantier — Lot 1 livré (#664) ; Lot 2 **runtime livré** (#665). Complément minimal : circulation

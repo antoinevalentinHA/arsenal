@@ -151,6 +151,30 @@
               then:
                 - delay: "00:05:00"
 
+                # 🔒 Le verrou a pu être pris pendant l'attente (chauffe ponctuelle,
+                #    vaisselle…). `script.chauffage_ecs_cycle` refuserait alors
+                #    l'appel en silence, mais 10250000000009 réécrirait quand même
+                #    le résumé du cycle ÉTRANGER en « desinfection » ⇒ corrélation
+                #    faussée. Tentative non démarrée : verdict rendu, dette conservée.
+                - if:
+                    - condition: state
+                      entity_id: input_boolean.ecs_cycle_en_cours
+                      state: "on"
+                  then:
+                    - action: input_select.select_option
+                      target:
+                        entity_id: input_select.ecs_desinfection_retour_verdict
+                      data:
+                        option: "en_attente"
+                    - action: logbook.log
+                      data:
+                        name: "ECS Désinfection"
+                        message: >
+                          ⏸️ Désinfection retour : un autre cycle ECS a démarré pendant
+                          la stabilisation. Tentative non lancée, dette conservée.
+                        entity_id: input_select.ecs_desinfection_retour_verdict
+                    - stop: "Verrou ECS pris pendant la stabilisation post-retour"
+
             # 🚀 Lancement du cycle ECS en mode désinfection
             - action: script.chauffage_ecs_cycle
               data:
