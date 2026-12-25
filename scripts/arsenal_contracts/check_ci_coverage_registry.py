@@ -101,7 +101,15 @@ def check_topology(ac_dir: Path, wf_dir: Path, helpers: set[str], root: Path) ->
     errors: list[str] = []
     checkers = sorted(p.name for p in ac_dir.glob("check_*.py"))
     workflows = sorted(wf_dir.glob("*.yml"))
-    wf_texts = {wf.name: wf.read_text(encoding="utf-8", errors="ignore") for wf in workflows}
+    # Lignes commentées exclues : un checker cité en commentaire n'est pas exécuté.
+    wf_texts = {
+        wf.name: "\n".join(
+            ligne
+            for ligne in wf.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if not ligne.lstrip().startswith("#")
+        )
+        for wf in workflows
+    }
 
     # INTEG-1 : aucun checker orphelin.
     for checker in checkers:

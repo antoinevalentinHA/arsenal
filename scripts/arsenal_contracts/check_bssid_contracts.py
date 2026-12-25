@@ -23,7 +23,14 @@ def ok(label: str) -> None:
 def read(path: Path) -> str:
     if not path.is_file():
         return ""
-    return path.read_text(encoding="utf-8", errors="ignore")
+    texte = path.read_text(encoding="utf-8", errors="ignore")
+    if path.suffix == ".yaml":
+        # Une ligne commentée n'est pas du runtime : elle ne prouve rien.
+        texte = "\n".join(
+            "" if ligne.lstrip().startswith("#") else ligne
+            for ligne in texte.split("\n")
+        )
+    return texte
 
 
 def yaml_files(folder: Path) -> list[Path]:
