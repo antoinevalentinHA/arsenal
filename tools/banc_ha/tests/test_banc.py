@@ -58,3 +58,15 @@ async def test_condition_for_vraie_sur_un_declencheur_for_identique(banc):
     await b.avancer(minutes=5)
     await b.avancer(seconds=1)
     assert sorted(b.journal()) == ["0", "1", "2"]
+
+
+async def test_avancer_ne_s_arrete_jamais_avant_l_instant_vise(banc):
+    """Une microseconde de retard suffit à faire manquer un déclencheur horaire."""
+    b = await banc()
+    for i in range(1, 40):
+        # Échéances à dates irrégulières : chaque pas est arrondi à la microseconde.
+        for k in range(1, 12):
+            b.hass.loop.call_later(k * 1.2345678 + i / 7, lambda: None)
+        fin = b.maintenant + timedelta(seconds=30)
+        await b.avancer(seconds=30)
+        assert b.maintenant >= fin
