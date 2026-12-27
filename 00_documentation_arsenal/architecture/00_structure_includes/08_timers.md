@@ -91,6 +91,29 @@ Le type réel doit être explicité dans l’en-tête du fichier.
 
 ---
 
+## Échéance tombée pendant un arrêt
+
+Un timer dont l'échéance passe pendant un arrêt de Home Assistant est `idle` au
+démarrage. Avec `restore: true`, `timer.finished` est publié avant que les
+automatisations n'écoutent. Sans restauration, il n'est jamais publié. Dans les
+deux cas, l'événement est perdu.
+
+Toute automatisation qui consomme `timer.finished` doit donc avoir une reprise :
+
+- elle s'éveille elle-même au démarrage ;
+- ou une autre automatisation s'éveille au démarrage et relit ce timer.
+
+Forme de référence : déclencheur `input_boolean.systeme_stable` → `on`, puis
+conditions « timer `idle` » et « drapeau encore levé ». La reprise solde l'état
+resté en suspens. Elle ne rejoue pas une commande passée.
+
+[`check_timers_contracts.py`](../../../scripts/arsenal_contracts/check_timers_contracts.py)
+vérifie la présence de cette reprise, pas son efficacité. Une absence assumée y
+est déclarée dans `EXEMPTIONS_REPRISE`, avec son motif. Une exemption devenue
+inutile est signalée sans faire échouer le contrôle.
+
+---
+
 ## Modèle d’en-tête recommandé
 
 ```yaml

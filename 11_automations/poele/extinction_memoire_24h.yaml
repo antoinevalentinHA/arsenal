@@ -6,6 +6,9 @@
 #     la fenêtre de mémoire associée au poêle est terminée
 #     et désactiver la mémoire poele_recent.
 #
+#     Rattrapage à la stabilisation du système : une échéance
+#     tombée pendant un arrêt de HA n'est jamais notifiée.
+#
 #  🏷️ ID : 10100000000002
 # ==========================================================
 
@@ -13,7 +16,7 @@
   alias: "Poele - Extinction mémoire 24h"
   description: >
     Désactive la mémoire poele_recent lorsque le timer 24h
-    arrive à échéance.
+    arrive à échéance, y compris pendant un arrêt de Home Assistant.
 
   mode: single
 
@@ -23,7 +26,18 @@
       event_data:
         entity_id: timer.poele_24h
 
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+
   condition:
+    # ------------------------------------------------------
+    # Un timer encore actif se terminera de lui-même
+    # ------------------------------------------------------
+    - condition: state
+      entity_id: timer.poele_24h
+      state: "idle"
+
     # ------------------------------------------------------
     # La mémoire doit encore être active (garde-fou utile)
     # ------------------------------------------------------
