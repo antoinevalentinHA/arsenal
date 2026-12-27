@@ -9,6 +9,7 @@ Script  : scripts/arsenal_contracts/check_notifications_contracts.py
 
 import re
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import yaml
@@ -385,9 +386,12 @@ def test_titre_mobile_commence_par_emoji() -> None:
 # niveau ferme le chemin ; une branche sœur n'est pas une suite.
 # N'est pas une action : une autre notification, une ligne de journal, une
 # attente, une condition.
-# Limites : un script appelé qui notifie lui-même n'est pas suivi ; un service
-# notify désigné par un gabarit n'est pas reconnu (canal central et commandes
-# mobiles seulement).
+# Un script appelé qui notifie arrête lui aussi l'appelant : son appel compte
+# comme une notification, quel que soit le nombre de scripts intermédiaires.
+# Une notification détachée (`script.turn_on`) n'arrête rien : elle peut précéder
+# une action.
+# Limite : un service notify désigné par un gabarit n'est pas reconnu (canal
+# central et commandes mobiles seulement).
 # ---------------------------------------------------------------------------
 
 NOTIFICATION_MOBILE = re.compile(r"^(script\.notification_envoyer\w*|notify\.\w+)$")
@@ -403,6 +407,8 @@ DEROGATIONS_ORDRE = {
         "action manuelle : prévenir tant que la box est alimentée",
     ("10_scripts/ecs/vaisselle/vaisselle_bouclage.yaml", "lancer_vaisselle_et_bouclage"):
         "annonce du départ, 30 min au plus avant le bouclage",
+    ("11_automations/system/batteries/notification.yaml", "10120000000001"):
+        "le verrou du jour atteste un envoi : un envoi manqué reste à refaire",
 }
 
 
@@ -433,6 +439,17 @@ def _service(etape: dict) -> str | None:
     return None
 
 
+def _detachee(etape: dict) -> bool:
+    """Notification lancée par `script.turn_on` : son échec n'arrête pas la séquence."""
+    if _service(etape) != "script.turn_on":
+        return False
+    cibles = _liste(etape.get("entity_id"))
+    for cle in ("target", "data"):
+        if isinstance(etape.get(cle), dict):
+            cibles += _liste(etape[cle].get("entity_id"))
+    return bool(cibles) and all(NOTIFICATION_MOBILE.match(str(c)) for c in cibles)
+
+
 def _branches(etape: dict):
     """Séquences contenues dans une étape."""
     for choix in _liste(etape.get("choose")):
@@ -453,7 +470,7 @@ def _actions(sequence: list) -> list[str]:
         if not isinstance(etape, dict):
             continue
         service = _service(etape)
-        if service and not SANS_EFFET.match(service):
+        if service and not SANS_EFFET.match(service) and not _detachee(etape):
             trouvees.append(service)
         if "event" in etape:
             trouvees.append(f"event {etape['event']}")
@@ -462,8 +479,29 @@ def _actions(sequence: list) -> list[str]:
     return trouvees
 
 
-def notifications_et_suites(sequence: list, apres: list[str]):
-    """(ligne, actions encore atteignables) pour chaque notification mobile."""
+def _services(sequence: list):
+    """Services appelés par une séquence, branches comprises."""
+    for etape in sequence:
+        if isinstance(etape, dict):
+            yield _service(etape) or ""
+            for branche in _branches(etape):
+                yield from _services(branche)
+
+
+def scripts_qui_notifient(sequences: dict[str, list]) -> set[str]:
+    """Scripts dont l'exécution passe par une notification bloquante."""
+    appels = {f"script.{nom}": set(_services(seq)) for nom, seq in sequences.items()}
+    relais: set[str] = set()
+    while nouveaux := {
+        nom for nom, services in appels.items()
+        if nom not in relais and any(NOTIFICATION_MOBILE.match(s) or s in relais for s in services)
+    }:
+        relais |= nouveaux
+    return relais
+
+
+def notifications_et_suites(sequence: list, apres: list[str], relais: set[str]):
+    """(ligne, service, actions encore atteignables) pour chaque notification."""
     for rang, etape in enumerate(sequence):
         if not isinstance(etape, dict):
             continue
@@ -474,11 +512,14 @@ def notifications_et_suites(sequence: list, apres: list[str]):
                 break
             reste.append(suivante)
         suite = _actions(reste) + ([] if ferme else apres)
-        if NOTIFICATION_MOBILE.match(_service(etape) or ""):
-            yield etape["__ligne__"], suite
+        service = _service(etape) or ""
+        if NOTIFICATION_MOBILE.match(service) or service in relais:
+            yield etape["__ligne__"], service, suite
+        elif _detachee(etape):
+            yield etape["__ligne__"], service, []
         for branche in _branches(etape):
             tour_suivant = _actions(branche) if "repeat" in etape else []
-            yield from notifications_et_suites(branche, tour_suivant + suite)
+            yield from notifications_et_suites(branche, tour_suivant + suite, relais)
 
 
 def _blocs(document):
@@ -493,14 +534,14 @@ def _blocs(document):
                 yield nom, _liste(bloc.get("sequence"))
 
 
-def ecarts_ordre(contenu: str) -> tuple[int, dict[str, list[tuple[int, list[str]]]]]:
-    """(notifications vues, {bloc: [(ligne, actions qui suivent)]})."""
+def ecarts_ordre(contenu: str, relais: set[str]) -> tuple[int, dict[str, list[tuple[int, str, list[str]]]]]:
+    """(notifications vues, {bloc: [(ligne, service, actions qui suivent)]})."""
     vues, ecarts = 0, {}
     for nom, sequence in _blocs(yaml.load(contenu, _Loader)):
-        for ligne, suite in notifications_et_suites(sequence, []):
-            vues += 1
+        for ligne, service, suite in notifications_et_suites(sequence, [], relais):
+            vues += service not in relais
             if suite:
-                ecarts.setdefault(nom, []).append((ligne, list(dict.fromkeys(suite))))
+                ecarts.setdefault(nom, []).append((ligne, service, list(dict.fromkeys(suite))))
     return vues, ecarts
 
 
@@ -509,11 +550,17 @@ def test_agir_puis_notifier() -> None:
     files = yaml_files(DIR_AUTOMATIONS, DIR_SCRIPTS)
     total = 0
 
+    sequences = {}
+    for path in yaml_files(DIR_SCRIPTS):
+        with suppress(yaml.YAMLError):  # fichier illisible : signalé ci-dessous
+            sequences.update(_blocs(yaml.load(read(path), _Loader)))
+    relais = scripts_qui_notifient(sequences)
+
     for path in files:
         content = read(path)
         rel = path.relative_to(REPO_ROOT).as_posix()
         try:
-            vues, ecarts = ecarts_ordre(content)
+            vues, ecarts = ecarts_ordre(content, relais)
         except yaml.YAMLError as err:
             violations.append(f"{rel} : YAML illisible ({err})")
             continue
@@ -528,9 +575,9 @@ def test_agir_puis_notifier() -> None:
             if (rel, bloc) in DEROGATIONS_ORDRE:
                 derogations_vues.add((rel, bloc))
                 continue
-            for ligne, suite in trouvees:
+            for ligne, service, suite in trouvees:
                 violations.append(
-                    f"{rel}:{ligne} ({bloc}) : notification suivie de {', '.join(suite)}"
+                    f"{rel}:{ligne} ({bloc}) : notification par {service}, suivie de {', '.join(suite)}"
                 )
 
     for rel, bloc in sorted(set(DEROGATIONS_ORDRE) - derogations_vues):
@@ -542,7 +589,7 @@ def test_agir_puis_notifier() -> None:
     else:
         print(
             f"✔ T7 — Aucune action après une notification mobile "
-            f"({total} notifications, {len(files)} fichiers, "
+            f"({total} notifications, {len(relais)} scripts qui notifient, {len(files)} fichiers, "
             f"{len(DEROGATIONS_ORDRE)} dérogations)"
         )
 
@@ -551,6 +598,7 @@ def selftest() -> int:
     """T7 sur des séquences types : (nom, étapes, écart attendu)."""
     n = "{action: script.notification_envoyer}"
     a = "{action: timer.start}"
+    d = "{action: script.turn_on, target: {entity_id: script.notification_envoyer}}"
     cas = [
         ("action puis notification", f"[{a}, {n}]", False),
         ("notification puis action", f"[{n}, {a}]", True),
@@ -574,11 +622,25 @@ def selftest() -> int:
         ("tour suivant d'une boucle", f"[{{repeat: {{count: 2, sequence: [{a}, {n}]}}}}]", True),
         ("branches parallèles", f"[{{parallel: [{n}, {{sequence: [{a}]}}]}}]", False),
         ("parallel puis suite", f"[{{parallel: [{n}]}}, {a}]", True),
+        ("script qui notifie, puis action", f"[{{action: script.alerter}}, {a}]", True),
+        ("deux scripts intermédiaires", f"[{{action: script.relayer}}, {a}]", True),
+        ("action, puis script qui notifie", f"[{a}, {{action: script.alerter}}]", False),
+        ("script qui ne notifie pas", f"[{{action: script.armer}}, {a}]", False),
+        ("script à alerte détachée", f"[{{action: script.detacher}}, {a}]", False),
+        ("notification détachée", f"[{d}, {a}]", False),
+        ("notification détachée ensuite", f"[{n}, {d}]", False),
+        ("autre script détaché ensuite",
+         f"[{n}, {{action: script.turn_on, target: {{entity_id: script.armer}}}}]", True),
+        ("cible mixte ensuite", f"[{n}, {{action: script.turn_on, target: {{entity_id: "
+                                f"[script.notification_envoyer, script.armer]}}}}]", True),
     ]
+    relais = scripts_qui_notifient({nom: yaml.load(etapes, _Loader) for nom, etapes in {
+        "alerter": f"[{{if: [], then: [{n}]}}]", "relayer": "[{action: script.alerter}]",
+        "armer": f"[{a}]", "detacher": f"[{d}]"}.items()})
     echecs = []
     for nom, etapes, attendu in cas:
         for forme in (f"- {{id: '1', action: {etapes}}}", f"s: {{sequence: {etapes}}}"):
-            if bool(ecarts_ordre(forme)[1]) != attendu:
+            if bool(ecarts_ordre(forme, relais)[1]) != attendu:
                 echecs.append(f"{nom} — {forme}")
     for e in echecs:
         print(f"  • selftest T7 : {e}")

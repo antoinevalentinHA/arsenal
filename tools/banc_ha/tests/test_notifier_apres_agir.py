@@ -205,21 +205,35 @@ async def test_correlation_ecs_liberee(banc, cas):
 # --- Session d'arrosage -----------------------------------------------------
 
 STATION = "switch.rain_bird_bat_bt_2_e9a3_station_1"
+PONT = "binary_sensor.rain_bird_pont_donnees_disponibles"
+VERDICT = "input_text.arrosage_session_verdict"
+SOURCES_ARROSAGE = {
+    STATION: "off", PONT: "on", "sensor.rain_bird_bat_bt_2_e9a3_active_station": "Idle",
+    "sensor.arrosage_modulation_duree_applicable": "10",
+    "binary_sensor.arrosage_rain_bird_preconditions_runtime": "on"}
+NON_CONFIRME = "💧 Arrosage – Station 1 démarrage non confirmé"
 
 
-@pytest.mark.parametrize("cas", TOUS)
-async def test_verdict_arrosage_pose(banc, cas):
-    """Démarrage non prouvé : la session ne reste pas « ouverte »."""
+def _tolerer_envoi_manque(b):
+    """Une alerte détachée qui échoue laisse une erreur au journal : attendue ici."""
+    boucle, suite = b.hass.loop, b.hass.loop.get_exception_handler()
+    boucle.set_exception_handler(
+        lambda b_, c: None if isinstance(c.get("exception"), HomeAssistantError) else suite(b_, c))
+
+
+async def _arroser(banc, cas, demarrage):
+    """Lance la station 1 avec le vrai arrêt supervisé ; `demarrage` : effet de la commande."""
     b = await banc(
-        automatisations=[],
-        scripts=["arrosage_rain_bird_station_1_courte_supervisee", "notification_envoyer"],
-        etats={STATION: "off", "sensor.rain_bird_bat_bt_2_e9a3_active_station": "Idle",
-               "sensor.arrosage_modulation_duree_applicable": "10",
-               "binary_sensor.rain_bird_pont_donnees_disponibles": "on",
-               "binary_sensor.arrosage_rain_bird_preconditions_runtime": "on"})
+        automatisations=["10270000000006"],
+        scripts=["arrosage_rain_bird_station_1_courte_supervisee",
+                 "arrosage_rain_bird_stop_supervise", "notification_envoyer"],
+        etats=SOURCES_ARROSAGE)
     await _telephone(b, cas)
+    if cas != "recu":
+        _tolerer_envoi_manque(b)
     b.simuler("number.set_value")
-    b.simuler("script.arrosage_rain_bird_stop_supervise")
+    b.simuler("button.press")
+    b.simuler("switch.turn_on", lambda _appel: b.etat(*demarrage))
     await b.appeler("input_number.set_value", {
         "entity_id": "input_number.arrosage_rainbird_station_1_duree_minutes", "value": 10})
 
@@ -229,9 +243,56 @@ async def test_verdict_arrosage_pose(banc, cas):
                 "script", "arrosage_rain_bird_station_1_courte_supervisee", blocking=True)
 
     b.hass.async_create_task(lancer())
+    return b
+
+
+@pytest.mark.parametrize("cas", TOUS)
+@pytest.mark.parametrize("demarrage, essais, alertes", [
+    ((STATION, "off"), 1, []),
+    ((PONT, "off"), 0, ["💧 Arrosage – Stop Rain Bird impossible"]),
+    ((STATION, "unavailable"), 3, ["💧 Arrosage – Stop Rain Bird non confirmé"]),
+], ids=["arret_confirme", "pont_perdu", "arret_non_confirme"])
+async def test_verdict_arrosage_pose(banc, cas, demarrage, essais, alertes):
+    """Démarrage non prouvé : verdict posé, et jamais réécrit en clôture nominale."""
+    b = await _arroser(banc, cas, demarrage)
     await b.avancer(minutes=1)
     assert b.compte("switch.turn_on", entity_id=STATION) == 1
-    assert b.compte("script.arrosage_rain_bird_stop_supervise") == 1
-    assert b.lire("input_text.arrosage_session_verdict") == "demarrage_non_confirme"
+    assert b.compte("button.press") == essais
+    assert b.lire(VERDICT) == "demarrage_non_confirme"
     if cas == "recu":
-        assert _titres(b) == ["💧 Arrosage – Station 1 démarrage non confirmé"]
+        assert _titres(b) == [*alertes, NON_CONFIRME]
+    await b.avancer(minutes=20)
+    assert b.lire(VERDICT) == "demarrage_non_confirme"
+
+
+@pytest.mark.parametrize("cas", TOUS)
+async def test_fin_de_session_non_prouvee(banc, cas):
+    """À l'échéance, un arrêt non prouvé est marqué incertain, puis retenté et soldé."""
+    b = await _arroser(banc, cas, (STATION, "on"))
+    await b.avancer(minutes=5)
+    assert b.lire(VERDICT) == "ouverte"
+    b.etat(STATION, "unavailable")
+    await b.avancer(minutes=6)
+    assert b.lire(VERDICT) == "stop_incertain"
+    b.simuler("button.press", lambda _appel: b.etat(STATION, "off"))
+    await b.avancer(minutes=6)
+    assert (b.lire(STATION), b.lire(VERDICT)) == ("off", "close_watchdog")
+
+
+@pytest.mark.parametrize("interruption", ["redemarrage", "erreur"])
+async def test_eau_coupee_apres_un_arret_interrompu(banc, interruption):
+    """Le verdict final vient après l'arrêt : interrompu, celui-ci est refait à l'échéance."""
+    def en_erreur(_appel):
+        b.etat(STATION, "on")  # la vanne s'ouvre en retard
+        raise HomeAssistantError("pont en erreur")
+
+    b = await _arroser(banc, "recu", (STATION, "unavailable"))
+    b.simuler("button.press", en_erreur if interruption == "erreur" else None)
+    await b.avancer(seconds=20)
+    if interruption == "redemarrage":
+        await b.redemarrer(arret=timedelta(minutes=1), etats={**SOURCES_ARROSAGE, STATION: "on"})
+        b.simuler(TELEPHONE)
+    assert (b.lire(STATION), b.lire(VERDICT)) == ("on", "ouverte")
+    b.simuler("button.press", lambda _appel: b.etat(STATION, "off"))
+    await b.avancer(minutes=20)
+    assert (b.lire(STATION), b.lire(VERDICT)) == ("off", "close_nominale")

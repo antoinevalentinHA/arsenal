@@ -763,15 +763,20 @@ Règles :
 Peuvent suivre une notification mobile : une autre notification, une ligne de
 journal, une attente, un `stop`.
 
+Appeler un script qui notifie revient à notifier : son échec arrête aussi
+l’appelant. Si l’appelant doit agir ensuite, le script appelé **détache** sa
+notification : `script.turn_on` vers `script.notification_envoyer`, champs sous
+`data.variables`. Son échec n’arrête alors rien, mais rien ne garantit qu’elle
+parte avant l’action suivante.
+
 Une notification qui doit précéder l’action est une **dérogation**, déclarée avec
 son motif dans `check_notifications_contracts.py` (règle T7) :
 
-| Script | Motif |
+| Bloc | Motif |
 |---|---|
 | `script.redemarrer_box` | action manuelle : prévenir tant que la box est alimentée |
 | `script.lancer_vaisselle_et_bouclage` | annonce du départ, 30 min au plus avant le bouclage |
-
-Limite du contrôle : il ne suit pas un script appelé qui notifie lui-même.
+| `10120000000001` (batteries faibles) | le verrou du jour atteste un envoi : un envoi manqué reste à refaire |
 
 ---
 
