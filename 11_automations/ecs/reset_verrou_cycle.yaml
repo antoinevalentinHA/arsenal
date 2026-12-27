@@ -1,9 +1,10 @@
 # ==========================================================
-#  AUTOMATION : ECS – Reset verrou au demarrage si consigne deja a 10
+#  AUTOMATION : ECS – Reset verrou au démarrage
 #  ----------------------------------------------------------
 #  🧠 Rôle :
 #     Éviter qu’un verrou ECS reste bloqué actif après un
-#     redémarrage de Home Assistant si la consigne ECS est déjà abaissée.
+#     redémarrage de Home Assistant : si la consigne ECS est déjà abaissée,
+#     ou si le watchdog du cycle a expiré pendant l’arrêt.
 #
 #  💡 Avantages :
 #     - Suppression automatique des états incohérents
@@ -11,10 +12,13 @@
 #     - Diagnostic clair via notification
 #
 #  ⚙️ Comportement :
-#     - Au démarrage HA :
-#       si “cycle en cours” = ON
-#       ET que la consigne ECS = 10 °C
-#       → remise du verrou à OFF + notification
+#     Au démarrage HA, si “cycle en cours” = ON, un seul des deux cas :
+#     1. consigne ECS = 10 °C et ballon froid
+#        → remise du verrou à OFF + notification
+#     2. sinon, watchdog inactif et aucun cycle en exécution
+#        (contrat 06 §4.3 : échéance passée pendant l’arrêt)
+#        → retour à 10 °C demandé, PUIS fermeture de session + notification
+#     Watchdog encore actif : rien ici, il soldera le cycle lui-même.
 #
 #  ✅ Compatibilité : Home Assistant 2024.8+
 # ==========================================================
@@ -23,7 +27,8 @@
   alias: "ECS - Gardien verrou"
   description: >
     Débloque automatiquement l'input_boolean.ecs_cycle_en_cours si Home Assistant
-    redémarre avec la consigne ECS déjà rabaissée (10°C). Évite les blocages fantômes.
+    redémarre avec la consigne ECS déjà rabaissée (10°C), ou si le watchdog du
+    cycle a expiré pendant l'arrêt. Évite les blocages fantômes.
   mode: single
 
   # ======================================================
@@ -35,44 +40,91 @@
       to: "on"
 
   # ======================================================
-  # ✅ Conditions — Verrou actif + consigne basse déjà présente
+  # ✅ Condition — Verrou actif
   # ======================================================
   condition:
     - condition: state
       entity_id: input_boolean.ecs_cycle_en_cours
       state: "on"
-    - condition: template
-      # Condition thermique de libération (I-SEC-5, contrat
-      # sensor_ecs_temperature_ballon_securisee.md §8.3) : évaluable UNIQUEMENT si
-      # la température ET la consigne sont réellement numériques. Aucune valeur
-      # inconnue/indisponible/vide n'est convertie en faux « froid » (aucun
-      # float(0)/int(0)). Une température numérique `provenance: retenue` (dernière
-      # mesure réelle non fraîche) reste évaluable — le verrou n'exige pas de
-      # mesure fraîche (limite consignée au chantier C24).
-      value_template: >
-        {% set consigne = states('sensor.ecs_consigne_chaudiere_securisee') %}
-        {% set t_cuve = states('sensor.ecs_temperature_ballon_securisee') %}
-        {% if (consigne | is_number) and (t_cuve | is_number) %}
-          {{ (consigne | float) <= 10 and (t_cuve | float) < 30 }}
-        {% else %}
-          false
-        {% endif %}
 
   # ======================================================
-  # 🔄 Actions — Déblocage immédiat + notification
+  # 🔄 Actions — Déblocage + notification
   # ======================================================
   action:
-    - service: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.ecs_cycle_en_cours
+    - choose:
+        # --------------------------------------------------
+        # 1. Consigne basse déjà présente
+        # --------------------------------------------------
+        - conditions:
+            - condition: template
+              # Condition thermique de libération (I-SEC-5, contrat
+              # sensor_ecs_temperature_ballon_securisee.md §8.3) : évaluable UNIQUEMENT si
+              # la température ET la consigne sont réellement numériques. Aucune valeur
+              # inconnue/indisponible/vide n'est convertie en faux « froid » (aucun
+              # float(0)/int(0)). Une température numérique `provenance: retenue` (dernière
+              # mesure réelle non fraîche) reste évaluable — le verrou n'exige pas de
+              # mesure fraîche (limite consignée au chantier C24).
+              value_template: >
+                {% set consigne = states('sensor.ecs_consigne_chaudiere_securisee') %}
+                {% set t_cuve = states('sensor.ecs_temperature_ballon_securisee') %}
+                {% if (consigne | is_number) and (t_cuve | is_number) %}
+                  {{ (consigne | float) <= 10 and (t_cuve | float) < 30 }}
+                {% else %}
+                  false
+                {% endif %}
+          sequence:
+            - service: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.ecs_cycle_en_cours
 
-    # Notification ÉVÉNEMENTIELLE (déblocage ponctuel au démarrage) → canal mobile.
-    # Décrit une action passée : ce n'est pas un état durable, donc pas de
-    # persistant (audit Notifications, NOTIF-06 — événement déguisé).
-    - service: script.notification_envoyer
-      data:
-        cible: input_text.telephone_parent_1_notify
-        titre: "🔄 ECS – Verrou cycle levé"
-        message: >
-          Verrou cycle ECS levé automatiquement au démarrage
-          (consigne déjà à 10 °C). Un nouveau cycle est possible.
+            # Notification ÉVÉNEMENTIELLE (déblocage ponctuel au démarrage) → canal mobile.
+            # Décrit une action passée : ce n'est pas un état durable, donc pas de
+            # persistant (audit Notifications, NOTIF-06 — événement déguisé).
+            - service: script.notification_envoyer
+              data:
+                cible: input_text.telephone_parent_1_notify
+                titre: "🔄 ECS – Verrou cycle levé"
+                message: >
+                  Verrou cycle ECS levé automatiquement au démarrage
+                  (consigne déjà à 10 °C). Un nouveau cycle est possible.
+
+        # --------------------------------------------------
+        # 2. Watchdog expiré pendant l'arrêt (contrat 06 §4.3)
+        # --------------------------------------------------
+        # `timer.finished` n'a été reçu par personne : 10250000000008 ne
+        # partira plus. Les 30 s laissent finir un watchdog qui vient
+        # d'expirer normalement (3 s + 15 s d'attente d'ACK).
+        - conditions:
+            - condition: state
+              entity_id: timer.ecs_cycle_watchdog
+              state: "idle"
+              for: "00:00:30"
+            - condition: state
+              entity_id: script.chauffage_ecs_cycle
+              state: "off"
+          sequence:
+            - variables:
+                ack_precedent: "{{ states('sensor.boiler_ack_dhw_set_setpoint_request_id') }}"
+
+            # Rabaisser AVANT de libérer. Un échec ne retient pas le verrou.
+            - action: script.ecs_appliquer_consigne_bridge
+              continue_on_error: true
+              data:
+                target_temp: 10
+
+            - action: script.ecs_cycle_session_close
+
+            # Le rabaissement n'est annoncé que sur un ACK de cette commande.
+            - action: script.notification_envoyer
+              data:
+                cible: input_text.telephone_parent_1_notify
+                titre: "🔄 ECS – Cycle interrompu clos"
+                message: >
+                  Cycle ECS interrompu par un arrêt de Home Assistant : verrou levé.
+                  {% if is_state('sensor.boiler_ack_dhw_set_setpoint_status', 'applied')
+                        and states('sensor.boiler_ack_dhw_set_setpoint_request_id') != ack_precedent %}
+                  Retour à 10 °C confirmé par la chaudière.
+                  {% else %}
+                  Retour à 10 °C non confirmé par la chaudière.
+                  Consigne lue : {{ states('sensor.boiler_dhw_setpoint') }}.
+                  {% endif %}

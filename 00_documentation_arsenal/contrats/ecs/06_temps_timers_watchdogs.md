@@ -84,6 +84,31 @@ Ils définissent :
 
 ---
 
+### 4.3 Échéance passée pendant un arrêt de Home Assistant
+
+Si le watchdog arrive à échéance pendant que Home Assistant est arrêté, son
+événement `timer.finished` est perdu : au redémarrage, le timer est `idle`, le
+verrou est restauré à `on` et la procédure terminale ne part pas.
+
+L'invariant du §4.2 reste dû. Il est honoré à la stabilisation du système, par
+l'automation `10250000000022` (`11_automations/ecs/reset_verrou_cycle.yaml`) :
+
+- **conditions** : verrou `on` et non déjà levé par la condition thermique de
+  cette automation, watchdog `idle` depuis au moins 30 s, et
+  `script.chauffage_ecs_cycle` à `off` ;
+- **ordre** : retour à 10 °C demandé au bridge, **puis** fermeture de session
+  (`ecs_cycle_session_close`) ;
+- **échec du rabaissement** : il ne retient pas le verrou, comme à l'expiration
+  normale ; la consigne relève alors des gardiens hors cycle (`07`) ;
+- **notification** : le rabaissement n'est annoncé que s'il est confirmé par
+  l'ACK de cette commande.
+
+Ce filet ne dépend d'aucune température. Un watchdog encore actif, ou qui vient
+d'expirer, garde la main : le filet ne fait rien. L'automation du watchdog
+(`10250000000008`) n'est pas modifiée.
+
+---
+
 ## 5. Timer de bouclage ECS
 
 ### 5.1 Rôle
