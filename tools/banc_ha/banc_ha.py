@@ -303,8 +303,10 @@ class Banc:
 
     async def avancer(self, duree: timedelta | None = None, *, pas_max: float = 60.0, **kw) -> None:
         """Avance l'horloge d'échéance en échéance (aucune expiration sautée)."""
-        reste = (duree or timedelta(**kw)).total_seconds()
-        while reste > 1e-6:
+        # Instant visé, et non durée restante : des pas flottants cumulés
+        # s'arrêteraient parfois une microseconde trop tôt.
+        fin = self.maintenant + (duree or timedelta(**kw))
+        while (reste := (fin - self.maintenant).total_seconds()) > 0:
             prochain = min(
                 (h.when() - self.hass.loop.time()
                  for h in get_scheduled_timer_handles(self.hass.loop) if not h.cancelled()),
@@ -319,7 +321,6 @@ class Banc:
             # Variante exacte : l'autre fait partir les échéances 0,5 s en avance.
             async_fire_time_changed_exact(self.hass)
             await self.stabiliser()
-            reste -= pas
 
     # -- incidents de plateforme ------------------------------------------
     async def recharger(self, domaine: str, *, modifies: Iterable[str] | str = ()) -> None:
