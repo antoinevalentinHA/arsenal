@@ -28,7 +28,10 @@
 # Évolution v2.9 : la règle « durée minimale illisible → descente suspendue » est
 # inscrite au §8.3. Elle était décidée depuis L7.7
 # (`audits/04_chantiers/vmc/realisation_l77_ui_integrite_ci_vmc.md` §5) mais sans
-# effet : la descente partait aussitôt, sans délai. Aucune autre règle modifiée.
+# effet : la descente partait aussitôt, sans délai. Deux précisions l'accompagnent :
+# la descente suspendue reprend au retour de la durée, pour le temps restant
+# (§8.3) ; la descente manuelle est immédiate même si la décision valait déjà
+# `OFF` (§16.5). Aucune autre règle modifiée.
 #
 # Ce document définit EXHAUSTIVEMENT le comportement attendu
 # du système VMC automatisé, indépendamment de son implémentation
@@ -691,9 +694,13 @@ Elle existe pour protéger le matériel et éviter les commutations rapprochées
   reprend l'autorité, n'est ni différée ni bloquée par ce paramètre ;
 - une durée **illisible** n'est jamais remplacée par une valeur : en régime
   automatique, la descente est **suspendue** et la vitesse courante conservée.
-  `binary_sensor.parametres_invalides_vmc` en expose la cause. La descente est
-  réévaluée à la prochaine transition de la décision, au retour de la cohérence
-  physique ou au démarrage.
+  `binary_sensor.parametres_invalides_vmc` en expose la cause. La suspension
+  prend fin dès que la durée **redevient lisible**, sans attendre une nouvelle
+  transition de la décision ;
+- la durée minimale est comptée **depuis la transition de la décision**. Quand
+  elle redevient lisible, seul le **temps restant** est attendu : la descente est
+  immédiate s'il est écoulé. Après un démarrage avec une durée illisible,
+  l'instant de la transition est perdu : le compte repart du démarrage.
 
 | Niveau | Question |
 |---|---|
@@ -1433,6 +1440,8 @@ Trois niveaux **distincts**, à ne jamais amalgamer :
   descente est **immédiate et inconditionnelle** : la consigne de l'utilisateur,
   qui **reprend l'autorité** (§16.1), n'est ni différée ni bloquée par ce
   paramètre — au même titre que sa consigne **surpasse le veto** sanitaire (§17).
+  Cela vaut aussi quand la décision valait **déjà** `OFF` au moment de la prise
+  manuelle : une descente automatique différée ou suspendue devient immédiate.
   Elle n'est **pas** la protection impérative — celle-ci est le XOR (niveau a),
   **commun aux deux régimes**.
 
