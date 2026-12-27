@@ -75,6 +75,14 @@
             24:00:00
           {% endif %}
 
+    # Cadence armée AVANT la notification : si l'envoi échoue, la
+    # séquence s'arrête, mais le cycle suivant reste programmé.
+    - action: timer.start
+      target:
+        entity_id: timer.reboot_box
+      data:
+        duration: "{{ delai_suivant }}"
+
     - action: script.notification_envoyer
       data:
         cible: input_text.telephone_parent_1_notify
@@ -82,9 +90,3 @@
         message: >
           Redémarrage box effectué.
           Prochaine tentative dans {{ delai_suivant }}.
-
-    - action: timer.start
-      target:
-        entity_id: timer.reboot_box
-      data:
-        duration: "{{ delai_suivant }}"

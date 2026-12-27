@@ -3,11 +3,15 @@
 Arsenal — Validation contractuelle : Notifications
 Contrat (source normative) : 00_documentation_arsenal/contrats/notifications.md
 Script  : scripts/arsenal_contracts/check_notifications_contracts.py
+
+`--selftest` : vérifie T7 sur des séquences types, conformes et fautives.
 """
 
 import re
 import sys
 from pathlib import Path
+
+import yaml
 
 # ---------------------------------------------------------------------------
 # Racine du repo Arsenal
@@ -370,6 +374,219 @@ def test_titre_mobile_commence_par_emoji() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T7 — Agir, puis notifier
+#
+# Invariant (§ Ordre — agir, puis notifier) : dans une séquence, aucune action
+# ne suit une notification mobile. Un service notify absent arrête la séquence,
+# même avec `continue_on_error` : ce qui suit n'est pas exécuté.
+# Méthode : parcours du YAML analysé. Pour chaque notification mobile, relever
+# les étapes encore atteignables dans le même bloc : suite de la séquence,
+# suite des séquences englobantes, tour suivant d'un `repeat`. Un `stop` de même
+# niveau ferme le chemin ; une branche sœur n'est pas une suite.
+# N'est pas une action : une autre notification, une ligne de journal, une
+# attente, une condition.
+# Limites : un script appelé qui notifie lui-même n'est pas suivi ; un service
+# notify désigné par un gabarit n'est pas reconnu (canal central et commandes
+# mobiles seulement).
+# ---------------------------------------------------------------------------
+
+NOTIFICATION_MOBILE = re.compile(r"^(script\.notification_envoyer\w*|notify\.\w+)$")
+SANS_EFFET = re.compile(
+    r"^(script\.notification_envoyer\w*|notify\.\w+|persistent_notification\.\w+"
+    r"|logbook\.log|system_log\.write)$"
+)
+
+# Ordre inverse assumé : (fichier, bloc) → motif. Une dérogation sans objet est
+# un écart.
+DEROGATIONS_ORDRE = {
+    ("10_scripts/system/coupure_internet.yaml", "redemarrer_box"):
+        "action manuelle : prévenir tant que la box est alimentée",
+    ("10_scripts/ecs/vaisselle/vaisselle_bouclage.yaml", "lancer_vaisselle_et_bouclage"):
+        "annonce du départ, 30 min au plus avant le bouclage",
+}
+
+
+class _Loader(yaml.SafeLoader):
+    """YAML Home Assistant : tags opaques, numéro de ligne sur chaque étape."""
+
+
+def _mapping(loader, node):
+    valeur = yaml.SafeLoader.construct_mapping(loader, node, deep=True)
+    valeur["__ligne__"] = node.start_mark.line + 1
+    return valeur
+
+
+_Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+_Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
+
+
+def _liste(valeur) -> list:
+    if valeur is None:
+        return []
+    return valeur if isinstance(valeur, list) else [valeur]
+
+
+def _service(etape: dict) -> str | None:
+    for cle in ("action", "service"):
+        if isinstance(etape.get(cle), str):
+            return etape[cle].strip()
+    return None
+
+
+def _branches(etape: dict):
+    """Séquences contenues dans une étape."""
+    for choix in _liste(etape.get("choose")):
+        yield _liste(choix.get("sequence"))
+    for cle in ("default", "then", "else", "sequence"):
+        if cle in etape:
+            yield _liste(etape[cle])
+    if isinstance(etape.get("repeat"), dict):
+        yield _liste(etape["repeat"].get("sequence"))
+    for branche in _liste(etape.get("parallel")):
+        yield _liste(branche)
+
+
+def _actions(sequence: list) -> list[str]:
+    """Actions utiles d'une séquence, branches comprises."""
+    trouvees = []
+    for etape in sequence:
+        if not isinstance(etape, dict):
+            continue
+        service = _service(etape)
+        if service and not SANS_EFFET.match(service):
+            trouvees.append(service)
+        if "event" in etape:
+            trouvees.append(f"event {etape['event']}")
+        for branche in _branches(etape):
+            trouvees += _actions(branche)
+    return trouvees
+
+
+def notifications_et_suites(sequence: list, apres: list[str]):
+    """(ligne, actions encore atteignables) pour chaque notification mobile."""
+    for rang, etape in enumerate(sequence):
+        if not isinstance(etape, dict):
+            continue
+        reste, ferme = [], False
+        for suivante in sequence[rang + 1:]:
+            if isinstance(suivante, dict) and "stop" in suivante:
+                ferme = True
+                break
+            reste.append(suivante)
+        suite = _actions(reste) + ([] if ferme else apres)
+        if NOTIFICATION_MOBILE.match(_service(etape) or ""):
+            yield etape["__ligne__"], suite
+        for branche in _branches(etape):
+            tour_suivant = _actions(branche) if "repeat" in etape else []
+            yield from notifications_et_suites(branche, tour_suivant + suite)
+
+
+def _blocs(document):
+    """(identifiant, séquence) des automatisations ou scripts d'un fichier."""
+    if isinstance(document, list):
+        for bloc in document:
+            if isinstance(bloc, dict):
+                yield str(bloc.get("id")), _liste(bloc.get("actions", bloc.get("action")))
+    elif isinstance(document, dict):
+        for nom, bloc in document.items():
+            if isinstance(bloc, dict):
+                yield nom, _liste(bloc.get("sequence"))
+
+
+def ecarts_ordre(contenu: str) -> tuple[int, dict[str, list[tuple[int, list[str]]]]]:
+    """(notifications vues, {bloc: [(ligne, actions qui suivent)]})."""
+    vues, ecarts = 0, {}
+    for nom, sequence in _blocs(yaml.load(contenu, _Loader)):
+        for ligne, suite in notifications_et_suites(sequence, []):
+            vues += 1
+            if suite:
+                ecarts.setdefault(nom, []).append((ligne, list(dict.fromkeys(suite))))
+    return vues, ecarts
+
+
+def test_agir_puis_notifier() -> None:
+    violations, derogations_vues = [], set()
+    files = yaml_files(DIR_AUTOMATIONS, DIR_SCRIPTS)
+    total = 0
+
+    for path in files:
+        content = read(path)
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        try:
+            vues, ecarts = ecarts_ordre(content)
+        except yaml.YAMLError as err:
+            violations.append(f"{rel} : YAML illisible ({err})")
+            continue
+        total += vues
+        # Le parcours doit voir au moins les sites d'appel visibles dans le texte.
+        attendues = len(extract_mobile_titre_blocks(content))
+        if vues < attendues:
+            violations.append(
+                f"{rel} : {attendues} notification(s) dans le texte, {vues} vue(s) par le parcours"
+            )
+        for bloc, trouvees in ecarts.items():
+            if (rel, bloc) in DEROGATIONS_ORDRE:
+                derogations_vues.add((rel, bloc))
+                continue
+            for ligne, suite in trouvees:
+                violations.append(
+                    f"{rel}:{ligne} ({bloc}) : notification suivie de {', '.join(suite)}"
+                )
+
+    for rel, bloc in sorted(set(DEROGATIONS_ORDRE) - derogations_vues):
+        violations.append(f"{rel} ({bloc}) : dérogation sans objet, à retirer")
+
+    if violations:
+        for v in violations:
+            ERRORS.append(f"T7 — Agir, puis notifier : {v}")
+    else:
+        print(
+            f"✔ T7 — Aucune action après une notification mobile "
+            f"({total} notifications, {len(files)} fichiers, "
+            f"{len(DEROGATIONS_ORDRE)} dérogations)"
+        )
+
+
+def selftest() -> int:
+    """T7 sur des séquences types : (nom, étapes, écart attendu)."""
+    n = "{action: script.notification_envoyer}"
+    a = "{action: timer.start}"
+    cas = [
+        ("action puis notification", f"[{a}, {n}]", False),
+        ("notification puis action", f"[{n}, {a}]", True),
+        ("continue_on_error ne protège pas",
+         f"[{{action: script.notification_envoyer, continue_on_error: true}}, {a}]", True),
+        ("variante avancée", f"[{{service: script.notification_envoyer_avance}}, {a}]", True),
+        ("service notify direct", f"[{{action: notify.mobile_app_x}}, {a}]", True),
+        ("journal ensuite", f"[{n}, {{action: logbook.log}}]", False),
+        ("deux notifications", f"[{n}, {n}]", False),
+        ("attente ensuite", f"[{n}, {{delay: 5}}]", False),
+        ("événement ensuite", f"[{n}, {{event: x}}]", True),
+        ("stop ferme le chemin", f"[{n}, {{stop: fin}}, {a}]", False),
+        ("stop de branche, action après la branche",
+         f"[{{choose: [{{conditions: [], sequence: [{n}, {{stop: fin}}]}}]}}, {a}]", False),
+        ("branche sans stop, action après la branche",
+         f"[{{choose: [{{conditions: [], sequence: [{n}]}}]}}, {a}]", True),
+        ("branches sœurs",
+         f"[{{choose: [{{conditions: [], sequence: [{n}]}}], default: [{a}]}}]", False),
+        ("then puis suite", f"[{{if: [], then: [{n}], else: []}}, {a}]", True),
+        ("action imbriquée ensuite", f"[{n}, {{if: [], then: [{a}]}}]", True),
+        ("tour suivant d'une boucle", f"[{{repeat: {{count: 2, sequence: [{a}, {n}]}}}}]", True),
+        ("branches parallèles", f"[{{parallel: [{n}, {{sequence: [{a}]}}]}}]", False),
+        ("parallel puis suite", f"[{{parallel: [{n}]}}, {a}]", True),
+    ]
+    echecs = []
+    for nom, etapes, attendu in cas:
+        for forme in (f"- {{id: '1', action: {etapes}}}", f"s: {{sequence: {etapes}}}"):
+            if bool(ecarts_ordre(forme)[1]) != attendu:
+                echecs.append(f"{nom} — {forme}")
+    for e in echecs:
+        print(f"  • selftest T7 : {e}")
+    print("❌ selftest KO" if echecs else f"✅ selftest T7 : {len(cas)} cas, 2 formes")
+    return 1 if echecs else 0
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -380,6 +597,7 @@ TESTS = [
     test_absence_reference_temporelle,
     test_unicite_notification_id,
     test_titre_mobile_commence_par_emoji,
+    test_agir_puis_notifier,
 ]
 
 # ---------------------------------------------------------------------------
@@ -387,6 +605,9 @@ TESTS = [
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        sys.exit(selftest())
+
     print("Arsenal — Validation contractuelle : Notifications (transverse)\n")
 
     for test_fn in TESTS:

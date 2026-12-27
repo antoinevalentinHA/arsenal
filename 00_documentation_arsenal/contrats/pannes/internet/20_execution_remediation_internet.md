@@ -85,6 +85,8 @@ au sein d'une campagne active.
 - La cadence longue commence uniquement après le cycle 2.
 - À partir du cycle 6, la cadence est plafonnée à 24 heures.
 - La cadence de remédiation repose sur un mécanisme unique de temporisation.
+- Le délai avant le cycle suivant est armé avant la notification du cycle :
+  une notification en échec n'interrompt pas la cadence.
 - Aucun nouveau cycle ne peut être déclenché après détection
   du retour à l'état nominal.
 - Toute cadence cesse immédiatement au retour de l'état nominal.

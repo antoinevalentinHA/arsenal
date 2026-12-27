@@ -92,6 +92,14 @@
               target:
                 entity_id: counter.reboot_box_tentatives
 
+            # Cadence armée AVANT la notification : si l'envoi échoue, la
+            # séquence s'arrête, mais le cycle suivant reste programmé.
+            - action: timer.start
+              target:
+                entity_id: timer.reboot_box
+              data:
+                duration: "00:02:00"
+
             - action: script.notification_envoyer
               data:
                 cible: input_text.telephone_parent_1_notify
@@ -99,12 +107,6 @@
                 message: >
                   Premier redémarrage box effectué.
                   Vérification dans 2 minutes.
-
-            - action: timer.start
-              target:
-                entity_id: timer.reboot_box
-              data:
-                duration: "00:02:00"
 
       default:
         - action: input_boolean.turn_off
