@@ -318,8 +318,9 @@ resilience_integration_recover:
     # garde tient toujours, nouveau report. Sans lui, rien ne relançait la
     # chaîne à la levée de la garde : le binaire d'axe reste `on`, donc sans
     # nouvelle transition, et l'intégration restait en panne jusqu'au
-    # redémarrage suivant. Le délai laisse aussi à l'équipement réalimenté le
-    # temps de revenir de lui-même. Un timer déjà actif n'est pas prolongé.
+    # redémarrage suivant. L'échéance peut tomber juste après la levée : c'est
+    # l'épisode secteur, refermé 5 min après le retour du courant, qui laisse à
+    # l'équipement le temps de revenir. Un timer actif n'est pas prolongé.
     - choose:
         # 🛡️ GARDE PANNE SECTEUR
         # Pendant une coupure secteur (coupure_secteur=on) ou tant que l'épisode

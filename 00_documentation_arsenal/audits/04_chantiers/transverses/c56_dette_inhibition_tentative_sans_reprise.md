@@ -57,7 +57,7 @@ La garde arme le timer de backoff de la chaîne pour 10 minutes, puis arrête le
 
 | Option | Verdict |
 |---|---|
-| **Réarmement du timer par le script** | **Retenue.** Un seul point de correction pour les 9 chaînes ; prolonge le bail existant (R-RECOV-4) ; le timer survit au redémarrage et aux rechargements ; vaut pour toute garde future ; laisse à l'équipement réalimenté le temps de revenir seul |
+| **Réarmement du timer par le script** | **Retenue.** Un seul point de correction pour les 9 chaînes ; prolonge le bail existant (R-RECOV-4) ; le timer survit au redémarrage et aux rechargements ; vaut pour toute garde future |
 | Déclencheur sur la retombée de chaque garde | Écartée : 9 automatisations à modifier, une transition par garde, transition perdue si elle survient pendant un arrêt ou un rechargement, tentative immédiate alors que l'équipement redémarre |
 | Automatisation de rattrapage commune | Écartée : seconde chaîne d'action (invariant 4), appelant refusé par R-RECOV-7 |
 
@@ -81,6 +81,7 @@ Le banc couvre les trois cas du §5, les gardes successives, le retour spontané
 ## 8. Déploiement et vérification terrain
 
 - **Application** : mise à jour du clone runtime, puis `script.reload`. Aucun redémarrage, aucune entité nouvelle.
+- **Condition** : déployer en même temps, ou après, la correction de la remise à zéro des chaînes sans axe de fraîcheur (SwitchBot BLE, `homekit_prise_control`). Sans elle, leur compteur ne revient pas à zéro : chaque coupure à retour tardif y ajoute une tentative, et la chaîne se bloque à la cinquième (simulé).
 - **Vérification après déploiement (bloquante pour la clôture)** : `script.resilience_integration_recover` présent et sans erreur au journal après le rechargement.
 - **Vérification fonctionnelle (opportuniste, non bloquante)** : à la prochaine coupure secteur ou WAN de plus de 5 minutes, le timer `*_reload_backoff` des chaînes touchées est actif pendant la garde, compteur à 0, sans notification ; après la levée, l'intégration est revenue seule ou relancée en 10 minutes au plus. La trace de l'automatisation de chaîne porte « Reporté : … ».
 - **Retour arrière** : révoquer le commit, puis `script.reload`. Un timer encore armé expire sans effet nouveau.

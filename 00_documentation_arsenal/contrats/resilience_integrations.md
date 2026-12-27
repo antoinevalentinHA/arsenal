@@ -212,8 +212,11 @@ l'épisode, elles ne le referment pas.
 > rien d'autre ne réveille la chaîne à la levée de la garde. Avant v3.9, trois
 > tentatives se perdaient ainsi jusqu'au redémarrage suivant : l'expiration d'un
 > backoff sous garde, un incident né sous la garde, la reprise au démarrage
-> (R-RECOV-5) quand l'épisode secteur est encore latché. Le délai laisse aussi à
-> l'équipement réalimenté le temps de revenir de lui-même.
+> (R-RECOV-5) quand l'épisode secteur est encore latché.
+>
+> L'échéance peut tomber juste après la levée de la garde : ce délai ne laisse
+> donc pas à l'équipement le temps de revenir seul. Cette marge vient de l'épisode
+> secteur, refermé 5 minutes après le retour du courant.
 
 ---
 
