@@ -150,6 +150,8 @@ Adaptés à la cadence réelle sonde = republisher = 60 s.
 - Sonde et transport : cadence 60 s, tolérance à un cycle raté (120 s), alerte à deux cycles, critique au-delà de cinq cycles ratés.
 - Republisher : sa fraîcheur dépend uniquement de l'ordonnanceur DSM local, donc tolérance plus serrée (un cycle + marge). Un `republisher_age > 180 s` signale quasi certainement un problème republisher local, pas un problème chaîne.
 
+**Mesure absente** : 600 secondes (§7.2). C'est la durée pendant laquelle la connectivité doit rester `off`, sans aucune mesure lisible, pour établir une rupture.
+
 Ces seuils sont **internes à ce contrat**. Ils ne modifient pas les seuils de santé brute de chaîne définis par le contrat chaîne v1.0.
 
 ---
@@ -178,15 +180,19 @@ Dérivé des 3 signaux de chaîne + `binary_sensor.nas_imprimerie_connectivite`.
 |---|---|
 | `ok` | les 3 âges chaîne sous seuil nominal ET connectivité `on` |
 | `degraded` | au moins un âge en zone alerte, connectivité encore `on` |
-| `critical` | au moins un âge > seuil critique OU connectivité `off` |
+| `critical` | au moins un âge > seuil critique OU connectivité `off` avec `sonde_age` lisible OU connectivité `off` depuis au moins 600 s |
 | `unknown` | l'une des entrées de chaîne est `unavailable`, sans rupture établie par une autre |
 
 **Entrée manquante** : un âge absent ne prouve ni la santé ni la rupture.
 
-- Si une autre entrée établit la rupture (âge > seuil critique ou connectivité `off`), l'axe vaut `critical` et `state` vaut `offline`.
+- Si une autre entrée établit la rupture, l'axe vaut `critical` et `state` vaut `offline`. Deux cas pour la connectivité `off` :
+  - `sonde_age` lisible : une mesure existe et elle est trop vieille. La rupture est immédiate.
+  - `sonde_age` indisponible (broker perdu, démarrage) : l'absence de mesure ne vaut rupture qu'après **600 s** de connectivité `off`. Une coupure brève et répétée du broker ne produit donc pas une rafale d'alertes.
 - Sinon, l'axe et `state` valent `unknown`, avec `raison = donnees_incompletes`. Jamais `ok` ni `degraded`.
 
-> Cas type : le fichier source n'arrive plus. Le heartbeat porte `source_file_mtime: null` (I-REPUB-03 du contrat chaîne) et `transport_age` devient `unavailable`. La synthèse vaut `unknown`, puis `offline` dès que la connectivité passe à `off` (180 s sans mesure). La décision d'alerte s'applique alors normalement.
+> Cas type : le fichier source n'arrive plus. Le heartbeat porte `source_file_mtime: null` (I-REPUB-03 du contrat chaîne) et `transport_age` devient `unavailable`. La synthèse vaut `unknown`, puis `offline` dès que la connectivité passe à `off` (180 s sans mesure), car la dernière mesure reste lisible. La décision d'alerte s'applique alors normalement.
+>
+> Broker perdu : la synthèse vaut `unknown`, puis `offline` après 600 s. Avec la confirmation de 2 minutes de la décision d'alerte, l'alerte part 12 à 13 minutes après la coupure. Un redémarrage ou un rechargement des modèles fait repartir les 600 s.
 
 ### 7.3 Axe `vpn`
 
@@ -348,4 +354,4 @@ La synthèse NE DOIT JAMAIS dériver un axe à partir d'une mesure brute si une 
 | 1.0 | 2026-04-24 | Création. Définit la couche de synthèse, 5 axes, enum canonique, raison, priorités, seuils cadence 60 s. |
 | 1.0-validée | 2026-04-24 | Alignement sur la réalité du pipeline : axe UPS en `ONLINE / ON_BATTERY` (+ optionnels). Axes `stockage` et `uptime` ramenés à `unknown` tant qu'aucun `binary_sensor` de décision dédié n'existe. Priorité `ups_low_battery` avant `ups_off`. Entrées mesures métier réduites à ce qui est réellement consommé. |
 | 1.1 | 2026-04-24 | Activation de l'axe stockage via `sensor.nas_imprimerie_stockage_etat`. Production effective de `stockage_bas` et `stockage_critique` dans `raison`, `priorite_active`, `defauts_actifs`. Ajout de l'invariant I-SYNTH-08 (respect des couches). Dépendance explicite au contrat `nas_stockage_decision.md v1.0-durci`. |
-| 1.1.1 | 2026-12-27 | Précision de l'entrée de chaîne manquante (§5.1, §7.2) : la synthèse reste disponible, `offline` si la rupture est établie par une autre entrée, `unknown` sinon. L'implémentation exigeait toutes les entrées de chaîne et rendait la synthèse, donc l'alerte, muette. Enum, seuils, raisons et priorités inchangés. |
+| 1.1.1 | 2026-12-27 | Précision de l'entrée de chaîne manquante (§5.1, §7.2) : la synthèse reste disponible, `offline` si la rupture est établie par une autre entrée, `unknown` sinon. Sans aucune mesure lisible, la connectivité `off` n'établit la rupture qu'après 600 s (§6). L'implémentation exigeait toutes les entrées de chaîne et rendait la synthèse, donc l'alerte, muette. Enum, seuils existants, raisons et priorités inchangés. |

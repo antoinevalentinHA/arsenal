@@ -66,7 +66,10 @@ def _attribut(b, nom):
 async def test_nas_fichier_fige_inchange(banc):
     """Cas déjà couvert : le fichier existe mais n'est plus mis à jour."""
     b = await _nas(banc)
-    await _minutes(b, 20, fichier=_horloge(b) - 10)
+    fige = _horloge(b) - 10
+    await _minutes(b, 6, fichier=fige)
+    assert (b.lire(SYNTHESE), b.lire(ALERTE)) == ("offline", "on"), "délai inchangé"
+    await _minutes(b, 14, fichier=fige)
     assert (b.lire(SYNTHESE), b.lire(ALERTE)) == ("offline", "on")
     await _minutes(b, 3)
     assert (b.lire(SYNTHESE), _titres(b)) == ("ok", [HORS_LIGNE, RETABLI])
@@ -117,7 +120,55 @@ async def test_nas_retour_du_fichier(banc, heartbeat_dabord):
     assert _titres(b) == [HORS_LIGNE] + [RETABLI] * heartbeat_dabord
 
 
-@pytest.mark.parametrize("duree,attendu", [(1, []), (15, [HORS_LIGNE, RETABLI])])
+async def _couper(b, minutes):
+    for entite in (MESURES, HEARTBEAT):
+        await b.poser(entite, "unavailable")
+    await b.avancer(minutes=minutes)
+
+
+@pytest.mark.parametrize("heartbeat_dabord", [True, False])
+async def test_nas_broker_qui_clignote(banc, heartbeat_dabord):
+    """Coupé 3 min, revenu 2 min, pendant 1 h : aucun message."""
+    b = await _nas(banc)
+    for _ in range(12):
+        await _couper(b, 3)
+        assert (b.lire(SYNTHESE), _attribut(b, "raison")) == ("unknown", "donnees_incompletes")
+        await _minutes(b, 2, heartbeat_dabord=heartbeat_dabord)
+        assert b.lire(SYNTHESE) == "ok"
+    assert _titres(b) == []
+
+
+async def test_nas_coupures_longues_repetees(banc):
+    """Limite assumée : chaque coupure confirmée donne une alerte et un rétablissement."""
+    b = await _nas(banc)
+    for _ in range(3):
+        await _couper(b, 15)
+        await _minutes(b, 5, heartbeat_dabord=True)
+    assert _titres(b) == [HORS_LIGNE, RETABLI] * 3
+
+
+@pytest.mark.parametrize("heartbeat,etat,attendu", [
+    ("absent", "unknown", [HORS_LIGNE]),
+    ("ancien", "offline", [HORS_LIGNE, RETABLI]),
+])
+async def test_nas_seules_les_mesures_reviennent(banc, heartbeat, etat, attendu):
+    """Pas de « Rétabli » tant que le heartbeat n'est pas revenu lui aussi."""
+    b = await _nas(banc)
+    ancien = b.hass.states.get(HEARTBEAT)
+    await _couper(b, 15)
+    assert _titres(b) == [HORS_LIGNE]
+    if heartbeat == "ancien":
+        await b.poser(HEARTBEAT, ancien.state, dict(ancien.attributes))
+    for _ in range(5):
+        await _mesures(b)
+        await b.avancer(minutes=1)
+    assert (b.lire(SYNTHESE), _titres(b)) == (etat, [HORS_LIGNE])
+    await _minutes(b, 3, heartbeat_dabord=True)
+    assert (b.lire(SYNTHESE), _titres(b)) == ("ok", attendu)
+
+
+@pytest.mark.parametrize("duree,attendu", [
+    (1, []), (11, []), (15, [HORS_LIGNE, RETABLI])])
 async def test_nas_broker_perdu(banc, duree, attendu):
     """Toutes les sources deviennent muettes, puis reviennent avec leur ancienne valeur."""
     b = await _nas(banc)
@@ -136,6 +187,8 @@ async def test_nas_aucune_mesure_depuis_le_demarrage(banc):
     await b.redemarrer(arret=timedelta(minutes=5),
                        etats={MESURES: "unavailable", HEARTBEAT: "unavailable"})
     b.simuler(ENVOI)
+    await b.avancer(minutes=10)
+    assert (b.lire(SYNTHESE), _titres(b)) == ("unknown", []), "broker lent au démarrage"
     await b.avancer(hours=6)
     assert (b.lire(SYNTHESE), b.lire(ALERTE), _titres(b)) == ("offline", "on", [HORS_LIGNE])
 

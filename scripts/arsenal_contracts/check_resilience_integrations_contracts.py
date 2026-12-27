@@ -1715,7 +1715,10 @@ _NAS_NOMINAL = {
 }
 _NAS_AGES = [_NAS + "sonde_age", _NAS + "transport_age", _NAS + "republisher_age"]
 # (libellé, entrées indisponibles, entrées modifiées, (state, axe_connectivite, raison))
-# Résultat attendu None : synthèse indisponible.
+# Résultat attendu None : synthèse indisponible. `_DEPUIS` : secondes écoulées
+# depuis le dernier changement de la connectivité (1 h par défaut).
+_DEPUIS = "depuis"
+_NAS_PRIORITE = {"nominal": "0", "chaine_rompue": "1", "donnees_incompletes": "2"}
 CAS_SYNTHESE_NAS = [
     ("nominal", [], {}, ("ok", "ok", "nominal")),
     ("âge critique", [], {_NAS + "transport_age": "301"},
@@ -1723,29 +1726,47 @@ CAS_SYNTHESE_NAS = [
     ("fichier source absent, connectivité encore on", [_NAS + "transport_age"], {},
      ("unknown", "unknown", "donnees_incompletes")),
     ("fichier source absent, connectivité off", [_NAS + "transport_age"],
-     {_NAS_CONNECTIVITE: "off", _NAS + "sonde_age": "600"},
+     {_NAS_CONNECTIVITE: "off", _NAS + "sonde_age": "180", _DEPUIS: 0},
+     ("offline", "critical", "chaine_rompue")),
+    ("fichier source figé, connectivité tout juste off", [],
+     {_NAS_CONNECTIVITE: "off", _NAS + "sonde_age": "180", _DEPUIS: 0},
      ("offline", "critical", "chaine_rompue")),
     ("heartbeat muet", [_NAS + "transport_age", _NAS + "republisher_age"], {},
      ("unknown", "unknown", "donnees_incompletes")),
-    ("aucune mesure reçue", [k for k in _NAS_NOMINAL if k != _NAS_CONNECTIVITE],
-     {_NAS_CONNECTIVITE: "off"}, ("offline", "critical", "chaine_rompue")),
+    ("aucune mesure lisible depuis 9 min 59 s",
+     [k for k in _NAS_NOMINAL if k != _NAS_CONNECTIVITE],
+     {_NAS_CONNECTIVITE: "off", _DEPUIS: 599}, ("unknown", "unknown", "donnees_incompletes")),
+    ("aucune mesure lisible depuis 10 min",
+     [k for k in _NAS_NOMINAL if k != _NAS_CONNECTIVITE],
+     {_NAS_CONNECTIVITE: "off", _DEPUIS: 600}, ("offline", "critical", "chaine_rompue")),
     ("connectivité indéterminée", [_NAS_CONNECTIVITE], {},
      ("unknown", "unknown", "donnees_incompletes")),
     ("aucune entrée exploitable", list(_NAS_NOMINAL), {}, None),
 ]
 
 
+class _EtatsNas:
+    """`states(...)` et `states.binary_sensor.….last_changed`, comme dans Home Assistant."""
+
+    def __init__(self, etats, change):
+        self._etats = etats
+        self.binary_sensor = {
+            _NAS_CONNECTIVITE.split(".")[1]: {"last_changed": change}}
+
+    def __call__(self, eid):
+        return self._etats.get(eid, "unknown")
+
+
 def violations_synthese_nas(entite):
+    from datetime import datetime, timedelta, timezone
     env = _environnement_jinja()
+    maintenant = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
     probs = []
     for libelle, absentes, modifs, attendu in CAS_SYNTHESE_NAS:
         etats = {**_NAS_NOMINAL, **modifs, **{e: "unavailable" for e in absentes}}
-
-        def lire(eid, _etats=etats):
-            return _etats.get(eid, "unknown")
-
+        lire = _EtatsNas(etats, maintenant - timedelta(seconds=etats.pop(_DEPUIS, 3600)))
         env.filters["states"] = lire
-        env.globals.update(states=lire, is_number=_est_nombre,
+        env.globals.update(states=lire, is_number=_est_nombre, now=lambda: maintenant,
                            is_state=lambda e, v, _lire=lire: _lire(e) == v)
 
         def rendre(gabarit):
@@ -1758,6 +1779,13 @@ def violations_synthese_nas(entite):
                 obtenu = (rendre(entite.get("state", "")),
                           rendre(attributs.get("axe_connectivite", "")),
                           rendre(attributs.get("raison", "")))
+                priorite = rendre(attributs.get("priorite_active", ""))
+                defauts = _natif(rendre(attributs.get("defauts_actifs", "")))
+                # Les cinq calculs dupliqués du fichier doivent dire la même chose.
+                if (priorite != _NAS_PRIORITE.get(obtenu[2])
+                        or (defauts or ["nominal"])[0] != obtenu[2]):
+                    probs.append(f"{libelle} : raison {obtenu[2]}, mais priorité {priorite} "
+                                 f"et défauts {defauts}")
         except Exception as exc:  # gabarit illisible : non conforme, jamais ignoré
             obtenu = f"rendu impossible ({exc})"
         if obtenu != attendu:
@@ -2270,7 +2298,13 @@ def selftest():
             ("availability", "count > 0", "count == 7"),
             ("state", "elif chaine_unknown or vpn_unknown", "elif vpn_unknown"),
             ("state", "if chaine_critical", "if chaine_critical and not chaine_unknown"),
-            ("axe_connectivite", "or is_state('binary_sensor.nas_imprimerie_connectivite', 'off')", ""),
+            ("axe_connectivite", "or connectivite_rompue", ""),
+            # Attente retirée, raccourcie, ou étendue à une mesure lisible.
+            ("state", ">= 600", ">= 0"),
+            ("raison", ">= 600", ">= 300"),
+            ("priorite_active", ">= 600", ">= 0"),
+            ("defauts_actifs", ">= 600", ">= 0"),
+            ("state", "sonde_age >= 0\n", "false\n"),
             ("raison", "elif sonde_age < 0 or transport_age < 0", "elif sonde_age < 0")):
         mute = {**nas, "attributes": dict(nas["attributes"])}
         porteur = mute if cible in mute else mute["attributes"]
