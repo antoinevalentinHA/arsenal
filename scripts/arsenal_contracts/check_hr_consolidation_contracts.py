@@ -271,8 +271,11 @@ def test_last_changed_not_last_updated() -> None:
 # n'est jamais calculé et le capteur reste indisponible.
 # ---------------------------------------------------------------------------
 
+# Les trois écritures : `.x_source`, `['x_source']`, `.get('x_source')`.
+LECTURE_SOURCE = r"""this\.attributes(?:\.(?!get\b)\w*source\b|\[\s*['"]\w*source['"]\s*\]|\.get\(\s*['"]\w*source['"][^)]*\))"""
+# Un repli vide ou `none` n'en est pas un.
 SOURCE_SANS_REPLI = re.compile(
-    r"this\.attributes\.\w*source\b(?!\s*\|\s*default\(\s*[^)\s])"
+    LECTURE_SOURCE + r"""(?!\s*\|\s*default\(\s*(?!none\b|''|"")[^)\s])""", re.IGNORECASE
 )
 
 
@@ -284,7 +287,7 @@ def test_source_attribut_avec_repli() -> None:
         for numero, ligne in enumerate(read(path).splitlines(), 1):
             if ligne.strip().startswith("#"):
                 continue
-            lectures += len(re.findall(r"this\.attributes\.\w*source\b", ligne))
+            lectures += len(re.findall(LECTURE_SOURCE, ligne))
             if SOURCE_SANS_REPLI.search(ligne):
                 fautes.append(f"{path.relative_to(REPO_ROOT)}:{numero}")
     if not lectures:
