@@ -270,6 +270,10 @@ notifiée que le premier jour. Le rappel réévalue les mêmes conditions. Il
 n'envoie rien si aucune batterie n'est critique, ou si une notification est déjà
 partie dans la journée.
 
+> Borne connue : si une batterie est déjà faible, le rappel de 08:30 consomme la
+> notification du jour. Une seconde batterie qui faiblit ensuite est annoncée au
+> rappel suivant, donc en moins de 24 heures.
+>
 > Borne connue : si Home Assistant est arrêté à 08:30 ou à 00:00, le rappel de
 > ce jour peut manquer. Il reprend au plus tard le lendemain.
 
