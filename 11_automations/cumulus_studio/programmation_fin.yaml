@@ -22,6 +22,9 @@
 #     - Vérification du cadre de validité :
 #         • programmation ECS toujours active
 #         • date du jour = date de fin programmée
+#     - Rattrapage au démarrage de Home Assistant : une échéance passée
+#       pendant un arrêt clôt le séjour dès la stabilisation. La
+#       programmation encore active prouve que la clôture n'a pas eu lieu.
 #     - Délégation intégrale de l’action
 #       au script métier fiabilisé
 #     - Désactivation automatique de la programmation
@@ -69,10 +72,18 @@
     Passe le chauffe-eau en OFF et réactive le mode absence
     à 23:55 le jour de fin programmé, en déclenchant le
     script fiabilisé `ecs_petite_maison_arret_absence`.
+    Rattrape l'échéance au démarrage si elle a été manquée.
 
   trigger:
     - platform: time
       at: "23:55:00"
+      id: echeance
+
+    # Échéance passée pendant un arrêt de Home Assistant.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      id: rattrapage
 
   condition:
     ########################################################
@@ -84,10 +95,21 @@
 
     ########################################################
     # ✅ Date actuelle = date de fin programmée
+    #    Rattrapage : jour de fin à 23:55 déjà passé. Un début postérieur à
+    #    la fin signale une fenêtre en cours de saisie : abstention.
     ########################################################
     - condition: template
       value_template: >
-        {{ now().date() == (states('input_datetime.fin_ecs_petite_maison_programmee') | as_datetime).date() }}
+        {% set debut = states('input_datetime.debut_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set fin = states('input_datetime.fin_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% if fin is none %}
+          false
+        {% elif trigger.id == 'rattrapage' %}
+          {{ debut is not none and debut.date() <= fin.date()
+             and now().strftime('%Y-%m-%d %H:%M') >= fin.strftime('%Y-%m-%d') ~ ' 23:55' }}
+        {% else %}
+          {{ now().date() == fin.date() }}
+        {% endif %}
 
   action:
     ########################################################

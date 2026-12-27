@@ -83,6 +83,10 @@ Aucun autre état ECS n’est reconnu contractuellement.
 - La planification ECS repose sur :
   - une **autorisation explicite**,
   - une **fenêtre calendaire bornée** (date début / date fin).
+- La borne de fin est **opposable même si Home Assistant était arrêté à
+  l'échéance** : la clôture du séjour est rattrapée au démarrage, dès que le
+  système est stable. Une fenêtre dont le début est postérieur à la fin est en
+  cours de saisie : elle ne donne lieu à aucun rattrapage.
 - Les paramètres de planification :
   - **n’agissent jamais directement** sur le chauffe-eau,
   - **ne déclenchent aucune action immédiate**.
