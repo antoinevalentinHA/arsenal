@@ -5,14 +5,13 @@ sont vides : l'état ne se calcule pas, les attributs ne s'écrivent pas, et le
 capteur reste indisponible pour toujours.
 """
 from datetime import timedelta
-import os
-from pathlib import Path
 import re
 
+from banc_ha import DEPOT
 import pytest
 
 FICHIER = "meteo/mesures/point_de_rosee/base.yaml"
-CORPS = (Path(os.environ["ARSENAL_DEPOT"]) / "12_template_sensors" / FICHIER).read_text()
+CORPS = (DEPOT / "12_template_sensors" / FICHIER).read_text()
 ZONES = re.findall(r"unique_id: point_de_rosee_(\w+)", CORPS)
 JARDIN = "sensor.point_de_rosee_jardin"
 T, H = "sensor.temperature_jardin", "sensor.humidite_relative_jardin"
