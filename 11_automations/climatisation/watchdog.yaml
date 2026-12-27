@@ -30,15 +30,19 @@
       entity_id: binary_sensor.clim_incoherence_decision_reel
       to: "on"
 
-    # Fin de l'épisode secteur : l'unité a pu revenir avant la clôture.
+    # Les deux déclencheurs suivants attendent 2 min : après un redémarrage,
+    # la réconciliation d'admissibilité révise d'abord la décision restaurée.
+
+    # Fin de l'épisode secteur : l'unité a pu revenir avant la clôture. Si le
+    # courant est revenu pendant l'arrêt, l'épisode se clôt dès la stabilité.
     - platform: state
       entity_id: binary_sensor.panne_secteur_en_cours
       from: "on"
       to: "off"
+      for: "00:02:00"
       id: fin_panne
 
     # Démarrage : une incohérence restaurée à `on` ne produit pas de front.
-    # 2 min : la réconciliation d'admissibilité révise d'abord la décision.
     - platform: state
       entity_id: input_boolean.systeme_stable
       to: "on"
@@ -50,8 +54,8 @@
       state: "on"
 
     # En fin de panne, un échec latché revient au réarmement
-    # (10030000000111), qui rend d'abord le budget de reprise. Partir ici en
-    # même temps consommerait la tentative avec un budget épuisé.
+    # (10030000000111). Lui seul rend le budget de reprise, et il ignore les
+    # microcoupures : partir ici ajouterait une commande à chacune d'elles.
     - condition: template
       value_template: >
         {{ trigger.id != 'fin_panne'

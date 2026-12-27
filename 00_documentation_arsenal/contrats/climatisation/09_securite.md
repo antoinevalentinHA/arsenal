@@ -243,15 +243,22 @@ du système et pendant un épisode de panne secteur. Un front d'incohérence tom
 pendant cette abstention est perdu, alors que l'écart demeure. Le Watchdog relit
 donc l'incohérence **courante** :
 
-- à la **fin de l'épisode** (`binary_sensor.panne_secteur_en_cours`, `on` → `off`) ;
-- **2 min après** le passage de `input_boolean.systeme_stable` à `on`. Ce délai laisse
-  la réconciliation d'admissibilité réviser la décision restaurée : la réappliquer
-  aussitôt pourrait démarrer l'unité pour l'arrêter quelques secondes plus tard.
+- **2 min après la fin de l'épisode** (`binary_sensor.panne_secteur_en_cours`,
+  `on` → `off`) ;
+- **2 min après** le passage de `input_boolean.systeme_stable` à `on`.
+
+Ce délai laisse la réconciliation d'admissibilité réviser la décision restaurée : la
+réappliquer aussitôt pourrait démarrer l'unité pour l'arrêter quelques secondes plus
+tard. Il vaut aussi pour la fin de l'épisode : si le courant est revenu pendant un
+arrêt de Home Assistant, l'épisode se clôt dès la stabilité. Il ne retient pas le front
+d'incohérence lui-même : une décision révisée 15 s ou plus après la stabilité peut encore
+provoquer un démarrage inutile.
 
 Sans incohérence, il ne fait rien. En fin d'épisode, si un échec d'exécution est
 latché, il laisse la main au **réarmement après récupération**
-([`08_execution.md`](08_execution.md)), qui rend d'abord le budget de reprise. Les
-deux ne partent donc jamais ensemble sur ce front.
+([`08_execution.md`](08_execution.md)), seul à rendre le budget de reprise et à ignorer
+les microcoupures. Après un redémarrage, les deux peuvent se croiser : le compteur relu
+à la conclusion du script garantit que le budget rendu n'est pas perdu.
 
 Cette reprise suppose un écart **constaté**. Elle ne couvre pas un état rapporté
 faussement `off`, que rien ne contredit : ce cas reste suivi par le chantier C30.

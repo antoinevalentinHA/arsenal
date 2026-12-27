@@ -7,10 +7,12 @@ et elle revient éteinte sauf mention contraire.
 from datetime import timedelta
 
 import pytest
+from homeassistant.helpers.event import async_call_later
 
 AUTOMATISATIONS = [
     "10030000000101", "10030000000105", "10030000000106", "10030000000108",
-    "10030000000111", "10030000000116", "10030000000121",  # climatisation
+    "10030000000111", "10030000000114", "10030000000116",
+    "10030000000121",  # climatisation
     "10040000000001", "10040000000002", "10120000000018",  # panne, stabilisation
 ]
 SCRIPTS = ["clim_execution", "clim_exec_apply_cool", "clim_exec_apply_dry",
@@ -27,6 +29,7 @@ CLIM, PRISE = "climate.clim", "switch.clim_power"
 BESOIN, AUTORISATION = "binary_sensor.besoin_clim_cool", "binary_sensor.autorisation_clim_cool"
 COUPURE, EN_COURS = "binary_sensor.coupure_secteur", "binary_sensor.panne_secteur_en_cours"
 STABLE = "input_boolean.systeme_stable"
+EPISODE = "input_boolean.panne_secteur_active"
 ECHEC, COMPTEUR = "input_boolean.clim_execution_echec", "counter.clim_execution_retry_count"
 INCOHERENCE = "binary_sensor.clim_incoherence_decision_reel"
 SOURCES = {COUPURE: "off", BESOIN: "on", AUTORISATION: "on",
@@ -132,7 +135,10 @@ async def _echec_en_panne(b):
 
 @pytest.mark.parametrize("mode", ["cool", "heat"])
 async def test_unite_revenue_avant_la_cloture(banc, mode):
-    """L'unité répond pendant les 5 min de confirmation : son retour est inhibé."""
+    """L'unité répond pendant les 5 min de confirmation : son retour est inhibé.
+
+    Elle est réalignée 2 min après la clôture de l'épisode.
+    """
     b, unite = await _en_marche(banc, mode)
     await unite.couper()
     await b.avancer(minutes=20)
@@ -142,7 +148,9 @@ async def test_unite_revenue_avant_la_cloture(banc, mode):
     await b.avancer(minutes=3, seconds=50)
     assert (b.lire(EN_COURS), unite.commandes()) == ("on", 1), "aucune commande pendant l'épisode"
     await b.avancer(minutes=2)
-    assert (b.lire(EN_COURS), unite.mode) == ("off", mode)
+    assert (b.lire(EN_COURS), unite.commandes()) == ("off", 1), "attente de 2 min"
+    await b.avancer(minutes=1)
+    assert unite.mode == mode
     await b.avancer(hours=6)
     assert (unite.commandes(), b.lire(ECHEC), b.lire(INCOHERENCE)) == (2, "off", "off")
 
@@ -175,6 +183,27 @@ async def test_refus_durable_reste_borne(banc):
     await b.avancer(hours=24)
     assert (unite.commandes(), b.lire(ECHEC)) == (1 + 3, "on")
     assert "clim_execution_echec" in b.hass.data["persistent_notification"]
+
+
+async def test_microcoupures_ne_rendent_pas_de_budget(banc):
+    """Une unité qui refuse durablement ne reçoit rien de plus à chaque microcoupure.
+
+    Moins de 30 s sans courant : aucun épisode ne s'ouvre.
+    """
+    b, unite = await _en_marche(banc)
+    unite.refus, unite.mode = 1000, "off"
+    unite._publier()
+    await b.avancer(hours=1)
+    assert (b.lire(ECHEC), int(b.lire(COMPTEUR)) > 2) == ("on", True)
+    avant, de_plus = unite.commandes(), []
+    for _ in range(3):
+        await b.poser(COUPURE, "on")
+        await b.avancer(seconds=10)
+        assert (b.lire(EN_COURS), b.lire(EPISODE)) == ("on", "off")
+        await b.poser(COUPURE, "off")
+        await b.avancer(minutes=20)
+        de_plus.append(unite.commandes() - avant)
+    assert de_plus == [0, 0, 0]
 
 
 async def test_unite_absente_a_la_cloture(banc):
@@ -286,3 +315,57 @@ async def test_redemarrage_pendant_la_coupure(banc):
     await b.avancer(minutes=8)
     assert (b.lire(EN_COURS), unite.mode, b.lire(ECHEC)) == ("off", "cool", "off")
     assert unite.commandes() == 2
+
+
+async def _courant_revenu_pendant_l_arret(banc, refus=0, **etats):
+    """Échec latché pendant la coupure ; au redémarrage, l'unité répond déjà."""
+    b, unite = await _en_marche(banc)
+    await unite.couper()
+    await _echec_en_panne(b)
+    unite.vive, unite.mode, unite.refus = True, "off", refus
+    await _redemarrer(b, unite, **etats)
+    return b, unite, unite.commandes()
+
+
+@pytest.mark.parametrize("delai", [0, 10])
+async def test_courant_revenu_pendant_l_arret_decision_revisee(banc, delai):
+    """L'épisode se clôt dès la stabilité : l'unité ne démarre pas pour rien."""
+    b, unite, avant = await _courant_revenu_pendant_l_arret(
+        banc, **{AUTORISATION: "unavailable" if delai else "off"})
+    await b.avancer(seconds=45 + delai)
+    await b.poser(AUTORISATION, "off")
+    await b.avancer(hours=1)
+    assert (b.lire(EN_COURS), b.lire("sensor.clim_mode_commande")) == ("off", "off")
+    assert (unite.mode, unite.commandes() - avant) == ("off", 0)
+
+
+def _lent(b, secondes):
+    """Effet simulé : l'appelant attend `secondes`, comme un script bloquant."""
+    def effet(_appel):
+        fin = b.hass.loop.create_future()
+        async_call_later(b.hass, secondes, lambda _: b.hass.loop.call_soon_threadsafe(
+            fin.set_result, None))
+        return fin
+    return effet
+
+
+@pytest.mark.parametrize("consigne_ecs", [1, 20])
+@pytest.mark.parametrize("refus", [1, 2])
+async def test_courant_revenu_pendant_l_arret_reprises(banc, refus, consigne_ecs):
+    """Watchdog et réarmement se croisent : aucune reprise n'est perdue.
+
+    La clôture attend d'abord la consigne d'eau chaude, de durée variable.
+    """
+    b, unite, avant = await _courant_revenu_pendant_l_arret(banc, refus)
+    b.simuler("script.ecs_appliquer_consigne_confirmee", _lent(b, consigne_ecs))
+    await b.avancer(minutes=20)
+    assert (unite.mode, b.lire(ECHEC), b.lire(COMPTEUR)) == ("cool", "off", "0")
+    assert unite.commandes() - avant == 1 + refus
+
+
+async def test_courant_revenu_pendant_l_arret_refus_durable(banc):
+    """Une commande sur l'incohérence constatée au démarrage, trois au réarmement."""
+    b, unite, avant = await _courant_revenu_pendant_l_arret(banc, refus=1000)
+    await b.avancer(hours=24)
+    assert (unite.commandes() - avant, b.lire(ECHEC)) == (4, "on")
+    assert "clim_execution_echec" in b.hass.data["persistent_notification"]
