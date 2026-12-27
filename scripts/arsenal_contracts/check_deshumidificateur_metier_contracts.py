@@ -2,10 +2,13 @@
 """
 Arsenal — Validation contractuelle : Déshumidificateur — Métier
 Contrat (source normative) : 00_documentation_arsenal/contrats/deshumidificateur/deshumidificateur.md
+Convergence : 00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md (§4)
 """
 from pathlib import Path
 import re
 import sys
+
+import yaml
 
 DOMAIN = "DESHUMIDIFICATEUR METIER"
 ROOT = Path(__file__).resolve().parents[2]
@@ -199,6 +202,85 @@ def test_automations_do_not_write_physical_switch_directly():
     print("✔ automations metier sans pilotage direct du switch physique")
 
 
+def test_convergence_part_sur_des_fronts():
+    """Démarrage : passage de `systeme_stable` à `on` tenu 5 min, jamais une attente
+    lancée au démarrage (l'entité est restaurée à `on`). Retour de disponibilité :
+    commande et mesure, écart constaté, aucune transaction en cours, aucun échec déjà
+    qualifié, politique complète. L'écrivain conclut toujours par le guard."""
+    path = require_file("11_automations/deshumidificateur/convergence_boot.yaml")
+    if not path.is_file():
+        return
+    auto = yaml.safe_load(read(path))[0]
+
+    def liste(valeur):
+        return valeur if isinstance(valeur, list) else [] if valeur is None else [valeur]
+
+    declencheurs = [
+        t for t in liste(auto.get("trigger", auto.get("triggers")))
+        if t.get("enabled", True) is True
+    ]
+    conditions = liste(auto.get("condition", auto.get("conditions")))
+    gardes = " ".join(str(c.get("value_template", "")) for c in conditions)
+    actions = str(auto.get("action", auto.get("actions")))
+
+    assert_ok(
+        any(liste(t.get("entity_id")) == ["input_boolean.systeme_stable"]
+            and t.get("to") == "on" and t.get("for") == "00:05:00" for t in declencheurs)
+        and not any(t.get("event") == "start" for t in declencheurs)
+        and "input_boolean.systeme_stable" not in actions,
+        "Convergence : le démarrage doit partir du passage de systeme_stable à on, tenu 5 min",
+    )
+
+    revenus = {
+        entite for t in declencheurs for entite in liste(t.get("entity_id"))
+        if {"unavailable", "unknown"} <= set(liste(t.get("from")))
+        and {"unavailable", "unknown"} <= set(liste(t.get("not_to")))
+    }
+    assert_ok(
+        revenus == {"switch.deshumidificateur", "sensor.prise_deshumidificateur_power"},
+        "Convergence : le retour de la commande ET de la mesure doit la déclencher",
+    )
+
+    for motif, sens in (
+        (r"states\('switch\.deshumidificateur'\) not in", "commande disponible"),
+        (r"is_number\(states\('sensor\.prise_deshumidificateur_power'\)\)", "mesure présente"),
+        (r"cible != states\('binary_sensor\.deshumidificateur_actif'\)", "écart constaté"),
+        (r"not \(is_state\('input_text\.deshum_guard_last_verdict', 'not_confirmed'\)"
+         r"\s+and is_state\('input_text\.deshum_guard_last_expected_state', cible\)\)",
+         "aucun échec déjà qualifié sur la cible"),
+        (r"is_state\('script\.set_deshumidificateur_state', 'off'\)",
+         "aucune transaction en cours"),
+    ):
+        assert_ok(
+            re.search(motif, gardes) is not None,
+            f"Convergence : garde absente au retour de disponibilité : {sens}",
+        )
+    assert_ok(
+        any(c.get("entity_id") == "input_boolean.systeme_stable" and c.get("state") == "on"
+            for c in conditions),
+        "Convergence : garde systeme_stable absente",
+    )
+    assert_ok(
+        any(o.get("entity_id") == "input_boolean.systeme_stable" and o.get("for") == "00:05:00"
+            for c in conditions if c.get("condition") == "or"
+            for o in liste(c.get("conditions"))),
+        "Convergence : un retour pendant les 5 min du démarrage ne doit pas agir",
+    )
+    assert_ok(
+        "'boot' if trigger.id == 'demarrage' else 'restitution'" in actions,
+        "Convergence : le retour de disponibilité doit appliquer la politique complète",
+    )
+
+    ecrivain = without_full_line_comments(
+        read(require_file("10_scripts/deshumidificateur/forcer_etat.yaml")))
+    assert_ok(
+        len(re.findall(r"action: switch\.turn_(?:on|off)\n\s+continue_on_error: true", ecrivain)) == 2,
+        "Ecrivain : une erreur de commande doit atteindre le guard (continue_on_error)",
+    )
+
+    print("✔ convergence declenchee par des fronts, retour de disponibilite garde")
+
+
 def test_test_registry_matches_functions():
     defined = {
         name for name, value in globals().items()
@@ -224,6 +306,7 @@ TESTS = [
     "test_no_last_changed_in_temporal_decision_scope",
     "test_timers_are_explicitly_used_by_discipline",
     "test_automations_do_not_write_physical_switch_directly",
+    "test_convergence_part_sur_des_fronts",
     "test_test_registry_matches_functions",
 ]
 

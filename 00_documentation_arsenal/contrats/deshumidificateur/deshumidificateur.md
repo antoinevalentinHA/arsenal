@@ -429,6 +429,11 @@ Le système tente au maximum deux corrections :
 
 Ces deux tentatives sont distinctes et portées par des composants différents.
 
+Une tentative empêchée par l'absence de l'entité de commande n'émet rien : elle ne
+compte pas. Le retour de disponibilité permet alors la tentative initiale
+([`autorite_de_domaine.md`](autorite_de_domaine.md) §4). Après un échec qualifié
+(`not_confirmed`), il ne relance rien sur la même cible.
+
 Aucun autre composant n'est autorisé à agir sur le bouton physique.
 
 ---

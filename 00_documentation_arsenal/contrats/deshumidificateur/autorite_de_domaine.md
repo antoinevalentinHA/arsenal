@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — DÉSHUMIDIFICATEUR CAVE
 ## Autorité de domaine — régimes automatique et manuel
 
-**Version contrat :** v1.0
+**Version contrat :** v1.1
 
 | Champ | Valeur |
 |---|---|
@@ -95,7 +95,16 @@ jusqu'à restitution explicite**. **Aucune expiration** dans ce contrat : l'expi
 
 **Redémarrage.** Déterministe, conforme au titulaire restauré, **sans reprise silencieuse** ; après le
 gate de stabilité, application **unique** de la décision exécutoire du titulaire restauré (convergence
-boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`.
+boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`. La convergence attend **5 min après** ce
+gate (v1.1), durée de stabilité déjà exigée du besoin ([`deshumidificateur.md`](deshumidificateur.md),
+§ Activation différée) : un besoin restauré puis démenti par la première mesure ne lance aucun cycle.
+
+**Retour de disponibilité (v1.1).** Une décision prise pendant que la commande ou la mesure est absente
+n'émet aucune commande. Au retour, une convergence relit la situation : en automatique, la décision est
+**réévaluée** par le producteur, durées minimales de marche et d'arrêt comprises ; en manuel, la consigne
+fait foi. Elle n'agit que si la commande **et** la mesure sont disponibles, si un écart est constaté, si
+aucune transaction n'est en cours et si aucun échec n'est déjà qualifié sur la même cible. Elle ne rejoue
+aucune commande passée. **Un clignotement de disponibilité ne rend jamais un budget de corrections.**
 
 ---
 
@@ -152,6 +161,10 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
 - L'**automation d'application** est le **consommateur exécutoire unique** de la décision exécutoire et
   l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). `reconciliation_demarrage`
   est **absorbée** par la convergence boot de l'application.
+- La **convergence** (démarrage et retour de disponibilité, §4) n'appelle pas l'écrivain : elle fait
+  réévaluer la décision par le producteur, puis signale l'application.
+- L'écrivain **conclut toujours** par le guard, y compris quand l'émission lève une erreur (v1.1). Sans
+  verdict, l'échec resterait invisible et ne compterait pas dans les deux corrections.
 
 ---
 
@@ -203,7 +216,10 @@ L'invariant I1 « aucun appel direct à `switch.deshumidificateur` » est **migr
     (`mode: queued` sans perte, relecture live, abstention si invalide/conforme ; impulsion unique
     état-OU-événement) ;
   - **convergence au démarrage** `deshumidificateur_convergence_boot` + primitive `converger_auto`
-    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4) ;
+    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4). Elle part au
+    **passage** de `input_boolean.systeme_stable` à `on`, tenu 5 min : cette entité étant restaurée à `on`,
+    une attente lancée au démarrage passerait aussitôt. Elle part aussi 15 s après le retour de
+    `switch.deshumidificateur` ou de `sensor.prise_deshumidificateur_power` ;
   - **retry souverain** `retry_on`/`retry_off` (§7) ;
   - **garde CI** `R-CALL-DESHUM` : numerus clausus {application, retry_on, retry_off} + anti-routage
     switchbot (§2/§9).

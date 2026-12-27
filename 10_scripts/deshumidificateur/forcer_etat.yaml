@@ -43,6 +43,9 @@
 #   - La disponibilité de switch.deshumidificateur est vérifiée
 #     à l'ouverture uniquement (T0). Une indisponibilité survenant
 #     entre la vérification et l'émission n'est pas détectée.
+#     Si l'émission lève une erreur, `continue_on_error` laisse la séquence
+#     atteindre le guard : l'échec est qualifié et compte dans les deux
+#     corrections, au lieu d'avorter sans verdict.
 #   - Toute validation repose exclusivement sur le guard.
 #   - La synchronisation avec le guard repose sur l'écriture de
 #     input_text.deshum_guard_last_ts.
@@ -123,11 +126,13 @@ set_deshumidificateur_state:
                     {{ target_state_normalized == 'on' }}
               sequence:
                 - action: switch.turn_on
+                  continue_on_error: true
                   target:
                     entity_id: switch.deshumidificateur
 
           default:
             - action: switch.turn_off
+              continue_on_error: true
               target:
                 entity_id: switch.deshumidificateur
 
