@@ -637,7 +637,27 @@ else:
             "unique, le reflet n'alimente ni la décision ni la commande"
         )
 
-if not [e for e in ERRORS if "§8.2" in e or "§8.4" in e or "§16.2" in e]:
+    # §8.3 — durée minimale illisible : descente suspendue. Une `condition`
+    # fausse n'arrête que la branche de `choose` qui la porte, et la descente
+    # placée après partirait sans délai. Seul un `stop` arrête la séquence.
+    garde_duree = re.search(
+        r"- if:\s*- condition: template\s*"
+        r'value_template: "\{\{ not duree_min_lisible \}\}"\s*'
+        r"then:\s*- stop:",
+        contenu_cmd,
+    )
+    if not garde_duree or not (
+        garde_duree.start()
+        < contenu_cmd.find("- delay:")
+        < contenu_cmd.find("script.vmc_basse_vitesse")
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : une durée minimale illisible doit arrêter "
+            "la séquence par un `stop`, avant le délai et la descente"
+        )
+
+if not [e for e in ERRORS
+        if "§8.2" in e or "§8.3" in e or "§8.4" in e or "§16.2" in e]:
     print("✔ Commande rattachée à la décision exécutoire (dérivée du verdict "
           "agrégé), sans reconstruction (§16.2, §8.2, §8.4)")
 

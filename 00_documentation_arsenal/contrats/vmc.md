@@ -2,7 +2,7 @@
 # 📛 Domaine : Ventilation mécanique contrôlée (VMC)
 # 🧠 Nature : Pilotage automatique contractuel
 #
-# Version : v2.8
+# Version : v2.9
 # Statut  : Cible contractuelle validée — implémentation livrée et conforme
 #
 # Évolution v2.5 : introduction de l'autorité de domaine (régimes automatique /
@@ -25,6 +25,10 @@
 # (§16.1) et n'est ni différée ni bloquée par ce paramètre exécutif, au même titre
 # que sa consigne surpasse le veto sanitaire (§17). Voir §8.3, §16.5. Arbitrage
 # propriétaire : `audits/04_chantiers/vmc/arbitrage_descente_immediate_manuel_vmc.md`.
+# Évolution v2.9 : la règle « durée minimale illisible → descente suspendue » est
+# inscrite au §8.3. Elle était décidée depuis L7.7
+# (`audits/04_chantiers/vmc/realisation_l77_ui_integrite_ci_vmc.md` §5) mais sans
+# effet : la descente partait aussitôt, sans délai. Aucune autre règle modifiée.
 #
 # Ce document définit EXHAUSTIVEMENT le comportement attendu
 # du système VMC automatisé, indépendamment de son implémentation
@@ -684,7 +688,12 @@ Elle existe pour protéger le matériel et éviter les commutations rapprochées
 - elle s'applique au **seul régime automatique** : elle protège la **boucle
   automatique** contre les commutations rapprochées. En **régime manuel**, la
   descente est **immédiate** (§16.5, §16.1) — la consigne de l'utilisateur, qui
-  reprend l'autorité, n'est ni différée ni bloquée par ce paramètre.
+  reprend l'autorité, n'est ni différée ni bloquée par ce paramètre ;
+- une durée **illisible** n'est jamais remplacée par une valeur : en régime
+  automatique, la descente est **suspendue** et la vitesse courante conservée.
+  `binary_sensor.parametres_invalides_vmc` en expose la cause. La descente est
+  réévaluée à la prochaine transition de la décision, au retour de la cohérence
+  physique ou au démarrage.
 
 | Niveau | Question |
 |---|---|
@@ -1553,7 +1562,7 @@ Aucune entité n'est historisée au Recorder au titre du veto (§17.9).
 
 # ==========================================================
 # FIN DU CONTRAT — VMC
-# Version v2.8 — cible contractuelle validée
+# Version v2.9 — cible contractuelle validée
 # Implémentation livrée et conforme (pilote VMC de C36 ; veto pollution §17 ;
 # descente immédiate en régime manuel §8.3 / §16.5)
 # ==========================================================

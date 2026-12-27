@@ -21,7 +21,8 @@
 #   - Montée (haute) : immédiate (tous régimes).
 #   - Descente (basse) EN RÉGIME AUTOMATIQUE : durée minimale EXÉCUTIVE —
 #     appliquée sur la seule TRANSITION de décision (trigger 'decision') ;
-#     immédiate au démarrage et sur récupération.
+#     immédiate au démarrage et sur récupération. Durée ILLISIBLE :
+#     aucune descente, la vitesse courante est conservée.
 #   - Descente (basse) EN RÉGIME MANUEL : IMMÉDIATE et inconditionnelle
 #     (§16.5). La durée mini protège la BOUCLE AUTOMATIQUE, pas un geste
 #     humain : la consigne de l'utilisateur, qui reprend l'autorité (§16.1),
@@ -139,12 +140,17 @@
                   sequence: []
 
               # --------------------------------------------------------
-              # ⚙️ RÉGIME AUTOMATIQUE — durée mini exécutive (inchangé).
+              # ⚙️ RÉGIME AUTOMATIQUE — durée mini exécutive.
               # --------------------------------------------------------
               default:
-                # Durée illisible : aucune descente (anti-fallback paramètre, §12.3).
-                - condition: template
-                  value_template: "{{ duree_min_lisible }}"
+                # Durée illisible : aucune descente (§8.3). Il faut un `stop` :
+                # une `condition` fausse n'arrête que ce `default`, et la
+                # descente ci-dessous partirait aussitôt.
+                - if:
+                    - condition: template
+                      value_template: "{{ not duree_min_lisible }}"
+                  then:
+                    - stop: "Durée minimale illisible : descente suspendue"
 
                 # Délai UNIQUEMENT sur une transition de décision (anti-commutation).
                 # Au démarrage et sur front de récupération : application immédiate.
