@@ -1,0 +1,60 @@
+"""Le banc se contrôle lui-même : un juge défectueux ne juge personne."""
+from datetime import timedelta
+
+import pytest
+
+Z2M = "10120000000010"
+NETATMO = "10120000000008"
+PONT = "binary_sensor.zigbee2mqtt_bridge_connection_state"
+CANON = "resilience_integration_recover"
+
+
+async def test_redemarrage_ne_laisse_pas_agir_l_ancienne_instance(banc):
+    b = await banc(automatisations=[Z2M], scripts=[], etats={PONT: "on"})
+    b.simuler("script.notification_envoyer")
+    await b.appeler("input_boolean.turn_on", {"entity_id": "input_boolean.systeme_stable"})
+    await b.poser(PONT, "off")
+    await b.avancer(minutes=10)
+    avant = b.compte("hassio.addon_restart")
+    assert avant == 1
+    ancienne = b.hass
+    await b.redemarrer(arret=timedelta(minutes=2), etats={PONT: "off"})
+    b.simuler("script.notification_envoyer")
+    await b.avancer(hours=2)
+    assert all(a.hass is not ancienne for a in b.appels[avant:] if a.service == "addon_restart")
+
+
+def _objets(b, domaine):
+    return {e.unique_id: e for e in b.hass.data[domaine].entities}
+
+
+@pytest.mark.parametrize("domaine,cle,autre", [
+    ("automation", NETATMO, Z2M), ("script", CANON, "notification_envoyer")])
+async def test_rechargement_conserve_les_blocs_inchanges(banc, domaine, cle, autre):
+    """Comme HA : seul un bloc dont le YAML a changé est arrêté puis recréé."""
+    b = await banc(automatisations=[NETATMO, Z2M], scripts=[CANON, "notification_envoyer"])
+    avant = _objets(b, domaine)
+    await b.recharger(domaine)
+    inchanges = _objets(b, domaine)
+    assert all(inchanges[k] is v for k, v in avant.items())
+    await b.recharger(domaine, modifies=[cle])
+    apres = _objets(b, domaine)
+    assert apres[cle] is not avant[cle]
+    assert apres[autre] is avant[autre]
+
+
+async def test_condition_for_vraie_sur_un_declencheur_for_identique(banc):
+    """L'horloge ne doit pas être en retard sur les échéances qu'elle fait partir."""
+    b = await banc(etats={"sensor.temoin": "0"})
+    attente = {"minutes": 5}
+    for i in range(3):
+        b.config["automation"].append({
+            "id": f"essai_{i}", "alias": f"Essai {i}",
+            "triggers": [{"trigger": "state", "entity_id": "sensor.temoin", "to": "1", "for": attente}],
+            "conditions": [{"condition": "state", "entity_id": "sensor.temoin", "state": "1", "for": attente}],
+            "actions": [{"action": "logbook.log", "data": {"name": "essai", "message": f"{i}"}}]})
+    await b.recharger("automation")
+    await b.poser("sensor.temoin", "1")
+    await b.avancer(minutes=5)
+    await b.avancer(seconds=1)
+    assert sorted(b.journal()) == ["0", "1", "2"]
