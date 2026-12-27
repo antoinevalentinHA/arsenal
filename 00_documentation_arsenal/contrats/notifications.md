@@ -774,8 +774,6 @@ son motif dans `check_notifications_contracts.py` (règle T7) :
 
 | Bloc | Motif |
 |---|---|
-| `script.redemarrer_box` | action manuelle : prévenir tant que la box est alimentée |
-| `script.lancer_vaisselle_et_bouclage` | annonce du départ, 30 min au plus avant le bouclage |
 | `10120000000001` (batteries faibles) | le verrou du jour atteste un envoi : un envoi manqué reste à refaire |
 
 ---

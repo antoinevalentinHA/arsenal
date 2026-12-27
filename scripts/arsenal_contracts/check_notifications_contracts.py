@@ -403,10 +403,6 @@ SANS_EFFET = re.compile(
 # Ordre inverse assumé : (fichier, bloc) → motif. Une dérogation sans objet est
 # un écart.
 DEROGATIONS_ORDRE = {
-    ("10_scripts/system/coupure_internet.yaml", "redemarrer_box"):
-        "action manuelle : prévenir tant que la box est alimentée",
-    ("10_scripts/ecs/vaisselle/vaisselle_bouclage.yaml", "lancer_vaisselle_et_bouclage"):
-        "annonce du départ, 30 min au plus avant le bouclage",
     ("11_automations/system/batteries/notification.yaml", "10120000000001"):
         "le verrou du jour atteste un envoi : un envoi manqué reste à refaire",
 }
@@ -566,7 +562,9 @@ def test_agir_puis_notifier() -> None:
             continue
         total += vues
         # Le parcours doit voir au moins les sites d'appel visibles dans le texte.
-        attendues = len(extract_mobile_titre_blocks(content))
+        # (`is_state('script.notification_envoyer…` attend un envoi, il n'appelle rien.)
+        attendues = len(extract_mobile_titre_blocks(content)) - content.count(
+            "is_state('script.notification_envoyer")
         if vues < attendues:
             violations.append(
                 f"{rel} : {attendues} notification(s) dans le texte, {vues} vue(s) par le parcours"

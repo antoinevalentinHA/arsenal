@@ -4,6 +4,7 @@ La notification passe par le vrai script `notification_envoyer` ; seul le
 service `notify` du téléphone varie : reçu, absent (téléphone remplacé), ou en
 erreur.
 """
+import asyncio
 from contextlib import suppress
 from datetime import timedelta
 
@@ -296,3 +297,56 @@ async def test_eau_coupee_apres_un_arret_interrompu(banc, interruption):
     b.simuler("button.press", lambda _appel: b.etat(STATION, "off"))
     await b.avancer(minutes=20)
     assert (b.lire(STATION), b.lire(VERDICT)) == ("off", "close_nominale")
+
+
+# --- Annonce détachée : box redémarrée à la main, vaisselle -------------------
+
+async def _lancer(b, script):
+    """Sans attendre la fin : l'appel d'un script absent ou bloqué ne retient pas l'essai."""
+    async def appel():
+        with suppress(HomeAssistantError):
+            await b.hass.services.async_call("script", script, blocking=True)
+
+    b.hass.async_create_task(appel())
+
+
+@pytest.mark.parametrize("cas", ["envoi_1s", "envoi_bloque", *PANNES])
+async def test_box_redemarree_a_la_main(banc, cas):
+    """Le message part avant la coupure ; absent, en erreur ou bloqué, il ne l'empêche pas."""
+    b = await banc(automatisations=[], etats={"switch.prise_box": "on"},
+                   scripts=["redemarrer_box", "cycle_alimentation_box", "notification_envoyer"])
+    faits = []
+
+    async def envoi(_appel):
+        await asyncio.sleep(1 if cas == "envoi_1s" else 600)
+        faits.append("envoye")
+
+    await _telephone(b, cas)
+    if cas in PANNES:
+        _tolerer_envoi_manque(b)
+    else:
+        b.simuler(TELEPHONE, envoi)
+    b.simuler("switch.turn_off", lambda _appel: faits.append("coupee"))
+    b.simuler("switch.turn_on", lambda _appel: faits.append("remise"))
+    await _lancer(b, "redemarrer_box")
+    for _ in range(30):
+        await b.avancer(seconds=1)
+    assert faits == [*(["envoye"] if cas == "envoi_1s" else []), "coupee", "remise"]
+
+
+@pytest.mark.parametrize("cas", TOUS)
+async def test_bouclage_apres_vaisselle(banc, cas):
+    """L'annonce du départ ne conditionne pas le bouclage."""
+    b = await banc(automatisations=[], etats={},
+                   scripts=["lancer_vaisselle_et_bouclage", "notification_envoyer"])
+    await _telephone(b, cas)
+    if cas in PANNES:
+        _tolerer_envoi_manque(b)
+    b.simuler("script.ecs_vaisselle_lancer_via_bouton")
+    b.simuler("script.bouclage_ecs_5_minutes")
+    await _lancer(b, "lancer_vaisselle_et_bouclage")
+    await b.avancer(hours=1)
+    assert b.compte("script.ecs_vaisselle_lancer_via_bouton") == 1
+    assert b.compte("script.bouclage_ecs_5_minutes") == 1
+    if cas == "recu":
+        assert len(_titres(b)) == 2
