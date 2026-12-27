@@ -69,6 +69,7 @@ template: !include_dir_merge_list 12_template_sensors/
 - Toute séparation diagnostic / décision / action doit être explicitement respectée
 - Un template déclenché ne représente pas un état temps réel
 - Toute consommation d’un template déclenché comme état instantané doit être explicitement justifiée dans l’en-tête du consommateur
+- Un template déclenché qui lit sa source dans ses propres attributs (`this.attributes.<grandeur>_source`) doit prévoir un repli par `default(...)`. Sans état restauré, ces attributs sont vides : l’état n’est jamais calculé, les attributs ne sont jamais écrits, et l’entité reste `unavailable`. Contrôlé par [`check_hr_consolidation_contracts.py`](../../../scripts/arsenal_contracts/check_hr_consolidation_contracts.py) (T11)
 
 ---
 

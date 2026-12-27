@@ -3,6 +3,9 @@
 Arsenal — Validation contractuelle : Couche consolidation brute — Humidité relative
 Contrat (source normative) : 00_documentation_arsenal/contrats/meteo/humidite_relative_interieure/consolidation.md (sensor.humidite_relative_brute_consolidee_<zone>)
 Script  : scripts/arsenal_contracts/check_hr_consolidation_contracts.py
+
+T11 porte sur tous les capteurs de 12_template_sensors/ qui lisent leur source dans
+leurs attributs : 00_documentation_arsenal/architecture/00_structure_includes/12_template_sensors.md
 """
 
 import re
@@ -261,6 +264,38 @@ def test_last_changed_not_last_updated() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T11 — Source lue dans les attributs du capteur : repli obligatoire
+#
+# Invariant (12_template_sensors.md §Invariants) : sans état restauré,
+# `this.attributes.<grandeur>_source` est vide. Sans `default(...)`, l'état
+# n'est jamais calculé et le capteur reste indisponible.
+# ---------------------------------------------------------------------------
+
+SOURCE_SANS_REPLI = re.compile(
+    r"this\.attributes\.\w*source\b(?!\s*\|\s*default\(\s*[^)\s])"
+)
+
+
+def test_source_attribut_avec_repli() -> None:
+    dossier = REPO_ROOT / "12_template_sensors"
+    lectures = 0
+    fautes = []
+    for path in sorted(dossier.rglob("*.yaml")):
+        for numero, ligne in enumerate(read(path).splitlines(), 1):
+            if ligne.strip().startswith("#"):
+                continue
+            lectures += len(re.findall(r"this\.attributes\.\w*source\b", ligne))
+            if SOURCE_SANS_REPLI.search(ligne):
+                fautes.append(f"{path.relative_to(REPO_ROOT)}:{numero}")
+    if not lectures:
+        ERRORS.append("T11 — Aucune source lue par attribut : motif ou dossier à revoir")
+    for faute in fautes:
+        ERRORS.append(f"T11 — Source lue dans un attribut sans repli default(...) : {faute}")
+    if lectures and not fautes:
+        print(f"✔ T11 — {lectures} sources lues par attribut, toutes avec un repli")
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -274,6 +309,7 @@ TESTS = [
     test_ttl_valeur,
     test_diagnostic_attrs_present,
     test_last_changed_not_last_updated,
+    test_source_attribut_avec_repli,
 ]
 
 # ---------------------------------------------------------------------------
