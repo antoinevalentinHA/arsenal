@@ -195,12 +195,14 @@ resilience_integration_recover:
     # =========================
     # Desactiver l'axe fraicheur sans axe de substitution rendrait la condition
     # de succes vide : le script conclurait au retour immediatement apres chaque
-    # reload, sans rien avoir constate.
+    # reload, sans rien avoir constate. Ne vise que les tentatives : arreter un
+    # reset laisserait le compteur ouvert malgre le retour (R-RECOV-2).
     - choose:
         - conditions:
             - condition: template
               value_template: >
-                {{ not fraicheur
+                {{ op in ['attempt', 'reprise']
+                   and not fraicheur
                    and unavail_entity_safe | length == 0
                    and fail_entity_safe | length == 0 }}
           sequence:
