@@ -374,11 +374,29 @@ def _conditions(branche: dict) -> dict:
     }
 
 
+def _panne_naissante_exclue(conditions: list) -> bool:
+    """`coupure_secteur` pas à on, OU panne ouverte depuis un délai."""
+    for c in conditions:
+        if not isinstance(c, dict) or c.get("condition") != "or":
+            continue
+        voies = c.get("conditions", [])
+        sans_coupure = any(
+            v.get("condition") == "not"
+            and _conditions(v).get("binary_sensor.coupure_secteur", ("",))[0] == "on"
+            for v in voies
+        )
+        etat, duree = _conditions(c).get("input_boolean.panne_secteur_active", (None, None))
+        if len(voies) == 2 and sans_coupure and etat == "on" and duree:
+            return True
+    return False
+
+
 def test_reset_verrou_watchdog_perdu():
     """
-    Une seule branche de 10250000000022 solde le cycle, sous trois conditions
-    (verrou on, watchdog idle depuis un délai, script de cycle off), et demande
-    le retour à 10 °C AVANT de fermer la session.
+    Une seule branche de 10250000000022 solde le cycle, sous quatre conditions
+    (verrou on, watchdog idle depuis un délai, script de cycle off, pas de panne
+    secteur qui s'ouvre). AVANT de fermer la session, elle demande le retour à
+    10 °C et marque le cycle non valide.
     """
     autos = yaml.safe_load(read(RESET_VERROU)) or []
     auto = next((a for a in autos if str(a.get("id")) == "10250000000022"), {})
@@ -409,6 +427,11 @@ def test_reset_verrou_watchdog_perdu():
             etats.get("script.chauffage_ecs_cycle", ("",))[0] == "off",
             "T15 — le solde peut fermer un cycle en exécution (§06 §4.3)",
         )
+        check(
+            _panne_naissante_exclue(branche.get("conditions", [])),
+            "T15 — le solde peut couper le cycle de secours d'une panne secteur "
+            "qui s'ouvre au démarrage (§06 §4.3)",
+        )
         etapes = branche["sequence"]
         rang = [e.get("action") for e in etapes].index(fermeture)
         check(
@@ -420,6 +443,17 @@ def test_reset_verrou_watchdog_perdu():
             ),
             "T15 — la session est fermée sans demande préalable de retour à "
             "10 °C tolérante à l'échec (§06 §4.3, §09 §3)",
+        )
+        check(
+            any(
+                e.get("action") == "input_text.set_value"
+                and e.get("target", {}).get("entity_id")
+                == "input_text.ecs_dernier_cycle_resume"
+                and "~ '|non'" in str(e.get("data", {}).get("value"))
+                for e in etapes[:rang]
+            ),
+            "T15 — la session est fermée sans marquer le cycle non valide : le gel "
+            "exploiterait un cycle interrompu (§06 §4.3, §10 §8)",
         )
     ok("T15 — verrou ayant survécu à son watchdog soldé au démarrage (§06 §4.3)")
 

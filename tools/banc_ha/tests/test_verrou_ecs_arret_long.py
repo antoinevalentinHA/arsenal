@@ -5,9 +5,12 @@ simulés. Hypothèse : la chaudière garde sa consigne haute pendant l'arrêt.
 """
 import json
 from datetime import timedelta
+from functools import partial
 
 import pytest
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 VERROU = "input_boolean.ecs_cycle_en_cours"
@@ -23,12 +26,21 @@ COMMANDABLE = "binary_sensor.boiler_commandable_dhw_setpoint"
 ACK = "sensor.boiler_ack_dhw_set_setpoint"
 COUPURE = "binary_sensor.coupure_secteur"
 CRENEAU = "binary_sensor.ecs_creneau_ponctuel_en_cours"
+PANNE = "input_boolean.panne_secteur_active"
+OFFSET = "input_number.ecs_off_normal"
+RESUME = "input_text.ecs_dernier_cycle_resume"
+FIGE = "input_text.ecs_resume_dernier_cycle_fige"
+DETTE = "input_boolean.ecs_desinfection_retour_due"
+VERDICT = "input_select.ecs_desinfection_retour_verdict"
 CLOS = "🔄 ECS – Cycle interrompu clos"
 
 STABILISATION = "10120000000018"
 AUTOS = ["10250000000001", "10250000000002", "10250000000005", "10250000000006",
          "10250000000008", "10250000000022", "10250000000025", "10250000000027",
          "10040000000001", "10040000000002", STABILISATION]
+# Suite d'un cycle : résumé, pic, gel, signal, réglage des offsets, verdict de retour.
+AUTOS_GEL = [*AUTOS, "10250000000009", "10250000000011", "10250000000019", "10250000000021",
+             "10250000000024", "10250000000026", "10250000000033"]
 
 SOURCES = {
     COUPURE: "off", CRENEAU: "off", COMMANDABLE: "on", CONSIGNE: "10", CONSIGNE_SURE: "10",
@@ -45,10 +57,13 @@ SOURCES = {
 
 
 class Chaudiere:
-    """Chaudière derrière son pont : applique et acquitte, sauf si `muette`."""
+    """Chaudière derrière son pont : applique et acquitte, sauf si `muette`.
+
+    `delai` : secondes entre la commande et son acquittement.
+    """
 
     def __init__(self, b):
-        self.b, self.muette, self.recues = b, False, []
+        self.b, self.muette, self.recues, self.delai = b, False, [], 0
 
     def recevoir(self, appel):
         if appel.data["topic"] != "boilerack/command":
@@ -58,6 +73,12 @@ class Chaudiere:
         self.recues.append((charge["value"], self.b.lire(VERROU)))
         if self.muette:
             return
+        if self.delai:
+            async_call_later(self.b.hass, self.delai, callback(partial(self._appliquer, charge)))
+        else:
+            self._appliquer(charge)
+
+    def _appliquer(self, charge, _quand=None):
         self.b.etat(CONSIGNE, charge["value"])
         self.b.etat(CONSIGNE_SURE, charge["value"])
         self.b.etat(f"{ACK}_request_id", charge["request_id"])
@@ -72,7 +93,8 @@ def _muets(b):
 
 async def _monter(banc, autos=AUTOS):
     b = await banc(automatisations=autos, scripts="*",
-                   templates=["ecs/consigne_incoherente.yaml"], etats=SOURCES)
+                   templates=["ecs/consigne_incoherente.yaml", "ecs/log/temperature_max.yaml",
+                              "ecs/temperature_max_reelle_cycle.yaml"], etats=SOURCES)
     _muets(b)
     c = Chaudiere(b)
     b.simuler("mqtt.publish", c.recevoir)
@@ -270,3 +292,97 @@ async def test_sans_cycle_aucun_effet(banc):
     await _redemarrer(b, timedelta(hours=4))
     await b.avancer(minutes=30)
     assert (c.recues, b.notifications()) == ([], [])
+
+
+async def _cycle_ponctuel(banc, *, depuis_la_veille=True):
+    """Cycle ponctuel (35 → 50 °C) coupé à 42 °C, réglage automatique des offsets actif."""
+    b, c = await _monter(banc, AUTOS_GEL)
+    await b.appeler("input_boolean.turn_on", {"entity_id": "input_boolean.ecs_autocorrect_active"})
+    await b.appeler("input_number.set_value", {"entity_id": OFFSET, "value": 3.2})
+    if depuis_la_veille:
+        await b.poser(CRENEAU, "on")
+    else:
+        await b.appeler("script.turn_on", {"entity_id": CYCLE, "variables": {"mode": "ponctuel"}})
+    await b.avancer(minutes=5)
+    await b.poser(BALLON, "42", {"provenance": "mesure"})
+    await b.avancer(minutes=5)
+    assert (b.lire(VERROU), b.lire(CYCLE)) == ("on", "on")
+    c.recues.clear()
+    return b, c
+
+
+async def test_cycle_interrompu_sans_effet_sur_les_offsets(banc):
+    """Le cycle soldé est figé comme non valide : aucun offset n'est réglé dessus."""
+    b, _ = await _cycle_ponctuel(banc)
+    await _redemarrer(b, timedelta(hours=4))
+    await b.avancer(minutes=25)
+    assert _libre(b)
+    assert b.lire(FIGE).split("|")[1:] == ["ponctuel", "50.0", "35.0", "non", "non"]
+    assert float(b.lire(OFFSET)) == 3.2
+
+
+@pytest.mark.parametrize("resume", ["26/12 06:00|ponctuel|50.0|35.0|non|oui", None])
+async def test_cycle_interrompu_sans_resume_en_attente(banc, resume):
+    """Cycle lancé par `script.turn_on` : le résumé est celui d'un autre cycle, ou inconnu."""
+    b, _ = await _cycle_ponctuel(banc, depuis_la_veille=False)
+    if resume:
+        await b.appeler("input_text.set_value", {"entity_id": RESUME, "value": resume})
+    await _redemarrer(b, timedelta(hours=4))
+    await b.avancer(minutes=25)
+    assert _libre(b)
+    assert b.lire(FIGE) == (resume[:-3] + "non" if resume else "unknown")
+    assert float(b.lire(OFFSET)) == 3.2
+
+
+async def test_cycle_suivant_de_nouveau_valide(banc):
+    """L'invalidation ne porte que sur le cycle interrompu."""
+    b, _ = await _cycle_ponctuel(banc)
+    await _redemarrer(b, timedelta(hours=4))
+    await b.avancer(minutes=25)
+    assert await _cycle_suivant_part(b)
+    assert b.lire(RESUME).endswith("|pending")
+    await b.poser(BALLON, "50", {"provenance": "mesure"})
+    await b.avancer(minutes=30)
+    assert b.lire(VERROU) == "off" and b.lire(FIGE).endswith("|oui")
+
+
+async def test_desinfection_de_retour_interrompue(banc):
+    """La chaudière atteint la cible pendant l'arrêt : ce n'est pas une réussite."""
+    b, _ = await _monter(banc, AUTOS_GEL)
+    await b.appeler("input_number.set_value",
+                    {"entity_id": "input_number.ecs_eps_desinfection", "value": 0.7})
+    await b.appeler("input_boolean.turn_on", {"entity_id": DETTE})
+    await b.appeler("input_select.select_option", {"entity_id": VERDICT, "option": "en_cours"})
+    await b.appeler(CYCLE, {"mode": "desinfection"}, attendre=False)
+    await b.avancer(minutes=10)
+    await b.poser(BALLON, "50", {"provenance": "mesure"})
+    await b.avancer(minutes=10)
+    assert b.lire(CYCLE) == "on"
+    await _redemarrer(b, timedelta(hours=4), **{BALLON: ("59.6", {"provenance": "mesure"})})
+    await b.avancer(minutes=25)
+    assert _libre(b)
+    assert (b.lire(VERDICT), b.lire(DETTE)) == ("echec", "on")
+
+
+@pytest.mark.parametrize("delai", [0, 2])
+@pytest.mark.parametrize("ordre", ["ecs avant panne", "panne avant ecs"])
+async def test_panne_ouverte_au_demarrage(banc, ordre, delai):
+    """Secteur coupé au démarrage : le cycle de secours garde la consigne haute."""
+    b, c = await _cycle_ponctuel(banc)
+    c.delai = delai
+    b.config["automation"].sort(key=lambda a: a["id"], reverse=ordre == "ecs avant panne")
+    await _redemarrer(b, timedelta(hours=4), **{COUPURE: "on"})
+    await b.avancer(minutes=5)
+    assert (b.lire(PANNE), b.lire(CYCLE), b.lire(VERROU)) == ("on", "on", "on")
+    assert _chauffe(b) and 10 not in [valeur for valeur, _ in c.recues]
+
+
+@pytest.mark.parametrize("coupure", ["on", "unavailable"])
+async def test_redemarrage_pendant_une_panne_deja_ouverte(banc, coupure):
+    """La panne dure encore : aucun cycle de secours ne repart, le verrou est soldé."""
+    b, c = await _cycle(banc)
+    assert b.lire(PANNE) == "on"
+    await _redemarrer(b, timedelta(hours=4), **{COUPURE: coupure})
+    await b.avancer(minutes=2)
+    assert b.lire(PANNE) == "on"
+    assert _libre(b) and c.recues == [(10, "on")] and b.lire(CONSIGNE) == "10"

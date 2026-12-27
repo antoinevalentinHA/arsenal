@@ -17,8 +17,11 @@
 #        → remise du verrou à OFF + notification
 #     2. sinon, watchdog inactif et aucun cycle en exécution
 #        (contrat 06 §4.3 : échéance passée pendant l’arrêt)
-#        → retour à 10 °C demandé, PUIS fermeture de session + notification
+#        → retour à 10 °C demandé, cycle marqué non valide,
+#          PUIS fermeture de session + notification
 #     Watchdog encore actif : rien ici, il soldera le cycle lui-même.
+#     Panne secteur qui s’ouvre au démarrage : rien ici, son cycle de
+#     secours garde la main.
 #
 #  ✅ Compatibilité : Home Assistant 2024.8+
 # ==========================================================
@@ -102,6 +105,20 @@
             - condition: state
               entity_id: script.chauffage_ecs_cycle
               state: "off"
+            # Coupure en cours : si la panne s'ouvre au même instant
+            # (10040000000001), son cycle de secours part maintenant et doit
+            # garder la consigne. Les 30 s excluent une panne qui vient de s'ouvrir.
+            - condition: or
+              conditions:
+                - condition: not
+                  conditions:
+                    - condition: state
+                      entity_id: binary_sensor.coupure_secteur
+                      state: "on"
+                - condition: state
+                  entity_id: input_boolean.panne_secteur_active
+                  state: "on"
+                  for: "00:00:30"
           sequence:
             - variables:
                 ack_precedent: "{{ states('sensor.boiler_ack_dhw_set_setpoint_request_id') }}"
@@ -111,6 +128,16 @@
               continue_on_error: true
               data:
                 target_temp: 10
+
+            # Cycle interrompu = cycle invalide (contrat 10 §7 et §8). Le gel lira
+            # `non` : ni réglage des offsets, ni désinfection de retour réussie.
+            - action: input_text.set_value
+              target:
+                entity_id: input_text.ecs_dernier_cycle_resume
+              data:
+                value: >
+                  {% set resume = states('input_text.ecs_dernier_cycle_resume') %}
+                  {{ resume.rsplit('|', 1)[0] ~ '|non' if resume.count('|') == 5 else resume }}
 
             - action: script.ecs_cycle_session_close
 
