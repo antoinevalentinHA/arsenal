@@ -21,7 +21,8 @@
 #   - Ne s'active QUE si un échec est encore latché (sinon inerte)
 #   - Déclenchement sur FRONT de récupération uniquement
 #     (entité d'exécution qui revient de unavailable/unknown,
-#      ou retour_ok canonique Airstage), jamais en continu
+#      retour_ok canonique Airstage, ou fin de l'épisode de panne
+#      secteur), jamais en continu
 #   - Un device disponible mais qui refuse durablement la commande
 #     (échec post-condition sans indisponibilité) N'EST PAS réarmé :
 #     il n'y a pas de front de récupération → la borne d'origine tient
@@ -78,6 +79,13 @@
     - platform: state
       entity_id: binary_sensor.retour_ok_airstage
       to: "on"
+
+    # Fin de l'épisode secteur. Il se clôt 5 min après le retour du courant :
+    # une unité revenue avant a déjà consommé son front, refusé par la garde.
+    - platform: state
+      entity_id: binary_sensor.panne_secteur_en_cours
+      from: "on"
+      to: "off"
 
   # ======================================================
   # 🛑 Conditions — uniquement si réellement bloqué et exécutable

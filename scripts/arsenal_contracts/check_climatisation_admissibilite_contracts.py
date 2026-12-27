@@ -15,6 +15,8 @@ Phases couvertes (doctrine Arsenal contracts) :
   5. Absence des reliques supprimées au chantier
   6. Consommation runtime — clim_target_mode et clim_raison_decision sur admissibles
   7. Documentation présente
+  8. Reprise à la levée des gardes — watchdog et réarmement
+     (contrats 08_execution.md v1.6 et 09_securite.md v1.7)
 
 Position du script dans le repo :
   homeassistant/scripts/arsenal_contracts/
@@ -32,6 +34,8 @@ Retourne :
 import sys
 import re
 from pathlib import Path
+
+import yaml
 
 # ---------------------------------------------------------------------------
 # ROOT — homeassistant/
@@ -103,6 +107,16 @@ AUTOMATION_NOTIF_ECHEC = (
     ROOT / "11_automations" / "climatisation" / "notification_echec_execution.yaml"
 )
 AUTOMATION_NOTIF_ECHEC_ID = "10030000000121"
+
+# Reprise à la levée des gardes (contrats 08 et 09)
+AUTOMATION_WATCHDOG = ROOT / "11_automations" / "climatisation" / "watchdog.yaml"
+AUTOMATION_REARMEMENT = (
+    ROOT / "11_automations" / "climatisation" / "rearmement_apres_recuperation.yaml"
+)
+INCOHERENCE = "binary_sensor.clim_incoherence_decision_reel"
+PANNE_EN_COURS = "binary_sensor.panne_secteur_en_cours"
+SYSTEME_STABLE = "input_boolean.systeme_stable"
+ECHEC_EXECUTION = "input_boolean.clim_execution_echec"
 
 # Sources de blocage STRUCTUREL figées de clim_bloquee (voyant de survol F2/D3)
 CLIM_BLOQUEE_SOURCES = [
@@ -1231,6 +1245,87 @@ def test_notification_echec_execution_persistant():
 
 
 # ---------------------------------------------------------------------------
+# Tests — Résilience : reprise à la levée des gardes
+# ---------------------------------------------------------------------------
+
+def _en_liste(valeur):
+    if valeur is None:
+        return []
+    return valeur if isinstance(valeur, list) else [valeur]
+
+
+def _secondes(duree):
+    """Durée YAML `"HH:MM:SS"` en secondes ; 0 pour toute autre forme."""
+    m = re.fullmatch(r"(\d+):(\d+):(\d+)", str(duree or ""))
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else 0
+
+
+def _declencheurs_etat(automation, entite, vers):
+    """Déclencheurs `state` actifs de `entite` vers `vers`."""
+    return [
+        t
+        for t in _en_liste(automation.get("trigger", automation.get("triggers")))
+        if entite in _en_liste(t.get("entity_id"))
+        and _en_liste(t.get("to")) == [vers]
+        and t.get("enabled", True) is True
+    ]
+
+
+def test_reprise_a_la_levee_des_gardes():
+    """
+    Contrats 08 (§ Réarmement après récupération) et 09 (§ Watchdog) :
+    un front refusé par une garde est perdu. La levée de la garde doit donc
+    relancer la lecture de l'écart courant.
+    - watchdog : chaque garde d'état a son déclencheur de levée ;
+      l'incohérence courante est exigée en condition ;
+    - watchdog : délai d'au moins 2 min après la stabilité ;
+    - watchdog : s'efface en fin de panne devant un échec latché ;
+    - réarmement : part à la fin de l'épisode de panne.
+    """
+    for chemin in (AUTOMATION_WATCHDOG, AUTOMATION_REARMEMENT):
+        if not chemin.is_file():
+            fail(f"levée des gardes : fichier absent : {chemin.relative_to(ROOT)}")
+            return
+    watchdog = yaml.safe_load(read(AUTOMATION_WATCHDOG))[0]
+    rearmement = yaml.safe_load(read(AUTOMATION_REARMEMENT))[0]
+
+    conditions = _en_liste(watchdog.get("condition", watchdog.get("conditions")))
+    gardes = {
+        c.get("entity_id"): c.get("state")
+        for c in conditions
+        if isinstance(c, dict) and c.get("condition") == "state"
+    }
+    gabarits = [
+        c.get("value_template", "")
+        for c in conditions
+        if isinstance(c, dict) and c.get("condition") == "template"
+    ]
+    fins_panne = _declencheurs_etat(watchdog, PANNE_EN_COURS, "off")
+    stables = _declencheurs_etat(watchdog, SYSTEME_STABLE, "on")
+    ids_panne = {t.get("id") for t in fins_panne}
+
+    for libelle, conforme in (
+        ("watchdog : incohérence courante exigée en condition",
+         gardes.get(INCOHERENCE) == "on"),
+        ("watchdog : abstention avant la stabilité et pendant la panne",
+         gardes.get(SYSTEME_STABLE) == "on" and gardes.get(PANNE_EN_COURS) == "off"),
+        ("watchdog : relecture à la fin de la panne secteur", bool(fins_panne)),
+        ("watchdog : relecture au moins 2 min après la stabilité",
+         bool(stables) and all(_secondes(t.get("for")) >= 120 for t in stables)),
+        ("watchdog : s'efface en fin de panne devant un échec latché",
+         None not in ids_panne and any(
+             ECHEC_EXECUTION in g and all(f"'{i}'" in g for i in ids_panne)
+             for g in gabarits)),
+        ("réarmement : relance à la fin de la panne secteur",
+         bool(_declencheurs_etat(rearmement, PANNE_EN_COURS, "off"))),
+    ):
+        if conforme:
+            print(f"  ✔ {libelle}")
+        else:
+            fail(f"levée des gardes — {libelle} : non respecté (contrats 08 et 09)")
+
+
+# ---------------------------------------------------------------------------
 # Tests — Documentation
 # ---------------------------------------------------------------------------
 
@@ -1698,6 +1793,8 @@ TESTS = [
     test_notification_echec_message_neutre,
     # Résilience — notification d'échec persistant (C13 — D5)
     test_notification_echec_execution_persistant,
+    # Résilience — reprise à la levée des gardes
+    test_reprise_a_la_levee_des_gardes,
     # Documentation
     test_doc_admissibilite_presente,
 ]

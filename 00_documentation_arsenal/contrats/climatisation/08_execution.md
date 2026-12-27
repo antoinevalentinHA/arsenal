@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — CLIMATISATION
 ## 07 — Exécution — Application idempotente
 
-**Version contrat :** v1.5
+**Version contrat :** v1.6
 
 ---
 
@@ -259,7 +259,11 @@ Une automation de réarmement lève cet angle mort :
 Déclenchement — **fronts de récupération uniquement** (jamais en continu) :
 - retour de disponibilité d'une entité d'exécution (`climate.clim` ou
   `switch.clim_power` quittant `unavailable`/`unknown`, stabilisé 15 s), ou
-- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti).
+- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti), ou
+- `binary_sensor.panne_secteur_en_cours` passe de `on` à `off` (v1.6). L'épisode
+  se clôt 5 min après le retour du courant : l'unité répond souvent avant, et son
+  propre front est alors refusé par la garde secteur. La fin de l'épisode le
+  remplace.
 
 Conditions de réarmement :
 - `input_boolean.clim_execution_echec` est `on`
@@ -275,7 +279,8 @@ sans polling ni matraquage de l'actionneur.
 Garantie de non-régression : un device **disponible mais qui refuse
 durablement** la commande (échec post-condition sans indisponibilité) ne
 produit aucun front de récupération — il **n'est pas** réarmé, et la borne
-d'origine tient. Seule une récupération d'infrastructure ré-ouvre un budget.
+d'origine tient. Seule une récupération d'infrastructure (retour de l'unité, de
+l'intégration ou du courant) ré-ouvre un budget.
 
 ---
 
