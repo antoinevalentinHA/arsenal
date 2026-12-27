@@ -11,6 +11,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 ERRORS = []
@@ -62,6 +64,7 @@ BRIDGE_SCRIPT       = ROOT / "10_scripts/ecs/appliquer_consigne_bridge.yaml"
 CONFIRMEE_SCRIPT    = ROOT / "10_scripts/ecs/appliquer_consigne_confirmee.yaml"
 AUTOCORRECT_SCRIPT  = ROOT / "10_scripts/ecs/auto_correction_offsets.yaml"
 PANNE_BOOL_FILE     = ROOT / "05_input_booleans/system/panne_secteur_active.yaml"
+PANNE_SCRIPT        = ROOT / "10_scripts/system/coupure_secteur.yaml"
 
 # ---------------------------------------------------------------------------
 # T01 — Gardien hors cycle présent (§07 §3)
@@ -95,6 +98,95 @@ def test_gardien_inhibe_panne_secteur():
         "T02 — gardien hors cycle ne consomme pas panne_secteur_active (§07 §3.2)",
     )
     ok("T02 — gardien inhibé si panne_secteur_active (§07 §3.2)")
+
+
+# ---------------------------------------------------------------------------
+# T16 — cycle de secours lancé sans être attendu
+#       (contrats/pannes/secteur/20_chauffage_et_ecs.md, entrée toujours disponible)
+# ---------------------------------------------------------------------------
+
+CYCLE_ECS = "script.chauffage_ecs_cycle"
+CYCLE_ACTIF = "{{ is_state('script.chauffage_ecs_cycle', 'on') }}"
+
+
+def _etapes(noeud, gardes=""):
+    """(étape, conditions traversées) pour chaque étape, branches comprises."""
+    if isinstance(noeud, list):
+        for n in noeud:
+            yield from _etapes(n, gardes)
+    elif isinstance(noeud, dict):
+        yield noeud, gardes
+        traversees = gardes + str(noeud.get("conditions", "")) + str(noeud.get("if", ""))
+        for cle in ("choose", "sequence", "default", "then", "else", "parallel", "repeat"):
+            yield from _etapes(noeud.get(cle), traversees)
+
+
+def _attente_courte(etape: dict) -> bool:
+    """`wait_*` borné à 30 s au plus et suivi de la suite."""
+    m = re.fullmatch(r"00:00:(\d{2})", str(etape.get("timeout", "")))
+    return bool(m) and int(m[1]) <= 30 and etape.get("continue_on_timeout") is True
+
+
+def ecarts_cycle_secours(sequence: list) -> list[str]:
+    ecarts, lancements, definitions = [], [], {}
+    for etape, gardes in _etapes(sequence):
+        definitions.update(etape.get("variables") or {})
+        service = etape.get("action") or etape.get("service")
+        cible = (etape.get("target") or {}).get("entity_id")
+        if service == CYCLE_ECS:
+            ecarts.append("cycle attendu par le script : une nouvelle coupure serait ignorée")
+        elif service == "script.turn_on" and cible == CYCLE_ECS:
+            lancements.append(gardes)
+            if (etape.get("data") or {}).get("variables") != {"mode": "desinfection"}:
+                ecarts.append("cycle lancé dans un autre mode que `desinfection`")
+        elif "delay" in etape or (
+            any(str(c).startswith("wait_") for c in etape) and not _attente_courte(etape)
+        ):
+            ecarts.append("attente de plus de 30 s, ou non bornée")
+    if len(lancements) != 1:
+        ecarts.append(f"{len(lancements)} lancement(s) du cycle, un seul attendu")
+    elif ("not cycle_en_cours" not in lancements[0]
+          or definitions.get("cycle_en_cours") != CYCLE_ACTIF):
+        ecarts.append("cycle lancé sans vérifier qu'il ne tourne pas déjà : `script.turn_on` attendrait")
+    return ecarts
+
+
+def _sequence_panne() -> list:
+    doc = yaml.safe_load(PANNE_SCRIPT.read_text(encoding="utf-8"))
+    return doc["mode_panne_coupure_secteur"]["sequence"]
+
+
+def test_cycle_secours_non_attendu():
+    for e in ecarts_cycle_secours(_sequence_panne()):
+        check(False, f"T16 — {PANNE_SCRIPT.relative_to(ROOT)} : {e}")
+    ok("T16 — cycle de secours lancé sans être attendu (panne secteur §20)")
+
+
+def selftest() -> int:
+    """T16 : la séquence réelle est acceptée, chaque mutation est refusée."""
+    reference = yaml.safe_dump(_sequence_panne(), allow_unicode=True, width=10**6)
+    detache = "action: script.turn_on\n      data:\n        variables:\n          mode: desinfection\n" \
+              "      target:\n        entity_id: script.chauffage_ecs_cycle"
+    mutations = {
+        "cycle attendu": (detache, "action: script.chauffage_ecs_cycle"),
+        "autre mode": ("mode: desinfection", "mode: ponctuel"),
+        "garde retirée": (" and not cycle_en_cours", ""),
+        "garde vidée": ("is_state(''script.chauffage_ecs_cycle'', ''on'')", "false"),
+        "attente longue": ("00:00:30", "00:45:00"),
+        "attente bloquante": ("continue_on_timeout: true", "continue_on_timeout: false"),
+        "lancement retiré": ("entity_id: script.chauffage_ecs_cycle", "entity_id: script.autre"),
+    }
+    defauts = [f"référence refusée : {e}" for e in ecarts_cycle_secours(yaml.safe_load(reference))]
+    for nom, (avant, apres) in mutations.items():
+        mutee = reference.replace(avant, apres)
+        if mutee == reference:
+            defauts.append(f"mutation sans effet : {nom}")
+        elif not ecarts_cycle_secours(yaml.safe_load(mutee)):
+            defauts.append(f"mutation non détectée : {nom}")
+    for d in defauts:
+        print(f"  • selftest T16 : {d}")
+    print("❌ selftest KO" if defauts else f"✅ selftest T16 : {len(mutations)} mutations refusées")
+    return 1 if defauts else 0
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +457,7 @@ def test_panne_secteur_declared():
 TESTS = [
     test_gardien_hors_cycle_present,
     test_gardien_inhibe_panne_secteur,
+    test_cycle_secours_non_attendu,
     test_gardien_inhibe_pendant_cycle,
     test_watchdog_present,
     test_watchdog_libere_verrou,
@@ -380,6 +473,9 @@ TESTS = [
 ]
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        sys.exit(selftest())
+
     print("Arsenal — Contrat ECS Sécurité & Gardiens\n")
     for test_fn in TESTS:
         test_fn()
