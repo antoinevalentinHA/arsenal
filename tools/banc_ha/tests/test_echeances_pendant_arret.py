@@ -283,6 +283,61 @@ async def test_poele_nouveau_feu_au_demarrage(banc):
     assert (b.lire(STABLE), b.lire(MEMOIRE)) == ("on", "on")
 
 
+async def test_poele_deja_allume_au_demarrage(banc):
+    """Le poêle chauffe déjà : la mémoire est gardée, puis s'éteint 24 h après."""
+    b = await _feu(banc)
+    await b.avancer(hours=23)
+    await b.redemarrer(arret=timedelta(hours=2), etats={SIGNATURE: "on"})
+    await b.avancer(minutes=3)
+    assert (b.lire(MEMOIRE), b.lire("timer.poele_24h")) == ("on", "active")
+    await b.avancer(hours=2)
+    await b.poser(SIGNATURE, "off")
+    await b.avancer(hours=21)
+    assert b.lire(MEMOIRE) == "on"
+    await b.avancer(hours=2)
+    assert b.lire(MEMOIRE) == "off", "la mémoire ne doit pas rester levée sans échéance"
+
+
+async def test_poele_allume_pendant_l_arret(banc):
+    """Aucune mémoire avant l'arrêt : le feu vu au démarrage en ouvre une."""
+    b = await _feu(banc)
+    await b.avancer(hours=25)
+    assert b.lire(MEMOIRE) == "off"
+    await b.redemarrer(arret=timedelta(hours=2), etats={SIGNATURE: "on"})
+    await b.avancer(minutes=3)
+    assert (b.lire(MEMOIRE), b.lire("timer.poele_24h")) == ("on", "active")
+
+
+async def test_poele_allume_et_timer_encore_actif(banc):
+    """Le redémarrage ne prolonge pas une mémoire dont le timer court encore."""
+    b = await _feu(banc)
+    await b.redemarrer(arret=timedelta(hours=2), etats={SIGNATURE: "on"})
+    await b.avancer(hours=21)
+    assert b.lire(MEMOIRE) == "on"
+    await b.avancer(hours=2)
+    assert b.lire(MEMOIRE) == "off"
+
+
+async def test_poele_signature_restauree_par_le_vrai_capteur(banc):
+    """Capteur réel : `on` est restauré, puis retombe 5 min plus tard sans nouveau front."""
+    chaud = {"sensor.sejour_delta_30min": 0.5, "sensor.sejour_delta_60min": 0.6}
+    inconnu = dict.fromkeys(chaud, "unknown")
+    b = await banc(automatisations=[STABILISATION, "10100000000001", "10100000000002"],
+                   scripts=[], templates=["poele/detection.yaml"], etats=inconnu)
+    await _stable(b)
+    for capteur, valeur in chaud.items():
+        await b.poser(capteur, valeur)
+    assert (b.lire(SIGNATURE), b.lire(MEMOIRE)) == ("on", "on")
+    await b.avancer(hours=1)
+    await b.redemarrer(arret=timedelta(hours=24), etats=inconnu)
+    await b.avancer(minutes=2)
+    assert (b.lire(SIGNATURE), b.lire(MEMOIRE)) == ("on", "on")
+    await b.avancer(minutes=5)
+    assert b.lire(SIGNATURE) == "off"
+    await b.avancer(hours=24)
+    assert b.lire(MEMOIRE) == "off"
+
+
 async def test_poele_cycle_normal_inchange(banc):
     b = await _feu(banc)
     await b.avancer(hours=23, minutes=58)

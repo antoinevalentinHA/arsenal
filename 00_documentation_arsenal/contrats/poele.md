@@ -58,9 +58,16 @@ Le présent contrat **consomme** ces capteurs ; il ne les produit pas.
   (re)démarrage de `timer.poele_24h` (24 h, `restore: true`).
 - **Extinction** (`10100000000002`) : sur `timer.finished` de `timer.poele_24h`,
   si `poele_recent` est `on` → `input_boolean.poele_recent` `off`.
-- **Échéance tombée pendant un arrêt de Home Assistant** (`10100000000002`) : au
-  passage de `input_boolean.systeme_stable` à `on`, si `timer.poele_24h` est `idle`
-  et `poele_recent` `on` → `off`. Un timer encore actif n'est pas touché.
+- **Reprise au démarrage de Home Assistant** : au passage de
+  `input_boolean.systeme_stable` à `on`, si `timer.poele_24h` est `idle` (échéance
+  tombée pendant l'arrêt) :
+  - signature thermique `off` et `poele_recent` `on` → `poele_recent` `off`
+    (`10100000000002`) ;
+  - signature thermique `on` → traitée comme une nouvelle signature : `poele_recent`
+    `on` et `timer.poele_24h` relancé pour 24 h (`10100000000001`). Sans cela, la
+    mémoire resterait levée sans échéance.
+
+  Un timer encore actif n'est pas touché.
 
 `poele_recent` mémorise donc un fonctionnement **récent** (fenêtre glissante de
 24 h relancée à chaque nouvelle signature).
@@ -144,4 +151,4 @@ contrats capteurs chauffage référencés en §1.
 | Version | Date | Modification |
 |---|---|---|
 | 1.0 | 2026-06-07 | Création du contrat souverain depuis le runtime réel : mémoire 24 h (`poele_recent` / `timer.poele_24h`), blocage chauffage **et** climatisation synchrone (`blocage_chauffage_poele` / `blocage_clim_poele` / `timer.poele_blocage_chauffage`, durée `poele_duree_blocage_chauffage_minutes`), ajustement de durée, sécurité démarrage, effets transverses (chauffage décision + courbe, climatisation HEAT), écrivain souverain par flag. Détection laissée souveraine aux contrats capteurs chauffage (renvoi). Hors périmètre : aucun pilotage du poêle, aucune généralisation. |
-| 1.1 | 2026-12-27 | §2 : extinction de la mémoire 24 h reprise à la stabilisation du système lorsque l'échéance du timer est tombée pendant un arrêt de Home Assistant. Écrivain de `poele_recent` inchangé (§5). |
+| 1.1 | 2026-12-27 | §2 : reprise de la mémoire 24 h à la stabilisation du système lorsque l'échéance du timer est tombée pendant un arrêt de Home Assistant : extinction sans signature thermique, nouvelle fenêtre de 24 h avec signature. Écrivains de `poele_recent` inchangés (§5). |

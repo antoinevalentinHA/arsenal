@@ -33,6 +33,9 @@ EXEMPTIONS_REPRISE = {
         "consigne haute hors cycle reprise à systeme_stable par 10250000000006",
     ("timer.vacances_longues_ecs", "10250000000032"):
         "limite assumée par contrats/ecs/10_resilience_et_defaillances.md",
+    ("timer.fenetre_inertie_chauffe_ecs", "10250000000026"):
+        "limite connue : données du cycle non figées et signal de fin non émis pour ce "
+        "cycle ; 10250000000021 ne lit ce timer que comme garde",
     ("timer.delai_entree", "10020000000032"):
         "une reprise déclencherait la sirène en différé : décision de sécurité non prise",
     ("timer.chauffage_geoloc_antirebond", "10240000000001"):
@@ -336,12 +339,42 @@ def _relit(automatisation, timer):
     return re.search(re.escape(timer) + r"(?![a-z0-9_])", corps) is not None
 
 
+def _entites_commandees(noeud):
+    """Entités visées par les actions (cible ou données), à toute profondeur."""
+    trouvees = set()
+    if isinstance(noeud, list):
+        for element in noeud:
+            trouvees |= _entites_commandees(element)
+    elif isinstance(noeud, dict):
+        if noeud.get("action") or noeud.get("service"):
+            for source in (noeud, noeud.get("target"), noeud.get("data")):
+                if isinstance(source, dict):
+                    trouvees |= {e for e in _liste(source.get("entity_id")) if isinstance(e, str)}
+        for valeur in noeud.values():
+            trouvees |= _entites_commandees(valeur)
+    return trouvees
+
+
+def _reprend(reprise, consommateur, timer):
+    """Relit le timer ET agit sur lui ou sur une entité du consommateur.
+
+    Un timer lu comme simple garde d'une autre fonction n'est pas une reprise.
+    """
+    def commandees(automatisation):
+        return _entites_commandees(
+            _liste(automatisation.get("actions") or automatisation.get("action")))
+
+    return _relit(reprise, timer) and bool(
+        commandees(reprise) & (commandees(consommateur) | {timer}))
+
+
 def expirations_sans_reprise(automatisations):
     """Couples (timer, consommateur) dont l'échéance manquée n'est jamais reprise.
 
     Reprise admise : le consommateur s'éveille lui-même au démarrage, ou une
-    autre automatisation s'éveille au démarrage ET relit ce timer. C'est un
-    contrôle de présence : l'efficacité de la reprise relève des essais.
+    autre automatisation s'éveille au démarrage, relit ce timer et agit sur le
+    même objet (`_reprend`). C'est un contrôle de présence : l'efficacité de la
+    reprise relève des essais.
     """
     reveils = [a for a in automatisations if _s_eveille_au_demarrage(a)]
     couples = []
@@ -350,7 +383,7 @@ def expirations_sans_reprise(automatisations):
             if _type(d) != "event" or "timer.finished" not in _liste(d.get("event_type")):
                 continue
             for timer in _liste((d.get("event_data") or {}).get("entity_id")) or ["timer.*"]:
-                if not any(r is a or _relit(r, timer) for r in reveils):
+                if not any(r is a or _reprend(r, a, timer) for r in reveils):
                     couples.append((timer, str(a.get("id"))))
     return couples
 
@@ -396,10 +429,15 @@ def selftest():
            "event_data": {"entity_id": "timer.a"}}
     stable = {"platform": "state", "entity_id": "input_boolean.systeme_stable", "to": "on"}
     lecture = [{"condition": "state", "entity_id": "timer.a", "state": "idle"}]
-    seul = {"id": "1", "trigger": [fin], "action": []}
 
-    def reprise(declencheur, condition=lecture):
-        return {"id": "2", "trigger": [declencheur], "condition": condition, "action": []}
+    def lever(entite, service="input_boolean.turn_off"):
+        return [{"service": service, "target": {"entity_id": entite}}]
+
+    seul = {"id": "1", "trigger": [fin], "action": lever("input_boolean.a")}
+
+    def reprise(declencheur, condition=lecture, action=None):
+        return {"id": "2", "trigger": [declencheur], "condition": condition,
+                "action": action or lever("input_boolean.a")}
 
     refuses = {
         "aucune reprise": [seul],
@@ -409,13 +447,16 @@ def selftest():
         "relecture sans réveil": [seul, reprise({**stable, "entity_id": "sensor.x"})],
         "réveil sur systeme_stable → off": [seul, reprise({**stable, "to": "off"})],
         "réveil désactivé": [seul, reprise({**stable, "enabled": False})],
+        "timer lu comme simple garde": [seul, reprise(stable, action=lever("switch.b"))],
         "timer cité seulement en déclencheur": [seul, {
-            "id": "2", "action": [], "trigger": [
+            "id": "2", "action": lever("input_boolean.a"), "trigger": [
                 stable, {"platform": "state", "entity_id": "timer.a", "to": "active"}]}],
     }
     acceptes = {
         "consommateur éveillé par systeme_stable": [{**seul, "trigger": [fin, stable]}],
         "reprise séparée": [seul, reprise(stable)],
+        "reprise qui relance le timer": [
+            seul, reprise(stable, action=lever("timer.a", "timer.start"))],
         "reprise au démarrage": [seul, reprise({"trigger": "homeassistant", "event": "start"})],
         "reprise périodique": [seul, reprise({"platform": "time_pattern", "minutes": "/5"})],
         "syntaxe courante": [{"id": "1", "actions": [], "triggers": [
