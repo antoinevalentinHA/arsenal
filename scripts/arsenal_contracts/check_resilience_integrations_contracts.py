@@ -1695,6 +1695,92 @@ def violations_journal(autom, axe):
     return probs
 
 
+# ──────────────────────────────────────────────────────────────
+# Synthèse NAS Imprimerie — une entrée de chaîne manquante ne la rend pas muette
+# (outils_externes/nas_imprimerie/synthese_sante.md §5.1 et §7.2)
+#
+# Les gabarits réels sont rendus sur une table de cas. L'ordre entre `unknown`
+# et `critical` (§7.1 et §9) n'est volontairement testé par aucun cas.
+# ──────────────────────────────────────────────────────────────
+
+FILE_SYNTHESE_NAS = (ROOT / "12_template_sensors" / "imprimerie" / "nas"
+                     / "nas_sante_synthese.yaml")
+_NAS = "sensor.nas_imprimerie_"
+_NAS_CONNECTIVITE = "binary_sensor.nas_imprimerie_connectivite"
+_NAS_NOMINAL = {
+    _NAS + "sonde_age": "30", _NAS + "transport_age": "10",
+    _NAS + "republisher_age": "30", _NAS_CONNECTIVITE: "on",
+    _NAS + "vpn": "CONNECTED", _NAS + "ups_status": "ONLINE",
+    _NAS + "stockage_etat": "ok",
+}
+_NAS_AGES = [_NAS + "sonde_age", _NAS + "transport_age", _NAS + "republisher_age"]
+# (libellé, entrées indisponibles, entrées modifiées, (state, axe_connectivite, raison))
+# Résultat attendu None : synthèse indisponible.
+CAS_SYNTHESE_NAS = [
+    ("nominal", [], {}, ("ok", "ok", "nominal")),
+    ("âge critique", [], {_NAS + "transport_age": "301"},
+     ("offline", "critical", "chaine_rompue")),
+    ("fichier source absent, connectivité encore on", [_NAS + "transport_age"], {},
+     ("unknown", "unknown", "donnees_incompletes")),
+    ("fichier source absent, connectivité off", [_NAS + "transport_age"],
+     {_NAS_CONNECTIVITE: "off", _NAS + "sonde_age": "600"},
+     ("offline", "critical", "chaine_rompue")),
+    ("heartbeat muet", [_NAS + "transport_age", _NAS + "republisher_age"], {},
+     ("unknown", "unknown", "donnees_incompletes")),
+    ("aucune mesure reçue", [k for k in _NAS_NOMINAL if k != _NAS_CONNECTIVITE],
+     {_NAS_CONNECTIVITE: "off"}, ("offline", "critical", "chaine_rompue")),
+    ("connectivité indéterminée", [_NAS_CONNECTIVITE], {},
+     ("unknown", "unknown", "donnees_incompletes")),
+    ("aucune entrée exploitable", list(_NAS_NOMINAL), {}, None),
+]
+
+
+def violations_synthese_nas(entite):
+    env = _environnement_jinja()
+    probs = []
+    for libelle, absentes, modifs, attendu in CAS_SYNTHESE_NAS:
+        etats = {**_NAS_NOMINAL, **modifs, **{e: "unavailable" for e in absentes}}
+
+        def lire(eid, _etats=etats):
+            return _etats.get(eid, "unknown")
+
+        env.filters["states"] = lire
+        env.globals.update(states=lire, is_number=_est_nombre,
+                           is_state=lambda e, v, _lire=lire: _lire(e) == v)
+
+        def rendre(gabarit):
+            return env.from_string(str(gabarit)).render().strip()
+
+        attributs = entite.get("attributes") or {}
+        try:
+            obtenu = None
+            if rendre(entite.get("availability", "True")) == "True":
+                obtenu = (rendre(entite.get("state", "")),
+                          rendre(attributs.get("axe_connectivite", "")),
+                          rendre(attributs.get("raison", "")))
+        except Exception as exc:  # gabarit illisible : non conforme, jamais ignoré
+            obtenu = f"rendu impossible ({exc})"
+        if obtenu != attendu:
+            probs.append(f"{libelle} : {obtenu or 'indisponible'}, attendu "
+                         f"{attendu or 'indisponible'}")
+    return probs
+
+
+def _est_nombre(valeur):
+    try:
+        return float(valeur) == float(valeur)
+    except (TypeError, ValueError):
+        return False
+
+
+def synthese_nas_entree_manquante():
+    entite, _ = _entite_par_id(load_yaml(FILE_SYNTHESE_NAS) or [], "sensor",
+                               "sensor.nas_imprimerie_sante_synthese")
+    if entite is None:
+        return [f"{FILE_SYNTHESE_NAS.name} : entité introuvable"]
+    return violations_synthese_nas(entite)
+
+
 def main():
     mode = os.environ.get("RESILIENCE_CHECK_MODE", "report").strip().lower()
     strict_on_new = os.environ.get("STRICT_ON_NEW", "0").strip() == "1"
@@ -1848,6 +1934,18 @@ def main():
             sym = {PASS: "✔", DETTE: "⚠", EXCEPTION: "✔", WARN: "⚠", FAIL: "✗"}[cat]
             tag = "" if cat == PASS else f" {cat}"
             print(f"  {sym} {regle}{tag} {msg}")
+    print()
+
+    # ---------- Synthèse NAS Imprimerie : entrée de chaîne manquante ----------
+    print("[Synthèse NAS Imprimerie — entrée de chaîne manquante]  global")
+    nas_problems = synthese_nas_entree_manquante()
+    record("Synthèse NAS", "NAS-entree-manquante", FAIL if nas_problems else PASS,
+           f"{FILE_SYNTHESE_NAS.name} : " + (
+               " ; ".join(nas_problems) if nas_problems else
+               f"{len(CAS_SYNTHESE_NAS)} cas conformes (synthese_sante §5.1, §7.2)"))
+    for (_i, regle, cat, msg) in RESULTS:
+        if _i == "Synthèse NAS":
+            print(f"  {'✔' if cat == PASS else '✗'} {regle} {'' if cat == PASS else cat + ' '}{msg}")
     print()
 
     # ---------- R17 : réveil au déploiement de la couche observation ----------
@@ -2162,6 +2260,24 @@ def selftest():
     )
     assert any("disponibilité" in p for p in _pont_sante_state_violations(no_dispo)), \
         "selftest: dépendance disponibilité manquante non détectée"
+
+    # Synthèse NAS Imprimerie : mutations du fichier réel.
+    nas, _ = _entite_par_id(load_yaml(FILE_SYNTHESE_NAS), "sensor",
+                            "sensor.nas_imprimerie_sante_synthese")
+    assert violations_synthese_nas(nas) == [], \
+        f"selftest NAS: faux positif ({violations_synthese_nas(nas)})"
+    for cible, ancien, nouveau in (
+            ("availability", "count > 0", "count == 7"),
+            ("state", "elif chaine_unknown or vpn_unknown", "elif vpn_unknown"),
+            ("state", "if chaine_critical", "if chaine_critical and not chaine_unknown"),
+            ("axe_connectivite", "or is_state('binary_sensor.nas_imprimerie_connectivite', 'off')", ""),
+            ("raison", "elif sonde_age < 0 or transport_age < 0", "elif sonde_age < 0")):
+        mute = {**nas, "attributes": dict(nas["attributes"])}
+        porteur = mute if cible in mute else mute["attributes"]
+        assert ancien in porteur[cible], f"selftest NAS: motif de mutation absent ({ancien})"
+        porteur[cible] = porteur[cible].replace(ancien, nouveau)
+        assert violations_synthese_nas(mute), \
+            f"selftest NAS: mutation non détectée ({cible} : {ancien})"
 
     # Régression 4 : perte de la dépendance fraîcheur.
     no_frais = (

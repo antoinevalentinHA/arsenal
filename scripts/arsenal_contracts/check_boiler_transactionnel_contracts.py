@@ -780,12 +780,25 @@ def _selftest() -> int:
         "strip-commentaires-quotes",
     )
 
+    # T19 — le gabarit réel est conforme ; chaque mutation est refusée.
+    gabarit = gabarit_sante_boiler()
+    expect(verifier_sante_chaine(gabarit) == [], "T19-gabarit-reel-conforme")
+    for ancien, nouveau in (
+        ("bloc.get('status') if bloc is mapping else none",
+         "states('sensor.boiler_telemetry_status')"),
+        ("'degraded', 'unavailable'] %}", "'degraded'] %}"),
+        ("or chain != 'ok'", ""),
+    ):
+        expect(ancien in gabarit, f"T19-motif-absent {ancien}")
+        expect(verifier_sante_chaine(gabarit.replace(ancien, nouveau)) != [],
+               f"T19-mutation-non-detectee {ancien}")
+
     if failures:
         print("❌ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL EN ÉCHEC")
         for f in failures:
             print(f"  • {f}")
         return 2
-    print("✅ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL OK (T03 — corrélation)")
+    print("✅ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL OK (T03 — corrélation, T19 — santé)")
     return 0
 
 
@@ -832,6 +845,75 @@ def test_retry_chauffage_qualification_timeout() -> None:
         ok("T18 — Retry chauffage : timeout qualifié sur le seul ACK corrélé")
 
 
+def verifier_sante_chaine(gabarit: str) -> list[str]:
+    """Rend le gabarit réel de sensor.boiler_bridge_sante sur chaque situation."""
+    source = "sensor.boiler_telemetry_status"
+
+    def chaine(statut):
+        return {source: (statut, {"status": statut, "cause": None})}
+
+    # (libellé, sources modifiées, résultat attendu)
+    cas = [
+        ("chaîne ok", chaine("ok"), "ok"),
+        ("chaîne degraded", chaine("degraded"), "degraded"),
+        ("chaîne unavailable, publiée par un service vivant", chaine("unavailable"), "degraded"),
+        ("chaîne hors vocabulaire", chaine("autre"), "unknown"),
+        ("source muette", {source: ("unavailable", None)}, "unknown"),
+        ("pont hors ligne", {**chaine("ok"), "binary_sensor.boiler_bridge_online": ("off", None)},
+         "down"),
+        ("battement en retard",
+         {**chaine("ok"), "binary_sensor.boiler_bridge_degraded": ("on", None)}, "degraded"),
+        ("pont indéterminé",
+         {**chaine("ok"), "binary_sensor.boiler_bridge_online": ("unavailable", None)}, "unknown"),
+    ]
+    violations = []
+    for libelle, modifs, attendu in cas:
+        sources = {
+            "binary_sensor.boiler_bridge_online": ("on", None),
+            "binary_sensor.boiler_bridge_degraded": ("off", None),
+            **modifs,
+        }
+
+        def states(entite, _s=sources):
+            return _s.get(entite, ("unknown", None))[0]
+
+        def state_attr(entite, nom, _s=sources):
+            return _s.get(entite, ("unknown", None))[1] if nom == "chain" else None
+
+        try:
+            rendu = Environment().from_string(gabarit).render(
+                states=states, state_attr=state_attr
+            ).strip()
+        except Exception as exc:  # gabarit illisible : non conforme, jamais ignoré
+            rendu = f"rendu impossible ({exc})"
+        if rendu != attendu:
+            violations.append(f"{libelle} → '{rendu}', attendu '{attendu}'")
+    return violations
+
+
+def gabarit_sante_boiler() -> str:
+    contenu = yaml.safe_load(read(DIR_BOILER_SENSORS / "sante.yaml")) or []
+    return next(
+        (str(e.get("state", "")) for bloc in contenu for e in bloc.get("sensor", [])
+         if e.get("unique_id") == "boiler_bridge_sante"),
+        "",
+    )
+
+
+def test_sante_distingue_chaine_hors_service_et_source_muette() -> None:
+    """
+    T19 — sensor.boiler_bridge_sante distingue `chain.status: unavailable`
+    (panne connue, publiée par un service vivant) d'une source muette.
+    Contrat : amendement garde d'exécution §4 (trois états) ;
+    interface_ha_boiler_bridge.md §3.2.
+    """
+    violations = verifier_sante_chaine(gabarit_sante_boiler())
+    for v in violations:
+        error(f"T19: {v} (interface_ha_boiler_bridge §3.2)")
+    if not violations:
+        ok("T19 — Santé chaudière : chaîne hors service distinguée d'une source muette")
+
+
 TESTS = [
     test_request_helpers_declared,
     test_transaction_sensors_declared,
@@ -851,6 +933,7 @@ TESTS = [
     test_no_guard_data_in_boiler_logic,
     test_retry_helpers_declared,
     test_retry_chauffage_qualification_timeout,
+    test_sante_distingue_chaine_hors_service_et_source_muette,
 ]
 
 if __name__ == "__main__":
