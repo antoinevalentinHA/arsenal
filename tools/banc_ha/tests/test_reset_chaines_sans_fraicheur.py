@@ -60,6 +60,7 @@ class Chaine:
 def _sources(nom):
     return {"binary_sensor.panne_secteur_en_cours": "off",
             "binary_sensor.contexte_wan_indisponible": "off",
+            "switch.prise_palier": "on",
             f"sensor.{CHAINES[nom][1]}_age_donnees": "1"}
 
 
