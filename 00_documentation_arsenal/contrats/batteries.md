@@ -4,7 +4,7 @@
 
 - **Contrat normatif et opposable**
 - Domaine : **Transversal / Fiabilité des capteurs**
-- Version : v1.0 (initiale)
+- Version : v1.1 (27 décembre 2026) — rappel quotidien explicite dans l'orchestration ; v1.0 initiale
 - Portée : Arsenal v8.x+
 
 Ce contrat définit les règles strictes de **gouvernance, supervision et maintenance**
@@ -255,7 +255,8 @@ Il est :
 Règles normatives :
 
 - Déclenchement :
-  - variation de `sensor.batteries_faibles`
+  - variation de `sensor.batteries_faibles`,
+  - **rappel quotidien** à heure fixe (08:30), après la réinitialisation du verrou
 - Conditions :
   - compteur > 0  
   - `input_boolean.batteries_notifiees == off`
@@ -263,9 +264,18 @@ Règles normatives :
   - délégation de l’envoi à un script centralisé,
   - activation du verrou journalier.
 
+Le rappel quotidien porte la règle « au moins une fois par jour ». Un compteur
+qui reste constant ne varie pas : sans rappel, une batterie faible n'est
+notifiée que le premier jour. Le rappel réévalue les mêmes conditions. Il
+n'envoie rien si aucune batterie n'est critique, ou si une notification est déjà
+partie dans la journée.
+
+> Borne connue : si Home Assistant est arrêté à 08:30 ou à 00:00, le rappel de
+> ce jour peut manquer. Il reprend au plus tard le lendemain.
+
 Interdits :
 
-- 🚫 Notification par polling périodique  
+- 🚫 Notification par polling périodique (un rappel par jour à heure fixe n'en est pas un)  
 - 🚫 Notification sans discipline temporelle  
 - 🚫 Notification directe depuis une autre automation  
 

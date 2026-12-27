@@ -11,7 +11,9 @@
 # 🧱 PRINCIPE
 #
 #     - Observation du compteur de batteries faibles
-#     - Déclenchement conditionnel si le compteur est > 0
+#     - Rappel quotidien : une anomalie qui ne varie pas
+#       ne produit aucun événement
+#     - Notification uniquement si le compteur est > 0
 #     - Verrou journalier via un booléen dédié
 #     - Délégation de l’envoi à un script centralisé
 #
@@ -41,10 +43,15 @@
   description: Notifie si batteries faibles détectées, une seule fois par jour.
   mode: single
 
-  # 🔔 Déclencheur — Variation du compteur de batteries faibles
+  # 🔔 Déclencheurs
   trigger:
+    # Variation du compteur de batteries faibles
     - platform: state
       entity_id: sensor.batteries_faibles
+
+    # Rappel quotidien, après la levée du verrou de minuit
+    - platform: time
+      at: '08:30:00'
 
   # ✅ Conditions — Au moins 1 & pas encore notifié aujourd’hui
   condition:
