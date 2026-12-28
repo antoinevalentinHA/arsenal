@@ -1,6 +1,6 @@
 # Campagne d'autoguérison — correctifs soumis à arbitrage
 
-> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B et C ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part et attendent une décision de l'opérateur. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
+> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B, C, D et E ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part ; sauf mention contraire, elles attendent une décision de l'opérateur. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
 > Rapport : [`campagne_autoguerison_20261227.md`](campagne_autoguerison_20261227.md) · Index audits : [`../../index.md`](../../index.md)
 
 Chaque extrait s'applique avec `git apply` sur l'arbre qui réunit les PR de la campagne (base `94635b0b`).
@@ -378,52 +378,7 @@ Acceptée le 2026-12-28 et livrée dans #956, qui porte le correctif et ses essa
 
 ## Annexe E — Rallumage répété d'une prise coupée par Arsenal
 
-**Décision demandée** : amender le §9.1 de `homekit_diagnostic.md` (« Tir unique, aucune boucle ni retry ») et R-PONT-5 de `pont_idiamant.md`.
-
-Si l'ordre de rallumage se perd, la prise reste éteinte. Pour une station, une prise éteinte est ensuite lue comme une coupure volontaire : plus aucune réparation. Le correctif répète le seul ordre de **rallumage**, cinq fois au plus, sans jamais recouper.
-
-| Ordre de rallumage perdu | Aujourd'hui | Avec le correctif |
-|---|---|---|
-| 1 fois | prise éteinte 30 h après | prise rallumée au 2ᵉ ordre |
-| 4 fois | prise éteinte | prise rallumée au 5ᵉ ordre |
-| toujours | prise éteinte, 1 ordre | prise éteinte, 5 ordres, avertissement au journal |
-
-**Reste non couvert** : un arrêt de Home Assistant pendant les 8 s de coupure.
-
-**Essai à adapter** : `test_ordre_perdu_signale[on-off]` (#941) vérifie la règle actuelle, un seul ordre. Il échoue avec ce correctif, ce qui est attendu : il devra attendre cinq ordres. Les 16 autres essais de #941 passent.
-
-```diff
-diff --git a/10_scripts/meteo/reboot_station.yaml b/10_scripts/meteo/reboot_station.yaml
-index 1694c87..21d0157 100644
---- a/10_scripts/meteo/reboot_station.yaml
-+++ b/10_scripts/meteo/reboot_station.yaml
-@@ -125,13 +125,19 @@ reboot_netatmo:
-     - variables:
-         _coupee: "{{ is_state(_switch, 'off') }}"
- 
--    - service: switch.turn_on
--      target:
--        entity_id: "{{ _switch }}"
-+    # Rallumage réaffirmé jusqu'au constat, 5 ordres au plus.
-+    # Jamais de seconde coupure.
-+    - repeat:
-+        sequence:
-+          - service: switch.turn_on
-+            continue_on_error: true
-+            target:
-+              entity_id: "{{ _switch }}"
- 
--    - wait_template: "{{ is_state(_switch, 'on') }}"
--      timeout: "00:00:10"
--      continue_on_timeout: true
-+          - wait_template: "{{ is_state(_switch, 'on') }}"
-+            timeout: "00:00:10"
-+            continue_on_timeout: true
-+        until: "{{ is_state(_switch, 'on') or repeat.index >= 5 }}"
- 
-     - if:
-         - condition: template
-```
+Acceptée le 2026-12-28 et livrée dans #957, qui porte le correctif et ses essais.
 
 ---
 
@@ -815,8 +770,8 @@ index f7a2a3e1..8451e69f 100644
 
 **Décisions demandées**, indépendantes l'une de l'autre :
 
-1. **Au démarrage, réévaluer la décision au lieu de recopier l'état réel** (chantier C40, INV-AUT-6). Aujourd'hui, si le besoin a disparu pendant l'arrêt de Home Assistant, l'appareil tourne encore six heures plus tard et la conformité affiche `on`. Effet à accepter : l'appareil peut s'arrêter 5 minutes après un redémarrage, durée minimale de marche échue.
-2. **N'émettre aucune commande quand la prise de mesure est illisible** (C34, lot P4 n° 4). Aujourd'hui, après une coupure de plus de 30 minutes avec le SwitchBot joignable, deux commandes partent vers un appareil sans courant, puis plus rien au retour. Effet à accepter : prise muette, aucune mise en marche, même manuelle, jusqu'à son retour ; en manuel, la consigne est alors à donner de nouveau.
+1. **Au démarrage, réévaluer la décision au lieu de recopier l'état réel** (chantier C40, INV-AUT-6). Aujourd'hui, si le besoin a disparu dans les 5 minutes qui précèdent un redémarrage de Home Assistant, l'appareil tourne sans fin et la conformité affiche `on`. *(Rectifié le 2026-12-28 : si le besoin disparaît pendant l'arrêt lui-même, l'appareil s'arrête déjà. L'essai d'origine imposait le critère d'humidité au lieu de le laisser se calculer.)*
+2. **N'émettre aucune commande quand la prise de mesure est illisible** (C34, lot P4 n° 4). Aujourd'hui, si une mise en marche est décidée pendant une coupure de courant avec le SwitchBot joignable, deux commandes partent vers un appareil sans courant, puis plus rien au retour : la cave n'est plus asséchée. Effet à accepter : prise muette, aucune mise en marche, même manuelle, jusqu'à son retour ; en manuel, la consigne est alors à donner de nouveau.
 
 Cinquante-cinq essais simulés réussis, dont les 49 de la PR et 6 nouveaux. Contrat, règle CI et essais sont déjà dans l'extrait.
 
@@ -993,13 +948,15 @@ index 534245d3..6b931ca1 100644
 
 ## Annexe J — Déshumidificateur, décision réappliquée à chaque changement du besoin
 
+> **Recommandation retirée le 2026-12-28** : gain faible, et la répétition actuelle rattrape aussi des consignes perdues. Conservée pour mémoire.
+
 **Décision demandée** : l'automatisation `10060000000011` ne doit-elle réagir qu'à une nouvelle décision, au prix d'un rattrapage accidentel en régime manuel ? Aujourd'hui, elle réagit aussi aux attributs de `sensor.deshumidificateur_etat_commande`. L'un d'eux recopie le besoin : chaque changement du besoin réapplique la décision en cours.
 
 **Ce qu'on gagne.** Le plafond de deux corrections est tenu : un appareil qui n'obéit pas ne reçoit plus deux commandes à chaque changement du besoin. Une marche en attente ne part plus au moment où le besoin disparaît, ni un arrêt au moment où il revient. En manuel, un appareil arrêté ou lancé à son bouton n'est plus repris par un changement du besoin.
 
 **Ce qu'on perd.** Une consigne manuelle donnée pendant l'absence du SwitchBot, ou un arrêt manuel donné pendant celle de la prise, n'est plus appliqué au changement suivant du besoin. Il faut choisir l'autre état, puis de nouveau l'état voulu. La conformité affiche `on` dans ce cas, aujourd'hui comme avec le correctif : rien ne prévient. En automatique, aucune perte dans les dix cas essayés ; après un échec, la reprise attend que le besoin revienne et tienne 5 minutes.
 
-**Recommandation** : accepter, sans urgence. Le rattrapage perdu est un hasard, à une heure imprévisible, et le même mécanisme défait les gestes au bouton.
+**Recommandation d'origine** : accepter, sans urgence. Le rattrapage perdu est un hasard, à une heure imprévisible, et le même mécanisme défait les gestes au bouton.
 
 Le correctif touche aussi `script.deshumidificateur_entrer_mode_manuel`. Sans cet ajout, choisir « marche » sur un appareil arrêté à son bouton n'aurait plus d'effet quand la décision automatique est déjà la marche. Cinquante-huit essais simulés réussis, contre 15 échecs sans le correctif. Contrat, règle CI et essais sont déjà dans l'extrait.
 
