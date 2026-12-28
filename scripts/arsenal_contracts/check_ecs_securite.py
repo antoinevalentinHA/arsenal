@@ -2,7 +2,8 @@
 """
 Arsenal — Validation contractuelle : ECS Sécurité & Gardiens
 Source normative : 00_documentation_arsenal/contrats/ecs/ (chapitres listés ci-dessous)
-Contrats : 07_gardiens_et_securite_active, 10_resilience_et_defaillances,
+Contrats : 06_temps_timers_watchdogs (§4.3),
+           07_gardiens_et_securite_active, 10_resilience_et_defaillances,
            11_ajustement_des_offsets, application_consigne,
            ecs_appliquer_consigne_confirmee
 """
@@ -490,6 +491,103 @@ def test_panne_secteur_declared():
 
 
 # ---------------------------------------------------------------------------
+# T15 — verrou ayant survécu à son watchdog, soldé au démarrage (§06 §4.3)
+# ---------------------------------------------------------------------------
+
+def _conditions(branche: dict) -> dict:
+    """Conditions d'état d'une branche : entité → (état, durée)."""
+    return {
+        c.get("entity_id"): (c.get("state"), c.get("for"))
+        for c in branche.get("conditions", [])
+        if isinstance(c, dict) and c.get("condition") == "state"
+    }
+
+
+def _panne_naissante_exclue(conditions: list) -> bool:
+    """`coupure_secteur` pas à on, OU panne ouverte depuis un délai."""
+    for c in conditions:
+        if not isinstance(c, dict) or c.get("condition") != "or":
+            continue
+        voies = c.get("conditions", [])
+        sans_coupure = any(
+            v.get("condition") == "not"
+            and _conditions(v).get("binary_sensor.coupure_secteur", ("",))[0] == "on"
+            for v in voies
+        )
+        etat, duree = _conditions(c).get("input_boolean.panne_secteur_active", (None, None))
+        if len(voies) == 2 and sans_coupure and etat == "on" and duree:
+            return True
+    return False
+
+
+def test_reset_verrou_watchdog_perdu():
+    """
+    Une seule branche de 10250000000022 solde le cycle, sous quatre conditions
+    (verrou on, watchdog idle depuis un délai, script de cycle off, pas de panne
+    secteur qui s'ouvre). AVANT de fermer la session, elle demande le retour à
+    10 °C et marque le cycle non valide.
+    """
+    autos = yaml.safe_load(read(RESET_VERROU)) or []
+    auto = next((a for a in autos if str(a.get("id")) == "10250000000022"), {})
+    fermeture = "script.ecs_cycle_session_close"
+    branches = [
+        b for etape in auto.get("action", []) for b in etape.get("choose", [])
+        if any(e.get("action") == fermeture for e in b.get("sequence", []))
+    ]
+    check(
+        len(branches) == 1,
+        "T15 — aucune branche unique ne solde un verrou ayant survécu à son "
+        "watchdog (§06 §4.3)",
+    )
+    for branche in branches:
+        etats = _conditions(branche)
+        communes = _conditions({"conditions": auto.get("condition", [])})
+        check(
+            communes.get("input_boolean.ecs_cycle_en_cours", ("",))[0] == "on",
+            "T15 — le solde n'exige pas le verrou on (§06 §4.3)",
+        )
+        etat, duree = etats.get("timer.ecs_cycle_watchdog", (None, None))
+        check(
+            etat == "idle" and bool(duree),
+            "T15 — le solde n'exige pas un watchdog idle depuis un délai : il "
+            "doublerait un watchdog actif ou qui vient d'expirer (§06 §4.3)",
+        )
+        check(
+            etats.get("script.chauffage_ecs_cycle", ("",))[0] == "off",
+            "T15 — le solde peut fermer un cycle en exécution (§06 §4.3)",
+        )
+        check(
+            _panne_naissante_exclue(branche.get("conditions", [])),
+            "T15 — le solde peut couper le cycle de secours d'une panne secteur "
+            "qui s'ouvre au démarrage (§06 §4.3)",
+        )
+        etapes = branche["sequence"]
+        rang = [e.get("action") for e in etapes].index(fermeture)
+        check(
+            any(
+                e.get("action") == "script.ecs_appliquer_consigne_bridge"
+                and e.get("data", {}).get("target_temp") == 10
+                and e.get("continue_on_error") is True
+                for e in etapes[:rang]
+            ),
+            "T15 — la session est fermée sans demande préalable de retour à "
+            "10 °C tolérante à l'échec (§06 §4.3, §09 §3)",
+        )
+        check(
+            any(
+                e.get("action") == "input_text.set_value"
+                and e.get("target", {}).get("entity_id")
+                == "input_text.ecs_dernier_cycle_resume"
+                and "~ '|non'" in str(e.get("data", {}).get("value"))
+                for e in etapes[:rang]
+            ),
+            "T15 — la session est fermée sans marquer le cycle non valide : le gel "
+            "exploiterait un cycle interrompu (§06 §4.3, §10 §8)",
+        )
+    ok("T15 — verrou ayant survécu à son watchdog soldé au démarrage (§06 §4.3)")
+
+
+# ---------------------------------------------------------------------------
 # Registre
 # ---------------------------------------------------------------------------
 
@@ -509,6 +607,7 @@ TESTS = [
     test_autocorrect_gate_active,
     test_autocorrect_lit_resume_fige,
     test_panne_secteur_declared,
+    test_reset_verrou_watchdog_perdu,
 ]
 
 if __name__ == "__main__":
