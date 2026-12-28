@@ -9,6 +9,7 @@ Il couvre :
 
 - la comptabilisation des cycles physiques,
 - la cadence contractuelle de remédiation,
+- la reprise d'une campagne dont la cadence s'est perdue,
 - la répartition des responsabilités d'exécution,
 - les exigences de pureté du composant d'action physique,
 - la réconciliation des états d'exécution au démarrage système.
@@ -115,6 +116,33 @@ Ce délai :
 - Confondre délai de vérification post-action
   et délai de cadence longue.
 - Poursuivre une cadence résiduelle après retour nominal.
+
+---
+
+## 🔁 Reprise d'une campagne sans cadence
+
+### 📌 Principe
+
+Une campagne active peut perdre sa cadence : l'échéance tombe
+pendant un arrêt de Home Assistant ou pendant une panne secteur,
+ou l'arrêt interrompt un cycle.
+
+L'automation de cadence reprend alors la campagne.
+La reprise n'est pas un cycle physique : elle ne coupe jamais la box.
+
+### 🔒 Règles
+
+- La reprise exige une situation stable pendant une minute,
+  durée supérieure à celle d'un cycle normal.
+- **Prise alimentée** : le compteur ne change pas. Le délai de la table
+  est réarmé en entier à partir de la reprise, car l'instant
+  de l'échéance perdue n'est pas connu.
+- **Prise restée coupée, cadence perdue** : la prise est rallumée.
+  Ce rallumage achève le cycle interrompu ; il est compté
+  comme sa fin, puis le délai de la table est armé.
+- **Prise restée coupée, cadence en cours** : la prise est rallumée.
+  Ni le compteur ni l'échéance ne changent.
+- Une reprise n'envoie pas de notification mobile.
 
 ---
 
