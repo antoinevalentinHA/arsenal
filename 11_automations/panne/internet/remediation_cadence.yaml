@@ -12,10 +12,13 @@
 #     - comptabilise immédiatement le cycle
 #     - calcule le délai suivant selon la table canonique
 #     - redémarre le timer
+#     - reprend une campagne figée en réarmant ce même délai
+#     - laisse la box en marche tant qu'Internet répond
 #
 # 🧱 CONTRAT
 #
 #     - exécution uniquement si campagne active et panne persistante
+#     - nom d'accès seul en panne : le cycle 1 suffit, aucun cycle N ≥ 2
 #     - compteur incrémenté après exécution
 #     - cadence déterminée par le numéro de cycle
 #     - arrêt implicite via conditions si retour nominal
@@ -26,6 +29,14 @@
 #       post-action lancé par l'automation d'ouverture
 #     - le délai suivant est calculé après incrément,
 #       conformément au numéro réel du cycle exécuté
+#     - pour le cycle 2, Internet est tenu pour perdu après 5 min sans
+#       réponse, comme à l'ouverture : le démarrage de la box, muette
+#       elle aussi après le cycle 1, ne le déclenche pas. Ensuite, les
+#       délais sont assez longs : l'état du moment suffit
+#     - compteur à 0 : la coupure du cycle 1 n'a pas eu lieu (ordre perdu
+#       ou en erreur). Elle est refaite une fois, qu'Internet réponde ou non
+#     - un signal Internet illisible ou absent ne prouve pas
+#       qu'Internet répond : la cadence s'applique
 # ==========================================================
 
 - id: "10120000000024"
@@ -40,6 +51,26 @@
       event_type: timer.finished
       event_data:
         entity_id: timer.reboot_box
+      id: echeance
+
+    # Campagne figée : échéance perdue (arrêt de HA, panne secteur) ou prise
+    # restée coupée. Un cycle normal dure 10 s : 1 min l'exclut.
+    # La cadence n'est réarmée que si Internet lui-même est perdu.
+    - platform: template
+      value_template: >
+        {% set internet = states.binary_sensor.internet_disponible %}
+        {% set n = states('counter.reboot_box_tentatives') | int(0) %}
+        {% set internet_perdu = n == 0 or internet is none or (internet.state != 'on'
+             and now() - internet.last_changed >= timedelta(minutes=5 if n == 1 else 0)) %}
+        {{ is_state('input_boolean.reboot_box_en_cours', 'on')
+           and is_state('binary_sensor.acces_externe', 'off')
+           and is_state('binary_sensor.panne_secteur_en_cours', 'off')
+           and is_state('input_boolean.systeme_stable', 'on')
+           and is_state('script.cycle_alimentation_box', 'off')
+           and (is_state('switch.prise_box', 'off')
+                or (is_state('timer.reboot_box', 'idle') and internet_perdu)) }}
+      for: "00:01:00"
+      id: reprise
 
   condition:
     - condition: state
@@ -55,17 +86,59 @@
       entity_id: binary_sensor.panne_secteur_en_cours
       state: "off"
 
-  action:
-    - action: script.cycle_alimentation_box
+    # Nom d'accès seul en panne : ne pas couper de nouveau une box qui marche.
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: reprise
+        - condition: template
+          value_template: >
+            {% set internet = states.binary_sensor.internet_disponible %}
+            {% set n = states('counter.reboot_box_tentatives') | int(0) %}
+            {{ n == 0 or internet is none or (internet.state != 'on'
+               and now() - internet.last_changed >= timedelta(minutes=5 if n == 1 else 0)) }}
 
-    - action: counter.increment
-      target:
-        entity_id: counter.reboot_box_tentatives
+  action:
+    - choose:
+        # Reprise, prise restée coupée : rallumer. Ce rallumage achève le cycle
+        # interrompu, donc le compte, sauf si la cadence court déjà.
+        - conditions:
+            - condition: trigger
+              id: reprise
+            - condition: state
+              entity_id: switch.prise_box
+              state: "off"
+          sequence:
+            - action: switch.turn_on
+              target:
+                entity_id: switch.prise_box
+            - if:
+                - condition: state
+                  entity_id: timer.reboot_box
+                  state: "active"
+              then:
+                - stop: "Prise rallumée, cadence déjà en cours"
+            - action: counter.increment
+              target:
+                entity_id: counter.reboot_box_tentatives
+        # Reprise, prise alimentée : le délai seul, jamais une coupure.
+        - conditions:
+            - condition: trigger
+              id: reprise
+          sequence: []
+      default:
+        - action: script.cycle_alimentation_box
+
+        - action: counter.increment
+          target:
+            entity_id: counter.reboot_box_tentatives
 
     - variables:
         cycle_en_cours: "{{ states('counter.reboot_box_tentatives') | int(0) }}"
         delai_suivant: >
-          {% if cycle_en_cours == 2 %}
+          {% if cycle_en_cours <= 1 %}
+            00:02:00
+          {% elif cycle_en_cours == 2 %}
             01:00:00
           {% elif cycle_en_cours == 3 %}
             02:00:00
@@ -75,16 +148,23 @@
             24:00:00
           {% endif %}
 
+    # Cadence armée AVANT la notification : si l'envoi échoue, la
+    # séquence s'arrête, mais le cycle suivant reste programmé.
+    - action: timer.start
+      target:
+        entity_id: timer.reboot_box
+      data:
+        duration: "{{ delai_suivant }}"
+
+    # Une reprise ne coupe pas la box : rien à annoncer.
+    - condition: trigger
+      id: echeance
+
     - action: script.notification_envoyer
       data:
         cible: input_text.telephone_parent_1_notify
         titre: "🌐 Remédiation réseau — cycle {{ cycle_en_cours }}"
         message: >
           Redémarrage box effectué.
-          Prochaine tentative dans {{ delai_suivant }}.
-
-    - action: timer.start
-      target:
-        entity_id: timer.reboot_box
-      data:
-        duration: "{{ delai_suivant }}"
+          {{ 'Vérification dans 2 minutes.' if cycle_en_cours == 1
+             else 'Prochaine tentative dans ' ~ delai_suivant ~ '.' }}
