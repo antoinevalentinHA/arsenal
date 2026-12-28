@@ -2,6 +2,8 @@
 from datetime import timedelta
 
 import pytest
+from homeassistant.const import EVENT_HOMEASSISTANT_START
+from homeassistant.core import callback
 
 Z2M = "10120000000010"
 NETATMO = "10120000000008"
@@ -70,3 +72,20 @@ async def test_avancer_ne_s_arrete_jamais_avant_l_instant_vise(banc):
         fin = b.maintenant + timedelta(seconds=30)
         await b.avancer(seconds=30)
         assert b.maintenant >= fin
+
+
+async def test_les_modeles_existent_quand_start_est_emis(banc):
+    """Comme HA : `start` part après l'ajout de toutes les entités, pas pendant."""
+    b = await banc()
+    b.config["template"].append({"sensor": [
+        {"name": f"Temoin demarrage {i}", "unique_id": f"temoin_demarrage_{i}", "state": "pret"}
+        for i in range(50)]})
+    vus, installer = [], b._installer
+
+    async def _installer_puis_ecouter():
+        await installer()
+        b.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_START, callback(
+            lambda _: vus.append(len(b.hass.states.async_entity_ids("sensor")))))
+    b._installer = _installer_puis_ecouter
+    await b.redemarrer(arret=timedelta(minutes=1))
+    assert vus == [50]

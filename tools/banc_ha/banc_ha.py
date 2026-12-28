@@ -375,6 +375,8 @@ class Banc:
             self.etat(entite, etat)
         effets = dict(self._effets)
         await self._installer()
+        # HA n'émet `start` qu'une fois toutes les entités ajoutées (fin de bootstrap).
+        await self.stabiliser()
         for service, effet in effets.items():
             if service not in SERVICES_SIMULES:
                 self.simuler(service, effet)
