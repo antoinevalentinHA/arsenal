@@ -92,6 +92,18 @@
       for:
         seconds: 5
 
+    # Retour des relais : une décision prise pendant leur indisponibilité
+    # n'a pas pu être appliquée (§8.4).
+    - platform: state
+      id: retour_relais
+      entity_id: binary_sensor.vmc_coherence_physique
+      from:
+        - "unavailable"
+        - "unknown"
+      to: "on"
+      for:
+        seconds: 5
+
     # Démarrage : appliquer une fois la stabilité atteinte (remplace le
     # bypass homeassistant.start ; aucune reprise implicite avant restauration).
     - platform: state
@@ -178,11 +190,11 @@
                     - stop: "Durée minimale illisible : descente suspendue"
 
                 # Délai sur une transition de décision (anti-commutation) et au
-                # retour de la durée. Au démarrage et sur front de récupération :
-                # application immédiate.
+                # retour de la durée ou des relais. Au démarrage et sur front de
+                # récupération : application immédiate.
                 - if:
                     - condition: template
-                      value_template: "{{ trigger.id in ['decision', 'duree_revenue'] }}"
+                      value_template: "{{ trigger.id in ['decision', 'duree_revenue', 'retour_relais'] }}"
                   then:
                     # Temps RESTANT depuis la décision : la durée entière sur une
                     # transition ; jamais raccourcie ni rallongée ensuite.

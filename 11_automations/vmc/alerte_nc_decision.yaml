@@ -4,7 +4,7 @@
 # 🎯 ROLE
 #   Projeter en notification persistante l'etat courant de
 #   non-conformite fonctionnelle entre la decision metier VMC
-#   et l'etat physique reel.
+#   et l'etat physique reel, ou l'arret de la VMC.
 #
 # 🧱 PRINCIPE
 #   - Notification persistante = etat courant
@@ -24,10 +24,18 @@
 #   descente échouée, l'écart ne devient illégitime qu'à la fin de la
 #   durée minimale de haute vitesse, sans changement d'état.
 #
+#   OU VMC à l'arrêt (vmc.md §13.3, §13.10) : deux relais ouverts, au sens
+#   de binary_sensor.vmc_coherence_physique, dont la tolérance de 2 s
+#   absorbe la bascule normale entre deux vitesses. Le capteur de
+#   conformité classe ce cas « XOR relais invalide » : sans ce second
+#   motif, il serait muet.
+#   Les deux motifs s'excluent : une seule notification suffit.
+#
 # 🔁 CYCLE DE VIE
 #   - apparition : etat non conforme persistant
 #   - maintien   : tant que l'etat reste vrai
-#   - extinction : retour conforme ou indetermine
+#   - extinction : retour conforme ou indetermine ; pour l'arret, un relais
+#     se ferme ou n'est plus lisible
 #
 # 🔁 MODE
 #   mode: restart
@@ -37,7 +45,7 @@
 # 🛡️ GARANTIES
 #   - Ne confond pas hysteresis normale et anomalie
 #   - Ne duplique pas le watchdog physique
-#   - Ne traite pas les cas XOR invalide
+#   - Ne traite pas deux relais fermes (autre cas XOR invalide)
 # ==========================================================
 
 - id: "10190000000005"
@@ -59,14 +67,71 @@
            or state_attr('binary_sensor.vmc_conformite_decision', 'non_conformite_legitime') == true
            or state_attr('binary_sensor.vmc_conformite_decision', 'cause_indetermination') | string | lower != 'none' }}
 
+    # Arrêt : deux relais ouverts depuis 3 minutes.
+    - platform: template
+      id: arret
+      value_template: >
+        {{ is_state('binary_sensor.vmc_coherence_physique', 'off')
+           and is_state('switch.vmc_l1', 'off')
+           and is_state('switch.vmc_l2', 'off') }}
+      for: "00:03:00"
+
+    # Fin de l'arrêt : un relais se ferme ou n'est plus lisible.
+    - platform: template
+      id: fin_arret
+      value_template: >
+        {{ not (is_state('binary_sensor.vmc_coherence_physique', 'off')
+                and is_state('switch.vmc_l1', 'off')
+                and is_state('switch.vmc_l2', 'off')) }}
+
     # Re-projection post-démarrage : HA ne restaure pas les persistantes.
-    # Si l'état non conforme est encore vrai au boot, la notification est recréée.
+    # Si l'état non conforme ou l'arrêt est encore vrai au boot, la
+    # notification est recréée.
     - platform: state
+      id: demarrage
       entity_id: input_boolean.systeme_stable
       to: "on"
 
   action:
     - choose:
+
+        # ==================================================
+        # 🟥 VMC A L'ARRET → NOTIFICATION PERSISTANTE
+        #    Limité à ces deux déclencheurs : la fin d'une non-conformité
+        #    peut être l'ouverture du relais, et l'attente de 3 minutes
+        #    serait perdue.
+        # ==================================================
+        - conditions:
+            - condition: template
+              value_template: >
+                {{ trigger.id in ['arret', 'demarrage']
+                   and is_state('binary_sensor.vmc_coherence_physique', 'off')
+                   and is_state('switch.vmc_l1', 'off')
+                   and is_state('switch.vmc_l2', 'off') }}
+
+          sequence:
+            - service: persistent_notification.create
+              data:
+                notification_id: "vmc_non_conformite_decision"
+                title: "💨 VMC – Aucune ventilation"
+                message: >
+                  La VMC est arrêtée : ses deux relais sont ouverts.
+
+                  Décision attendue :
+                  {{ state_attr('binary_sensor.vmc_conformite_decision', 'decision_attendue') }}
+
+        # ==================================================
+        # 🟩 FIN DE L'ARRET → EXTINCTION
+        #    Une non-conformité qui suit attend ses propres 3 minutes.
+        # ==================================================
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.id == 'fin_arret' }}"
+
+          sequence:
+            - service: persistent_notification.dismiss
+              data:
+                notification_id: "vmc_non_conformite_decision"
 
         # ==================================================
         # 🟥 ETAT NON CONFORME → NOTIFICATION PERSISTANTE

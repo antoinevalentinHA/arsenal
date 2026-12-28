@@ -7,6 +7,7 @@
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
 - **Origine** : demande opérateur du 2026-12-03, après le second incident.
+- **Exception à A12 du 2026-12-28 (§7.4)** : la VMC réapplique sa décision au retour de ses relais, sans attendre S8, sur décision du propriétaire du dépôt. Livrée dans le dépôt, **non déployée, non constatée sur le runtime**. L'ordre des lots et leurs critères sont **inchangés**.
 
 ---
 
@@ -366,7 +367,7 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | Actionneur | Écrivains runtime | Classe | Au rétablissement de N2 |
 |---|---|---|---|
 | `switch.prise_bouclage` | `10260000000004` / `…0005` (AUTO), `script.bouclage_ecs_5_minutes` (cycle manuel, appelé aussi par la désinfection ECS), `…0002` (fin de cycle) | **Maintien conditionnel** (AUTO) ; impulsion bornée (cycle manuel) | **Réévalué** (contrat bouclage v2.4.0, RBC-1 à RBC-3) ; cycle manuel jamais rejoué |
-| `switch.vmc_l1` / `switch.vmc_l2` | `10190000000001` (gestion, sur changement de décision, `systeme_stable`), scripts VMC, `10190000000003` (watchdog), `10190000000004` (synchronisation) | **Maintien conditionnel** ; N3 déjà observable (`binary_sensor.vmc_conformite_decision`, notification de non-conformité à 3 min) | Candidat (A12) ; aujourd'hui, réapplication seulement au prochain changement de décision ou au démarrage |
+| `switch.vmc_l1` / `switch.vmc_l2` | `10190000000001` (gestion, sur changement de décision, `systeme_stable`), scripts VMC, `10190000000003` (watchdog), `10190000000004` (synchronisation) | **Maintien conditionnel** ; N3 déjà observable (`binary_sensor.vmc_conformite_decision`, notification de non-conformité à 3 min) | Candidat (A12) ; aujourd'hui, réapplication seulement au prochain changement de décision ou au démarrage. **Exception du 2026-12-28 (§7.4)** : réapplication au retour des relais, et non de N2 |
 | `switch.prise_jardin` | Activation matin et soir (`10070000000001`, `…0003`, sur cycles binaires), extinction (`…0004`, échéances, démarrage, rechargement), bouton cuisine, scripts | Maintien conditionnel (cycle actif) ; commande utilisateur (bouton) | Candidat de faible enjeu (A12) |
 | `switch.prise_lampe_sejour` | Allumage sur mouvement (`10070000000014`), extinctions sur échéance et luminosité (`…0015`, `…0035`, démarrage, rechargement), scénario du soir | Réaction événementielle (allumage) ; maintien conditionnel (extinction échue) | Allumage : jamais rejoué. Extinction : candidat de faible enjeu (A12) |
 | `switch.lumiere_entree`, `switch.lumiere_garage` | Allumage sur mouvement (`10070000000026`), extinction sur échéance (`…0027`, démarrage, rechargement), boutons, simulation de présence (`…0028`) | Réaction événementielle ; maintien conditionnel (extinction, simulation) | Idem |
@@ -468,6 +469,14 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 | — | Resynchronisation au démarrage : raisonnement technique recevable, mais **aucune contradiction ne doit subsister** entre le contrat de résilience et le contrat bouclage. Rendu : R-Z2M-9 amendé (contrat de résilience v3.7) |
 | — | RBC-3 : une conformité constatée ne démontre pas la commandabilité si l'actionneur était déjà dans le bon état. Rendu : formulation corrigée au contrat bouclage et à R-Z2M-9 |
 | — | Protection du cycle manuel : couvrir la concurrence entre sa mise en route et la réévaluation AUTO, sans modifier les comportements nominaux. Rendu : garde évaluée au moment de la commande, sur le timer et le flag ; analyse des entrelacements au contrat bouclage ; dette préexistante D-BCL-1 consignée (§5.10) |
+
+**Exception à A12, rendue par le propriétaire du dépôt le 2026-12-28**
+
+| # | Décision |
+|---|---|
+| — | **Accepté**, par exception explicite à A12 et **limité à la VMC** : sa décision courante est réappliquée au retour de ses relais, dans la minute et en respectant la durée minimale, **sans attendre S8**. L'alerte persistante existante signale aussi deux relais ouverts depuis 3 minutes. Un ordre envoyé au retour et perdu à son tour n'est pas répété ; l'alerte reste alors affichée |
+
+Traduction : contrat [`vmc.md`](../../../contrats/vmc.md) v2.10, §8.4 et §13.10. Le signal est le retour de **disponibilité** des relais, pas le rétablissement de N2 : aucun consommateur de N2 n'est ajouté. Une perte silencieuse comme celle des deux incidents, relais toujours disponibles, n'est donc **pas** rattrapée ; la non-conformité la signale, comme avant. A12 reste entier pour les autres domaines et pour une réévaluation de la VMC sur N2.
 
 ### 7.5 Rendus par l'opérateur le 2026-12-03 (cinquième tour, préparation du lot 3)
 
