@@ -2,7 +2,7 @@
 # 📛 Domaine : Ventilation mécanique contrôlée (VMC)
 # 🧠 Nature : Pilotage automatique contractuel
 #
-# Version : v2.9
+# Version : v2.10
 # Statut  : Cible contractuelle validée — implémentation livrée et conforme
 #
 # Évolution v2.5 : introduction de l'autorité de domaine (régimes automatique /
@@ -32,6 +32,10 @@
 # la descente suspendue reprend au retour de la durée, pour le temps restant
 # (§8.3) ; la descente manuelle est immédiate même si la décision valait déjà
 # `OFF` (§16.5). Aucune autre règle modifiée.
+# Évolution v2.10 : la décision courante est réappliquée au retour des relais
+# (§8.4), sans alerte nouvelle (§13.10). Décision du propriétaire du 2026-12-28,
+# par exception à l'arbitrage A12 de C60
+# (`audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md` §7.4).
 #
 # Ce document définit EXHAUSTIVEMENT le comportement attendu
 # du système VMC automatisé, indépendamment de son implémentation
@@ -716,6 +720,20 @@ Toute divergence doit être corrigée automatiquement, dans les limites de la
 politique temporelle du §8.2. Un retour différé légitime n'est **pas** une
 divergence.
 
+**Retour des relais.** Une décision prise pendant que les relais sont
+indisponibles n'a pas pu être appliquée. À leur retour, stable depuis 5 s, la
+décision exécutoire **courante** est appliquée **une fois**, par le chemin
+canonique (§16.2), dans les deux régimes. La montée est immédiate ; la descente
+automatique attend le **temps restant** de la durée minimale (§8.3). Si cet ordre
+se perd, le retour des relais ne le répète pas : l'écart reste visible sur
+l'indicateur de conformité (§13.10).
+
+> **Limite connue.** Si **un seul** des deux relais n'obéit plus, le fail-safe
+> (§13.6) et la récupération (§16.5) prennent la suite, comme sur toute
+> transition. En montée, ils peuvent alors se répondre sans fin, sans qu'aucun
+> état dure assez pour être signalé. Ce comportement est antérieur à cette règle
+> et n'est pas traité ici.
+
 **Sens unique de la correspondance.** Cette correspondance décrit ce que
 l'exécution doit produire à partir de la décision. Elle **n'autorise jamais** la
 lecture inverse : l'état de l'actionneur ne peut alimenter la décision (§2.1,
@@ -1175,6 +1193,12 @@ aucune action corrective.
 Pendant une fenêtre de retour différé (§8.2), une divergence temporaire entre
 décision `OFF` et état physique haute vitesse est **normale et attendue**.
 
+**Pas d'alerte sur deux relais au même état.** L'indicateur de conformité classe
+deux relais ouverts (VMC à l'arrêt) ou deux relais fermés en **indéterminé** :
+aucune notification ne les signale. C'est une décision du propriétaire du
+2026-12-28 : Arsenal reste un système silencieux, et la VMC ne justifie pas d'y
+déroger. Le fail-safe (§13.6) reste chargé de les corriger.
+
 
 ---
 
@@ -1571,7 +1595,7 @@ Aucune entité n'est historisée au Recorder au titre du veto (§17.9).
 
 # ==========================================================
 # FIN DU CONTRAT — VMC
-# Version v2.9 — cible contractuelle validée
+# Version v2.10 — cible contractuelle validée
 # Implémentation livrée et conforme (pilote VMC de C36 ; veto pollution §17 ;
 # descente immédiate en régime manuel §8.3 / §16.5)
 # ==========================================================

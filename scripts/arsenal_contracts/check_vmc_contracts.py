@@ -708,6 +708,91 @@ if not [e for e in ERRORS
           "agrégé), sans reconstruction (§16.2, §8.2, §8.4)")
 
 
+# ==========================================================
+# TEST 9 bis — Retour des relais (§8.4)
+# ==========================================================
+#
+# Une décision prise pendant l'indisponibilité des relais n'a pas pu être
+# appliquée, et aucune transition ne la rappelle : leur retour doit suffire.
+#
+# Les gabarits du dépôt sont évalués, puis la même règle est rejouée sur des
+# variantes fautives, qu'elle doit refuser.
+
+COHERENCE = "binary_sensor.vmc_coherence_physique"
+
+
+def _vrai(gabarit, declencheur):
+    return Environment().from_string(str(gabarit)).render(
+        trigger={"id": declencheur},
+        is_state=lambda e, v: False,
+        states=lambda e: "unknown",
+        state_attr=lambda e, a: None,
+    ).strip() == "True"
+
+
+def _etapes(noeud):
+    """Tous les dictionnaires d'une séquence, à toute profondeur."""
+    if isinstance(noeud, dict):
+        yield noeud
+    for enfant in (noeud.values() if isinstance(noeud, dict)
+                   else noeud if isinstance(noeud, list) else ()):
+        yield from _etapes(enfant)
+
+
+def _ecarts_retour(contenu):
+    """§8.4 — réapplication au retour des relais, durée minimale respectée."""
+    commande = yaml.safe_load(contenu)[0]
+    ecarts = []
+    if {"platform": "state", "id": "retour_relais", "entity_id": COHERENCE,
+            "from": ["unavailable", "unknown"], "to": "on",
+            "for": {"seconds": 5}} not in commande["trigger"]:
+        ecarts.append(
+            "le retour des relais (cohérence physique `unavailable` ou `unknown` "
+            "→ `on`, stable 5 s) doit réappliquer la décision courante")
+    if not all(_vrai(c["value_template"], "retour_relais")
+               for c in commande["condition"] if c.get("condition") == "template"):
+        ecarts.append("une condition écarte le retour des relais")
+    gardes = [e["if"][0]["value_template"] for e in _etapes(commande["action"])
+              if "if" in e and "delay" in e["then"][0]]
+    for declencheur, attendu in (("decision", True), ("duree_revenue", True),
+                                 ("retour_relais", True), ("recuperation", False),
+                                 ("demarrage", False)):
+        if [_vrai(g, declencheur) for g in gardes] != [attendu]:
+            ecarts.append(
+                f"descente sur `{declencheur}` : la durée minimale "
+                + ("doit être respectée" if attendu else "ne s'applique pas"))
+    return ecarts
+
+
+REGLES_RELAIS = (
+    ("§8.4", COMMANDE, _ecarts_retour, (
+        ("retour des relais ignoré", "      id: retour_relais", "      id: autre"),
+        ("retour depuis `unknown` ignoré", '        - "unknown"\n', ""),
+        ("retour non stabilisé", "seconds: 5\n\n    # Dém", "seconds: 0\n\n    # Dém"),
+        ("descente sans délai au retour", ", 'retour_relais']", "]"),
+        ("délai sur récupération", "'retour_relais']", "'retour_relais', 'recuperation']"),
+    )),
+)
+
+for clause, fichier, regle, fautes in REGLES_RELAIS:
+    if not fichier.is_file():
+        fail(f"{clause} — fichier introuvable : {fichier}")
+        continue
+    brut = fichier.read_text(encoding="utf-8")
+    ecarts = regle(brut)
+    for ecart in ecarts:
+        fail(f"{clause} — {fichier.name} : {ecart}")
+    if ecarts:
+        continue
+    for libelle, avant, apres in fautes:
+        if avant not in brut:
+            fail(f"{clause} — variante fautive à adapter au fichier : {libelle}")
+        elif not regle(brut.replace(avant, apres, 1)):
+            fail(f"{clause} — contrôle inopérant, variante fautive acceptée : {libelle}")
+    print(f"✔ {fichier.name} : règle {clause} respectée, "
+          f"{len(fautes)} variantes fautives refusées")
+
+
 if not [e for e in ERRORS if "§7.4 bis" in e or "Engagement L7.0" in e
         or "§6.4" in e or "§6 —" in e or "§9.1 —" in e]:
     print(f"✔ Frontière modulée exposée, constantes uniques, libération "
