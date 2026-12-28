@@ -102,9 +102,9 @@
 #         (non contournable)
 #
 #         La garde est COMPOSÉE et qualifiée PAR RÔLE. `online` est
-#         NÉCESSAIRE mais JAMAIS SUFFISANT : l'écrivain souverain
-#         n'implémente aucune politique de reconnexion, et son retenu
-#         peut demeurer `offline` alors que le service est vivant.
+#         NÉCESSAIRE mais JAMAIS SUFFISANT : il atteste la connexion
+#         de l'écrivain souverain au courtier MQTT, pas la lecture de
+#         la chaudière.
 #         Quatre conditions : online, fraîcheur de telemetry_status
 #         (3 × période), chain.status == ok, et la fraîcheur de la
 #         mesure du rôle commandé.

@@ -17,13 +17,11 @@
 > même — testament MQTT retenu —, l'entité qui le porte est la même, et la règle
 > qu'il fonde survit intacte : un ACK reçu hors ligne demeure sans valeur.
 >
-> **Une réserve, et elle compte.** L'écrivain souverain **n'implémente aucune
-> politique de reconnexion** : le retenu peut demeurer `offline` alors que le
-> service est vivant. **La règle du §13 en devient plus stricte qu'auparavant.**
-> C'est la garde composée de
+> **Réserve retirée (2026-12-28).** Ce bloc disait que le retenu peut demeurer
+> `offline` alors que le service est vivant. C'est inexact : l'écrivain souverain
+> republie `online` à chaque reconnexion, cf.
 > [`../chauffage/30_decision_centrale__amendement_garde_execution.md`](../chauffage/30_decision_centrale__amendement_garde_execution.md)
-> qui traite ce cas, **en amont de l'exécution** ; le présent contrat n'a pas à
-> l'assouplir, et ne l'assouplit pas.
+> §1. **La règle du §13 est inchangée.**
 >
 > Référence : [`../../architecture/chauffage/migration_boiler_bridge_vers_boilerack.md`](../../architecture/chauffage/migration_boiler_bridge_vers_boilerack.md)
 

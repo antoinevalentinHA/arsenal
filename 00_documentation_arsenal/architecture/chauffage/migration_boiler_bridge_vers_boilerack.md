@@ -275,14 +275,27 @@ les consomme**, relevé exhaustif à l'appui.
 
 ### 7.1 Pourquoi `online` ne suffit pas
 
-Le code de Boilerack l'énonce lui-même : **aucune politique de reconnexion n'est
-implémentée**. Après une déconnexion inattendue, le testament fait passer le
-retenu `bridge/online` à `offline` ; **si la bibliothèque se reconnecte seule, le
-composant ne le voit pas**, et le retenu **restera `offline` alors que le service
-est vivant**, jusqu'au prochain démarrage.
+`online` atteste que Boilerack est connecté au courtier MQTT. Il ne dit rien de
+la lecture de la chaudière, ni de la fraîcheur de la grandeur à commander :
+Boilerack reste `online` quand `vcontrold` ne répond plus.
 
-> **Un garde fondé sur `online` seul produirait un refus DURABLE sur un service
-> parfaitement vivant.** Faux négatif permanent, pas incident.
+> **CORRIGÉ (2026-12-28).** Ce paragraphe disait qu'après une reconnexion le
+> retenu restait `offline` alors que le service est vivant, jusqu'au prochain
+> démarrage. **C'est faux.** La phrase reprenait un commentaire de Boilerack déjà
+> périmé à la date de ce cadrage.
+>
+> - **Code (Boilerack, contrats C11 et W0)** : à chaque reconnexion, il se
+>   réabonne aussitôt aux commandes et republie `online` au cycle suivant. Ces
+>   mécanismes datent des 14 et 18 août 2026, avant sa voie d'écriture (24 août).
+>   Une version issue de sa branche principale et qui exécute les commandes
+>   d'Arsenal les contient donc.
+> - **Essai simulé (2026-12-28)** : courtier Mosquitto réel, Boilerack réel dans
+>   ses versions du 4 septembre et du 27 décembre 2026, chaudière simulée. Après
+>   quatre minutes de réseau coupé, 15 s d'arrêt du courtier ou une reconnexion
+>   immédiate, `online` revient en 30 à 45 s et une commande est appliquée. Lecture
+>   de la chaudière coupée, `online` reste affiché et `chain.status` passe à
+>   `unavailable`.
+> - **Terrain** : **non observé.** Le point 5 du §16.2 reste ouvert.
 
 ### 7.2 Composition proposée — **quatre conditions, toutes contractuelles**
 
@@ -378,8 +391,9 @@ ping et par la synthèse de connectivité, aux côtés d'entités ping homogène
 
 1. **Les topics legacy sont RETENUS.** Toute entité non traitée conservera une
    valeur plausible et fausse. C'est le principal risque du Lot 1.
-2. **La limite de reconnexion de Boilerack n'est pas corrigée** par ce chantier :
-   elle est **contournée** par le garde. La corriger relèverait de Boilerack.
+2. ~~**La limite de reconnexion de Boilerack n'est pas corrigée** par ce chantier :
+   elle est **contournée** par le garde. La corriger relèverait de Boilerack.~~ —
+   **RETIRÉE (2026-12-28)** : cette limite n'existe pas (§7.1).
 3. ~~**Aucune capacité de production n'est revendiquée** : ce document fige un
    contrat, il ne l'éprouve pas.~~ — **LEVÉE, pour les QUATRE rôles sur quatre** :
    `dhw_setpoint` par A-5 (§12), `heating_setpoint` par A-6 (§13),

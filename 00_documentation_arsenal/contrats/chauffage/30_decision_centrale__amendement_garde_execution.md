@@ -49,19 +49,21 @@ Le contrat central énonce :
 
 **Ce signal seul ne suffit plus, et la raison est structurelle.**
 
-L'écrivain souverain **n'implémente aucune politique de reconnexion**. Après une
-déconnexion inattendue, son testament fait passer le retenu `bridge/online` à
-`offline` ; **s'il se reconnecte de lui-même, il ne le voit pas**, et le retenu
-**restera `offline` alors que le service est vivant**, jusqu'à son prochain
-démarrage.
+`online` atteste une seule chose : l'écrivain souverain est connecté au courtier
+MQTT. Il ne dit rien de la lecture de la chaudière, ni de la fraîcheur de la
+grandeur à commander. Il vaut encore `online` quand plus aucune mesure ne passe.
 
-> **Une garde fondée sur ce seul signal produirait un refus DURABLE sur un
-> système parfaitement disponible.** Ce n'est pas un incident : c'est un faux
-> négatif permanent, et il bloquerait toute exécution descendante sans que rien
-> ne soit en panne.
+> **CORRIGÉ (2026-12-28), sur décision du propriétaire : la garde du §2 est
+> conservée telle quelle, seul son motif change.** La version d'origine la
+> justifiait par une limite de l'écrivain souverain : aucune reprise après une
+> reconnexion, donc un retenu `offline` durable sur un service vivant. **Cette
+> limite n'existe pas.** À chaque reconnexion, il se réabonne aux
+> commandes et republie `online`. Preuves et portée :
+> [`migration_boiler_bridge_vers_boilerack.md`](../../architecture/chauffage/migration_boiler_bridge_vers_boilerack.md)
+> §7.1.
 
-**Symétriquement**, `online` demeure un signal **négatif fiable** : un `offline`
-franc reste un motif légitime de refus.
+`online` demeure un signal **négatif fiable** : un `offline` franc reste un motif
+légitime de refus.
 
 ---
 
@@ -180,8 +182,9 @@ interface ou CI** · **ne renomme aucune entité** · **n'en crée aucune** ·
 
 1. **Les deux seuils sont une décision, pas une mesure.** Ils n'ont **jamais été
    éprouvés en régime réel**, et une observation ultérieure pourra les rouvrir.
-2. **La limite de reconnexion de la surface amont n'est pas corrigée** par cet
-   amendement : elle est **contournée**. La corriger relèverait de l'amont.
+2. ~~**La limite de reconnexion de la surface amont n'est pas corrigée** par cet
+   amendement : elle est **contournée**. La corriger relèverait de l'amont.~~ —
+   **RETIRÉE (2026-12-28)** : cette limite n'existe pas (§1).
 3. ~~**La garde composée n'a pas encore d'implémentation.** Elle est normative ;
    elle n'est pas en service.~~ — **LEVÉE (C48, 2026-09-06).** La garde
    composée du §2 est implémentée et en service :
