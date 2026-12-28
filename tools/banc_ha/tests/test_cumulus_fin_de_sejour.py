@@ -17,7 +17,9 @@ ABSENT = {CHAUFFE_EAU: ("unavailable", {})}
 
 
 def _present(absence=False):
-    return {CHAUFFE_EAU: ("eco", {"operation_mode": "eco", "away_mode": absence})}
+    """États publiés par le pilote Overkiz modbuslink : `off` / `on` en absence."""
+    mode = "off" if absence else "eco"
+    return {CHAUFFE_EAU: (mode, {"operation_mode": mode, "away_mode": "on" if absence else "off"})}
 
 
 def _simuler(b):
