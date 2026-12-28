@@ -338,7 +338,9 @@ class Episode:
     # retour_fenetre  : retour constaté pendant l'attente qui suit l'action
     # retour_hors     : retour constaté entre deux tentatives ou après blocage
     # remise_manuelle : compteur remis à zéro par un compte
+    # a_tort          : refermé par la chaîne, tous les témoins étant indisponibles
     cloture: str = "ouvert"
+    cloture_non_mesurable: bool = False   # aucun témoin ne dit si l'équipement répondait
     bloque: bool = False
     # Plafond atteint sans verdict : la 5e tentative a été coupée, le blocage
     # n'a donc jamais été notifié.
@@ -406,8 +408,24 @@ def episodes(base: Base, ch: Chaine) -> list[Episode]:
                 ouvert.cloture = "remise_manuelle"
             else:
                 ouvert.cloture = "retour_hors"
+            if ouvert.cloture != "remise_manuelle":
+                vus = {base.etat(t, e.ts) for t in ch.temoins}
+                if vus == {"unavailable"}:
+                    ouvert.cloture = "a_tort"
+                else:                 # vrai aussi sans aucun témoin
+                    ouvert.cloture_non_mesurable = vus <= {None, "unknown", "unavailable"}
             ouvert.fin, ouvert = e.ts, None
     return sortie
+
+
+def clotures_a_tort(eps: list[Episode], mesurable: bool = True) -> dict:
+    """Épisodes refermés par la chaîne, tous ses témoins étant indisponibles. None : non mesurable."""
+    par_chaine = [e for e in eps if e.fin is not None and e.cloture != "remise_manuelle"]
+    muettes = sum(e.cloture_non_mesurable for e in par_chaine)
+    if muettes and muettes == len(par_chaine):
+        mesurable = False
+    return {"clotures_a_tort": sum(e.cloture == "a_tort" for e in par_chaine) if mesurable else None,
+            "clotures_non_mesurables": muettes}
 
 
 def cloture_sans_debut(base: Base, ch: Chaine) -> bool:
@@ -713,7 +731,7 @@ def _bilan_episodes(eps: list[Episode], gestes: list, fin_base: float) -> dict:
         "episodes": len(eps),
         "clos": len(clos),
         "clos_sans_intervention_visible": sum(
-            e.interventions == 0 and e.cloture != "remise_manuelle" for e in clos),
+            e.interventions == 0 and e.cloture not in ("remise_manuelle", "a_tort") for e in clos),
         "ouverts_en_fin_de_base": len(eps) - len(clos),
         "bloques": sum(e.bloque for e in eps),
         "bloques_en_silence": sum(e.bloque_en_silence for e in eps),
@@ -721,8 +739,8 @@ def _bilan_episodes(eps: list[Episode], gestes: list, fin_base: float) -> dict:
         "retour_dans_la_fenetre_d_action": sum(e.cloture == "retour_fenetre" for e in clos),
         "retour_hors_fenetre": sum(e.cloture == "retour_hors" for e in clos),
         "remise_a_zero_manuelle": sum(e.cloture == "remise_manuelle" for e in clos),
-        # un épisode commencé avant la base n'a pas de durée connue
-        "duree_s": _resume([e.fin - e.debut for e in clos if not e.tronque]),
+        # sans durée connue : commencé avant la base, ou refermé à tort
+        "duree_s": _resume([e.fin - e.debut for e in clos if not e.tronque and e.cloture != "a_tort"]),
         "commences_avant_la_base": sum(e.tronque for e in eps),
     }
 
@@ -773,6 +791,7 @@ def bilan(base: Base) -> dict:
         detection = [min(vus) - d for d, f in pannes
                      if (vus := [t for t in essais_ts if d <= t <= (f or base.fin)])]
         r = _bilan_episodes(eps, gestes, base.fin)
+        r |= clotures_a_tort(eps, any(base.etats.get(t) for t in ch.temoins))
         r["vus_seulement_a_leur_cloture"] = int(cloture_sans_debut(base, ch))
         r["tentatives"] = {
             "total": len(tent), **{k: sum(t.issue == k for t in tent) for k in
@@ -818,6 +837,7 @@ def bilan(base: Base) -> dict:
         "synthese": {
             "episodes": sum(r["episodes"] for r in tous),
             "clos_sans_intervention_visible": sum(r["clos_sans_intervention_visible"] for r in tous),
+            **clotures_a_tort([e for r in chaines.values() for e in r["_episodes"]]),
             "ouverts_en_fin_de_base": sum(r["ouverts_en_fin_de_base"] for r in tous),
             "bloques": sum(r["bloques"] for r in tous),
             "bloques_en_silence": sum(r["bloques_en_silence"] for r in tous),
@@ -841,6 +861,10 @@ def bilan(base: Base) -> dict:
 
 
 LIMITES = (
+    "Clôture à tort : épisode refermé par la chaîne alors que tous ses témoins enregistrés étaient "
+    "indisponibles. Elle n'est comptée ni comme un retour, ni dans « clos sans intervention visible », ni dans "
+    "les durées. Non mesurable sans témoin. Si seul un équipement non enregistré est revenu, une clôture "
+    "justifiée y tombe aussi. Les campagnes réseau et climatisation ne sont pas contrôlées.",
     f"Inhibé sans reprise : incident encore présent plus de {PERTE_S // 60} min après la levée de la garde, "
     "sans aucune tentative. Indéterminé : incident ou garde non observables dans la base, ou base finie "
     f"avant ces {PERTE_S // 60} min. Un arrêt de Home Assistant dans cet intervalle n'est pas décompté.",
@@ -880,13 +904,20 @@ def _r(r: dict | None) -> str:
     return "—" if not r else f"médiane {_d(r['mediane'])}, max {_d(r['max'])}"
 
 
+def _tort(r: dict) -> str:
+    n, muettes = r["clotures_a_tort"], r["clotures_non_mesurables"]
+    if n is None:
+        return "clôtures à tort : non mesurable" + (f" ({muettes} clôture(s))" if muettes else "")
+    return f"clôtures à tort : {n}" + (f" (non mesurables : {muettes})" if muettes else "")
+
+
 def texte(b: dict) -> str:
     x, s = b["base"], b["synthese"]
     L = [f"BILAN D'AUTONOMIE — {x['jours_couverts']} jours, schéma {x['schema']}"
          + ("" if x["schema_verifie"] else f" (outil vérifié sur {SCHEMA_VERIFIE})"),
          f"Home Assistant : {x['demarrages_ha']} démarrage(s), {x['arrets_non_propres']} arrêt(s) non propre(s)",
          "", f"Épisodes : {s['episodes']} — clos sans intervention visible : {s['clos_sans_intervention_visible']}"
-         f" — encore ouverts : {s['ouverts_en_fin_de_base']} — bloqués : {s['bloques']}"
+         f" — {_tort(s)} — encore ouverts : {s['ouverts_en_fin_de_base']} — bloqués : {s['bloques']}"
          f" (dont {s['bloques_en_silence']} sans notification)",
          f"Inhibés sans reprise : {s['inhibes_sans_reprise']} (indéterminés : {s['inhibes_indetermines']})"
          f" — autres pannes franches sans aucune tentative : {s['pannes_franches_sans_tentative']}"
@@ -911,7 +942,8 @@ def texte(b: dict) -> str:
         if vus:
             L.append("  ⚠ un épisode de plus, vu seulement à sa clôture : non compté dans les épisodes")
         L.append(f"  retour dans la fenêtre d'action {r['retour_dans_la_fenetre_d_action']}, hors fenêtre "
-                 f"{r['retour_hors_fenetre']}, remise à zéro manuelle {r['remise_a_zero_manuelle']}")
+                 f"{r['retour_hors_fenetre']}, remise à zéro manuelle {r['remise_a_zero_manuelle']}"
+                 + (f" — {_tort(r)}" if "clotures_a_tort" in r else ""))
         if "tentatives" in r:
             t = r["tentatives"]
             L.append(f"  tentatives {t['total']} : {t['retour_fenetre']} suivie(s) d'un retour, {t['echec']} échec(s), "

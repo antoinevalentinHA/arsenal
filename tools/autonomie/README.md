@@ -19,6 +19,8 @@ Codes retour : `0` bilan produit, `2` base illisible ou refusée.
 - **Blocages**, dont ceux qui n'ont jamais été notifiés.
 - **Relances inhibées** (secteur, Internet) restées sans reprise : voir la
   définition plus bas.
+- **Clôtures à tort** : épisodes refermés alors que l'équipement était absent.
+  Voir la définition plus bas.
 - **Retours constatés** qui n'ont pas remis le compteur à zéro.
 - **Pannes sans aucune tentative**, pour les chaînes dont des entités sont
   enregistrées. Si un de ces témoins n'a aucune donnée dans la base, le bilan
@@ -45,6 +47,30 @@ La définition ne dépend pas de la façon dont le script traite une relance
 inhibée. Deux bases d'époques différentes se comparent donc avec la même règle.
 Lire toujours les deux chiffres : une baisse des pertes avec une hausse des
 indéterminées ne prouve rien.
+
+## Clôture à tort
+
+Épisode refermé par la chaîne alors que tous ses témoins enregistrés étaient
+indisponibles (`unavailable`) à cet instant. Dans le JSON : `clotures_a_tort`.
+
+Elle n'est comptée ni comme un retour, ni dans « clos sans intervention visible »,
+ni dans les durées. Une remise à zéro faite par un compte n'en est pas une.
+
+Elle est **non mesurable**, et non nulle, si aucun témoin ne dit si l'équipement
+répondait. C'est toujours le cas de Synology, du pont des volets (HomeKit Prise
+Control) et de Zigbee2MQTT, qui n'ont pas de témoin. Dans le JSON : `null`, et le
+nombre de clôtures concernées dans `clotures_non_mesurables`. Ces clôtures restent
+dans « clos sans intervention visible ».
+
+Les témoins ne sont qu'une partie des équipements d'une chaîne. Si seul un
+équipement non enregistré est revenu, une clôture justifiée est comptée à tort.
+Les campagnes réseau et climatisation ne sont pas contrôlées.
+
+**Comparer avant et après.** Sans cette rubrique, une correction ressemblerait à
+une régression : une chaîne qui referme à tort 48 fois par jour affiche plus
+d'épisodes clos qu'une chaîne corrigée, qui n'en a qu'un. Lire donc ce chiffre en
+premier. S'il n'est pas nul, une même panne est découpée en plusieurs épisodes :
+le nombre d'épisodes, les récidives et les durées ne se comparent pas.
 
 ## Aux bords de la base
 

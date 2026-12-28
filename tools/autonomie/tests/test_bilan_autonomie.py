@@ -48,10 +48,31 @@ def bilan(chemin):
         conn.close()
 
 
+def _temoins_revenus(base, dossier):
+    """Copie du scénario 1 où les capteurs Netatmo reviennent après le redémarrage.
+
+    Le scénario commande les binaires de retour sans remettre ces capteurs : restaurés
+    `unavailable` au redémarrage, ils y restent, alors qu'il raconte un retour constaté.
+    """
+    p = Path(dossier) / "revenus.db"
+    p.write_bytes(base.read_bytes())
+    c = sqlite3.connect(p)
+    n = c.execute("insert into states (metadata_id, state, last_updated_ts) "
+                  "select s.metadata_id, '20', s.last_updated_ts + 350 from states s join states_meta m "
+                  "using(metadata_id) where s.state = 'unavailable' and m.entity_id like 'sensor.%'").rowcount
+    c.commit()
+    c.close()
+    assert n == 4
+    return p
+
+
 # --- résultats connus ----------------------------------------------------------------------
-def test_scenario_1(BASE1):
-    b = bilan(BASE1)
+def test_scenario_1(BASE1, tmp_path):
+    brut = bilan(BASE1)["chaines"]["Netatmo"]                   # capteurs jamais revenus : clôture à tort
+    assert (brut["clotures_a_tort"], brut["clos_sans_intervention_visible"]) == (1, 2)
+    b = bilan(_temoins_revenus(BASE1, tmp_path))
     n = b["chaines"]["Netatmo"]
+    assert (n["clotures_a_tort"], n["clotures_non_mesurables"]) == (0, 3)
     assert (n["episodes"], n["clos"], n["bloques"], n["bloques_en_silence"]) == (5, 4, 1, 0)
     assert (n["retour_dans_la_fenetre_d_action"], n["retour_hors_fenetre"]) == (2, 2)
     assert n["tentatives"] == {"total": 11, "retour_fenetre": 2, "echec": 8, "interrompue": 1,
@@ -342,6 +363,99 @@ def test_reprise_sous_garde_sans_retour(tmp_path, temoins, attendu):
             f.etat(MIN, t, temoins)
     s = f.bilan()["synthese"]
     assert (s["inhibes_sans_reprise"], s["inhibes_indetermines"]) == attendu
+
+
+# --- clôtures à tort --------------------------------------------------------------------------
+def _temoins(f, ts, etat, combien=None):
+    for t in next(c for c in ba.CHAINES if c.nom == "Netatmo").temoins[:combien]:
+        f.etat(ts, t, etat)
+
+
+@pytest.mark.parametrize("corrige, attendu", [
+    # (à tort, closes sans intervention visible, épisodes, tentatives)
+    (False, (48, 1, 49, 49)),
+    (True, (0, 1, 1, 5)),
+], ids=["retour_bref_accepte", "retour_bref_refuse"])
+def test_retour_bref_toutes_les_30_min(tmp_path, capsys, corrige, attendu):
+    """Un jour d'absence, 48 retours d'une seconde, puis un vrai retour : un seul épisode réparé."""
+    f = Fabrique(tmp_path)
+    _temoins(f, 0, "unavailable")
+    for i in range(49):
+        debut = i * 30 * MIN
+        if not corrige or i < ba.PLAFOND:
+            f.tentative(debut + 6 * MIN, n=i + 1 if corrige else 1)
+        _temoins(f, debut + 20 * MIN, "20")
+        if i < 48:
+            _temoins(f, debut + 20 * MIN + 1, "unavailable")
+        if not corrige or i == 48:
+            f.retour(debut + 22 * MIN)
+    b = f.bilan(fin=2 * JOUR)
+    n, s = b["chaines"]["Netatmo"], b["synthese"]
+    assert (n["clotures_a_tort"], n["clos_sans_intervention_visible"], n["episodes"],
+            n["tentatives"]["total"]) == attendu
+    assert (s["clotures_a_tort"], s["clos_sans_intervention_visible"]) == attendu[:2]
+    assert (n["retour_hors_fenetre"], n["duree_s"]["n"], n["clotures_non_mesurables"]) == (1, 1, 0)
+    # même chiffre et même définition dans le texte et dans le JSON
+    sortie = tmp_path / "bilan.json"
+    assert ba.main([str(f.chemin), "--json", str(sortie)]) == 0
+    texte, lu = capsys.readouterr().out, json.loads(sortie.read_text(encoding="utf-8"))
+    assert texte.count(f"clôtures à tort : {attendu[0]}") == 2 and lu["synthese"]["clotures_a_tort"] == attendu[0]
+    definition = next(x for x in lu["limites"] if x.startswith("Clôture à tort : "))
+    assert definition in texte
+
+
+@pytest.mark.parametrize("cas, attendu", [
+    # (à tort, non mesurables, closes sans intervention visible)
+    ("tous_absents", (1, 0, 0)),
+    ("disparus_une_seconde_apres", (0, 0, 1)),
+    ("un_seul_present", (0, 0, 1)),
+    ("remise_par_un_compte", (0, 0, 0)),
+    ("jamais_vus_avant_la_cloture", (None, 1, 1)),
+    ("inconnus", (None, 1, 1)),
+])
+def test_cloture_normale_ou_a_tort(tmp_path, cas, attendu):
+    f = Fabrique(tmp_path)
+    f.tentative(0)
+    if cas != "jamais_vus_avant_la_cloture":
+        _temoins(f, 0, "unavailable")
+    if cas == "disparus_une_seconde_apres":
+        _temoins(f, 8 * MIN, "20")
+    elif cas == "un_seul_present":
+        _temoins(f, 8 * MIN, "20", 1)
+    elif cas == "inconnus":
+        _temoins(f, 8 * MIN, "unknown")
+    f.retour(10 * MIN)
+    if cas == "remise_par_un_compte":
+        f.c.execute("update events set context_user_id_bin = x'01' where time_fired_ts = ?", (T0 + 10 * MIN,))
+    if cas == "disparus_une_seconde_apres":
+        _temoins(f, 10 * MIN + 1, "unavailable")
+    elif cas == "jamais_vus_avant_la_cloture":
+        _temoins(f, 20 * MIN, "20")
+    n = f.bilan()["chaines"]["Netatmo"]
+    assert (n["clotures_a_tort"], n["clotures_non_mesurables"], n["clos_sans_intervention_visible"]) == attendu
+    assert n["clos"] == 1
+
+
+def test_chaine_sans_temoin_non_mesurable(tmp_path):
+    """Synology n'a aucun témoin : « non mesurable », jamais zéro, même sans épisode."""
+    synology = next(c for c in ba.CHAINES if c.nom == "Synology")
+    assert not synology.temoins
+    for avec_netatmo, total in ((False, "non mesurable (1 clôture(s))"), (True, "0 (non mesurables : 1)")):
+        d = tmp_path / str(avec_netatmo)
+        d.mkdir()
+        f = Fabrique(d)
+        f.service(0, "input_number.set_value", synology.compteur, "essai", value=1)
+        f.retour(10 * MIN, "Synology", synology.compteur)
+        if avec_netatmo:
+            _temoins(f, 0, "20")
+            f.tentative(0)
+            f.retour(20 * MIN)
+        b = f.bilan()
+        assert b["chaines"]["Synology"]["clotures_a_tort"] is None
+        assert b["chaines"]["HomeKit Prise Control"]["clotures_a_tort"] is None     # ni témoin, ni épisode
+        synthese, *_ = (x for x in ba.texte(b).splitlines() if x.startswith("Épisodes : "))
+        assert f"clôtures à tort : {total} —" in synthese
+        assert "manuelle 0 — clôtures à tort : non mesurable (1 clôture(s))" in ba.texte(b)
 
 
 # --- un chiffre incomplet le dit -------------------------------------------------------------
