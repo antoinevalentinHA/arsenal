@@ -1,9 +1,9 @@
 # ARSENAL — Contrat de retry transactionnel · Boiler Bridge
 
 **Composant :** `arsenal-ha`
-**Version :** v1.1
+**Version :** v1.2
 **Scope :** Politique de retry pour les commandes MQTT transactionnelles vers l'écrivain souverain
-**Dernière mise à jour :** 2026-09-05
+**Dernière mise à jour :** 2026-12-28 — v1.2 : §6.1, valeur et moment du renvoi pour l'ECS (chauffage inchangé)
 **Dépendances :**
 - ~~`arsenal-boiler-bridge` v0.5~~ — **n'est plus l'écrivain souverain**
 - `CONTRAT_SCRIPT_EXECUTIF` v1.4
@@ -73,6 +73,7 @@ Le retry est autorisé uniquement si **toutes** les conditions suivantes sont sa
 3. Le compteur de tentatives est inférieur au maximum (§4)
 4. Le bridge est online au moment de l'évaluation du retry — ou le timer de stabilisation post-retour online a expiré (§5)
 5. `input_boolean.<domaine>_retry_pending` est toujours `true` au moment de l'expiration du timer — garantissant qu'aucune nouvelle exécution n'a été initiée depuis la tentative 1 (§3.1)
+6. Pour la consigne ECS : un cycle est en cours à l'expiration du timer (§6.1)
 
 **Interdictions absolues :**
 
@@ -165,6 +166,14 @@ Conséquences :
 - Le retry ne peut jamais réappliquer une consigne devenue obsolète.
 
 > Un retry qui rejouerait une valeur historique constituerait une décision implicite — violation directe de la doctrine Arsenal.
+
+### 6.1 Consigne ECS (v1.2)
+
+La valeur décidée est la **cible de session**, `input_text.ecs_target_temp_session`. Elle n'a de sens que pendant un cycle.
+
+- Le cycle écrit dans la cible de session chaque consigne qu'il décide, **avant** de l'envoyer : la consigne haute, puis 10 °C au retour. Un retour perdu est donc renvoyé à 10 °C, jamais à la consigne haute.
+- Le renvoi n'a lieu que si `input_boolean.ecs_cycle_en_cours` est `on` à l'expiration du timer. Hors cycle, le retour à 10 °C appartient aux gardiens.
+- **Écart connu, non traité ici :** le boost n'écrit pas la cible de session ([son contrat](../ecs/ecs_cycle_boost_si_necessaire.md) le lui interdit). Le renvoi d'un boost perdu porte donc la consigne haute du cycle, inférieure au boost. Suivi : [C59](../../audits/04_chantiers/ecs/c59_retry_transactionnel_ecs.md), D3.
 
 ---
 

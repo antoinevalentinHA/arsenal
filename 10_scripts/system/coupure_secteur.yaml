@@ -24,19 +24,18 @@
 #   Lors de l’exécution :
 #
 #   - Eau chaude sanitaire :
-#       • Application d’une consigne ECS de secours
-#         via `script.ecs_appliquer_consigne_confirmee`
-#       • Contexte retenu : `consigne_haute`
+#       • Lancement du cycle ECS de secours (`desinfection`)
+#         via `script.chauffage_ecs_cycle`, sans attendre sa fin
 #
 #   - Information utilisateur :
-#       • Notification persistante d’état système
-#       • Notification mobile prioritaire
+#       • Notification mobile prioritaire, au début de la coupure
 #
 # ----------------------------------------------------------
 # 🔒 GARANTIES
 #
 #   - Aucune décision métier
-#   - Aucune temporisation interne
+#   - Aucune attente de plus de 30 s : l'automatisation d'entrée
+#     reste disponible pour une nouvelle coupure
 #   - Aucune sortie automatique du mode panne
 #   - Aucun pilotage direct du chauffage
 #
@@ -60,9 +59,8 @@
 #   script.mode_panne_coupure_secteur
 #
 # 🔗 Dépendances :
-#   - script.ecs_appliquer_consigne_confirmee
+#   - script.chauffage_ecs_cycle
 #   - input_text.ecs_cycle_last_action_status
-#   - persistent_notification
 #   - script.notification_envoyer_avance
 #
 # 🧩 Pipeline :
@@ -87,19 +85,35 @@ mode_panne_coupure_secteur:
              and is_state('binary_sensor.bluetti_batterie_critique', 'off') }}
         # Le confort a déjà été décidé à l'entrée (gate besoin/présence/SOC faible).
         confort_engage: "{{ is_state('input_boolean.mode_confort_chauffage', 'on') }}"
+        cycle_en_cours: "{{ is_state('script.chauffage_ecs_cycle', 'on') }}"
+        depart: "{{ now().timestamp() }}"
 
     # 1) ECS de secours = STOCKAGE THERMIQUE MAXIMAL via le cycle désinfection canonique
     #    (script.chauffage_ecs_cycle mode desinfection — montée haute sécurisée,
     #    cible input_number.ecs_temperature_desinfection ; verrou interne au cycle).
     #    Uniquement si le Bluetti thermique est disponible et non critique.
+    #    DÉTACHÉ : le cycle dure jusqu'à une heure. L'attendre retenait l'automatisation
+    #    d'entrée (mode single) : une nouvelle coupure n'ouvrait aucun épisode, et le
+    #    message partait après le cycle.
+    #    Jamais relancé s'il tourne encore : ni second cycle, ni `script.turn_on`
+    #    retenu (il attend un changement d'état du script visé).
     - choose:
         - conditions:
             - condition: template
-              value_template: "{{ budget_ecs_ok }}"
+              value_template: "{{ budget_ecs_ok and not cycle_en_cours }}"
           sequence:
-            - action: script.chauffage_ecs_cycle
+            - action: script.turn_on
+              target:
+                entity_id: script.chauffage_ecs_cycle
               data:
-                mode: "desinfection"
+                variables:
+                  mode: "desinfection"
+            # Réponse à la consigne haute (15 s au plus), citée dans le message.
+            - wait_template: >
+                {% set statut = states.input_text.ecs_cycle_last_action_status %}
+                {{ statut.state != '' and statut.last_changed.timestamp() >= depart }}
+              timeout: "00:00:30"
+              continue_on_timeout: true
     # sinon : pas de cycle ECS — autonomie restante de la chaîne préservée
     #
     # 2) Notification persistante d'état : DÉLÉGUÉE.
@@ -119,7 +133,9 @@ mode_panne_coupure_secteur:
         message: >
           Mode panne actif.
           Confort chauffage : {{ 'activé' if confort_engage else 'neutralisé (régime réduit)' }}.
-          ECS secours : {{ ('cycle désinfection déclenché — statut ' ~ states('input_text.ecs_cycle_last_action_status')) if budget_ecs_ok else 'non déclenché (Bluetti indispo / SOC critique)' }}.
+          ECS secours : {{ 'non déclenché (Bluetti indispo / SOC critique)' if not budget_ecs_ok
+          else 'cycle précédent non terminé' if cycle_en_cours
+          else 'cycle désinfection déclenché — statut ' ~ states('input_text.ecs_cycle_last_action_status') }}.
         extra:
           ttl: 0
           priority: high

@@ -17,7 +17,7 @@
 #   - Séquencement du cycle ECS de bout en bout
 #   - Calcul de la consigne effective et de l'epsilon
 #   - Validation des entrées métier
-#   - Mémorisation de la cible de session
+#   - Mémorisation de la cible de session (haute, puis 10 °C au retour)
 #   - Délégation de l'ouverture de session
 #       script.ecs_cycle_session_open
 #   - Délégation des applications de consigne confirmées
@@ -352,7 +352,17 @@ chauffage_ecs_cycle:
 
     # ======================================================
     # 🔽 ETAPE 8 : Application consigne ECS basse
+    # ------------------------------------------------------
+    # La cible de session suit la decision AVANT l'envoi : si
+    # le retour a 10 °C est perdu, le retry renvoie 10 °C et
+    # non la consigne haute.
     # ======================================================
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.ecs_target_temp_session
+      data:
+        value: "{{ retour_temp }}"
+
     - action: script.ecs_appliquer_consigne_confirmee
       data:
         target_temp: "{{ retour_temp }}"
