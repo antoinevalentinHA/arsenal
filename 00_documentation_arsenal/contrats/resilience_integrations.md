@@ -1,7 +1,7 @@
 # ARSENAL — Contrat de résilience des intégrations
 
 **Composant :** `arsenal-ha`
-**Version :** v3.11
+**Version :** v3.12
 **Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée) ; pour Zigbee2MQTT, communication effective avec le pont (§7.1).
 **Maille de couverture :** l'**entrée de configuration** (*config entry*) — voir §12.
 **Mode d'application :** report-only — voir §10 et le registre.
@@ -288,7 +288,7 @@ l'épisode, elles ne le referment pas.
 
 Une intégration peut déroger au canon d'âge si elle dispose d'un signal de disponibilité natif et d'une action propre, **à condition d'être inscrite au registre** avec son motif. L'exception ne dispense pas des invariants 6 à 10, ni des invariants 12, 13 et 15.
 
-**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1.
+**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1 ; depuis la v3.12, le §7.2 fixe les règles de son axe N1.
 
 ### 7.1 Zigbee2MQTT — communication effective avec le pont (v3.6, amendé en v3.7 et v3.8, chantier C60)
 
@@ -385,6 +385,28 @@ Une intégration peut déroger au canon d'âge si elle dispose d'un signal de di
 > 7. **Fin de la simulation ≠ fin de l'incident.** L'essai s'arrête à son échéance, quel que soit l'état de la communication réelle. Seul le retour de N2 à `verifiee` clôt une perte : la fin de l'essai n'est jamais présentée comme la fin d'un incident, et la fin d'un incident ne se déduit jamais de la fin de l'essai. Une panne réelle survenue pendant ou après un essai est qualifiée de réelle dès sa première sonde sans écho, et l'épisode se poursuit sous les règles d'un épisode réel.
 > 8. **La sûreté ne repose pas sur les seules temporisations.** Elle tient d'abord à trois propriétés indépendantes de la communication réelle : la simulation est bornée (point 3), elle ne se réarme jamais seule (point 4), et les bornes de la chaîne s'appliquent **quelle que soit la cause** des échecs (point 6). La superposition d'un essai et d'une panne réelle ne produit donc jamais plus de redémarrages que ces bornes n'en permettent. S'y ajoute une garantie temporelle, **valable seulement si la communication réelle fonctionne** : une perte n'est qualifiée qu'au moins 70 s après le début de l'essai, et la chaîne n'enchaîne pas deux tentatives à moins d'un backoff minimal de 10 min. N2 est alors rétabli au plus tard 8 min + 70 s après le début de l'essai, avant toute deuxième tentative, possible au plus tôt 70 s + 10 min après ce début : un essai oublié produit au plus **un épisode simulé**. Une modification de la durée d'essai, de la cadence de la sonde ou du backoff qui romprait cette inégalité est **interdite**. L'échelle elle-même (E1, puis E2 si N2 n'est pas rétabli) est dimensionnée au lot 3b de C60 pour qu'un essai provoque au plus un E1 et un E2.
 
+### 7.2 Zigbee2MQTT — pont déclaré hors ligne (N1, v3.12)
+
+L'exception du §7 dispense du canon d'âge et du script canon, pas des bornes ni de la reprise. La chaîne `10120000000010` porte donc elle-même, sur l'axe N1, l'équivalent de R-RECOV-2 à R-RECOV-6.
+
+> **R-Z2M-12 (opposable) — chaîne N1.** Sur `binary_sensor.zigbee2mqtt_bridge_connection_state` :
+> 1. **Détection à l'état.** L'incident est « pont `off` ou `unavailable` **et** `input_boolean.systeme_stable` à `on` », tenu **5 min**. Un pont déjà hors ligne au démarrage est donc détecté 5 min après la stabilisation.
+> 2. **Bail.** Le timer de backoff est armé **avant** `hassio.addon_restart`, pour une durée supérieure à l'attente du retour (3 min). Une erreur de l'appel compte comme un échec et n'interrompt pas la chaîne.
+> 3. **Reprise.** La chaîne se réévalue après la stabilisation (point 1) et sur `automation_reloaded`. Dans les deux cas, l'incident est **reconfirmé pendant 5 min**. Un timer actif n'est **jamais préempté**, ni raccourci, ni doublé.
+> 4. **Retour constaté.** Seul un pont `on` tenu **2 min** clôt l'épisode : timer arrêté, compteur à zéro. Il est notifié une seule fois s'il y a eu au moins une relance, en distinguant la clôture de l'épisode et la levée d'un blocage.
+> 5. **Un retour plus bref ne clôt rien**, y compris juste après une relance : ni le compteur ni le timer ne changent. Si le pont retombe, la série continue à la fin du délai déjà armé (ou 5 min après la perte, si ce délai est passé), jusqu'au plafond.
+> 6. **Blocage.** Après 5 relances sans retour constaté, plus aucune relance. Le blocage est notifié dès que l'attente de la 5ᵉ (3 min) expire, ou à la fin de son délai si le pont est revenu brièvement entre-temps. Chaque réévaluation d'une chaîne bloquée le notifie de nouveau, sans relance.
+>
+> Cette règle ne porte que sur N1. Elle ne modifie ni l'axe N2, ni son échelle, ni ses gardes (R-Z2M-1 à R-Z2M-11).
+
+**Limites connues de la v3.12**
+
+- **Panne secteur.** L'invariant 8 n'est pas encore appliqué par cette chaîne : une coupure pendant une série consomme les relances et peut mener au blocage. Si le pont ne revient pas avec le courant, il n'est plus relancé. À faire au lot 3b de C60 (R-Z2M-7, R-Z2M-8).
+- **Journal et barème de notifications** (invariant 9, R-Z2M-10) : non appliqués à N1, lot 3b.
+- **État `unknown`** : non traité. Un pont durablement `unknown` ne provoque ni relance ni message.
+- **Retour pendant un arrêt de Home Assistant**, ou moins de 2 min avant un arrêt ou un rechargement de l'automatisation : il peut ne pas être constaté, même après une relance réussie. Aucun message ne clôt alors l'épisode. Le compteur garde sa valeur, et l'incident suivant dispose d'autant moins de relances, aucune si la chaîne était bloquée.
+- **Pont instable, chaîne bloquée** : le blocage est notifié à chaque nouvelle perte de 5 min.
+
 ---
 
 ## 8. Chaînes orphelines à arbitrer
@@ -455,6 +477,8 @@ Le contrôle **R22-presence** (v3.11) rend le binaire « retour OK » réel de c
 Le registre type chaque maillon par un statut fermé : `present`, `absent_non_conforme_temporaire` (dette tolérée en report-only via les exceptions du registre), ou `non_applicable` (hors périmètre pour le mode de l'intégration, jamais une dette). Une dérogation légitime n'est pas un statut de maillon mais un bloc `exception_documentee` au niveau de l'intégration. Le checker lit ces statuts tels quels, sans inférence.
 
 La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible dans le runtime ; rechargement par `entry_id` dans une boucle aux erreurs isolées ; pas de `mode: single` ni d'auto-appel ; `max` suffisant pour toutes les chaînes ; garde d'appelant en première étape ; décision sans lecture du plan, du résultat technique ni de l'observation ; journal sans `entity_id` ; reprise câblée ; tentative inhibée reportée sous bail, après le plafond et la confirmation de l'incident (R-RECOV-8, v3.9) ; tout champ du script que l'un au moins des appels ne transmet pas, lu sous `| default(` avant tout autre filtre (R20-champs) ; et, par chaîne, appelant transmis, compteur et timer propres, domaine attendu égal au registre, périmètre plat, script canon cité par les seules chaînes. Son `--selftest` prouve par mutation que chaque contrôle détecte l'écart qu'il vise.
+
+La règle **R23** (v3.12) rejoue l'automatisation Zigbee2MQTT réelle sur l'axe N1, un déclencheur à la fois : détection à l'état, bail armé avant la relance, reprise, timer actif jamais préempté, retour bref sans effet sur le compteur ni le timer, blocage et retour notifiés (R-Z2M-12).
 
 Le contrat s'applique en **mode report-only** : les écarts connus inscrits au registre n'échouent pas la CI ; tout écart **nouveau ou non documenté** échoue dès `STRICT_ON_NEW=1`.  La résorption d'une dette se traduit par la suppression de sa ligne d'exception au registre.
 
@@ -1102,6 +1126,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
+- **v3.12** — **Zigbee2MQTT, pont déclaré hors ligne** (chantier C60, décision du propriétaire du 2026-12-28, par exception à l'ordre des lots). Ajout du **§7.2** et de **R-Z2M-12**. La chaîne `10120000000010` ne relançait pas un pont déjà hors ligne au démarrage, ne reprenait pas une tentative interrompue par un arrêt ou un rechargement, s'arrêtait sans message sur une erreur du superviseur, n'annonçait le blocage que 50 min après le 5ᵉ échec, et n'annonçait pas le retour. Elle prenait aussi un retour bref pour un succès, ce qui remettait le compteur à zéro et contournait le plafond : seul un retour tenu 2 min clôt désormais l'épisode. Règle CI **R23**. Inchangés : R-Z2M-1 à R-Z2M-11, seuils, délais et plafond. L'inhibition pendant une panne secteur reste à faire au lot 3b.
 - **v3.11** — **Un retour bref n'est pas un retour constaté.** Le binaire « retour OK » lisait l'indisponibilité franche, qui attend 5 minutes, et l'âge des données, qui se fige bas. Un retour d'une seconde refermait donc l'épisode 2 minutes plus tard, intégration absente, avec une notification de clôture et un budget de relances neuf. Les sept chaînes à axe fraîcheur (Netatmo, Airstage, Overkiz, les deux stations HomeKit, SwitchBot Cloud, Synology) lisent désormais leurs membres. Invariant 5 précisé, contrôle **R22-presence** ajouté. Aucun seuil, délai ni plafond ne change.
 - **v3.10** — **Un retour constaté referme l'épisode sur toutes les chaînes.** La garde de cohérence des axes, introduite avec `axe_fraicheur: false` (v2.3), arrêtait aussi `op: reset`. SwitchBot BLE et le pont iDiamant, seules chaînes concernées, ne remettaient leur compteur à zéro que si le retour survenait dans le délai d'attente d'une tentative. Le reset étant désormais accepté, le retour OK de ces deux chaînes exige aussi qu'un membre réponde pendant toute la temporisation : un retour d'une seconde ne referme plus rien. R-RECOV-2 et R-AXE1-3 précisés, contrôles **R20-reset** et **R22-retour** ajoutés. Aucun seuil, délai ni plafond ne change.
 - **v3.9** — **Report d'une tentative inhibée** (chantier C56). Ajout de **R-RECOV-8** : une garde d'inhibition (panne secteur, WAN) arme le timer de backoff de la chaîne au lieu d'arrêter la tentative sans suite ; §2, invariants 8 et 11, §11.4 et R20 alignés. Les bornes ne changent pas : même backoff, même plafond, aucune action sous garde. La chaîne Zigbee2MQTT, hors script canon, n'est pas concernée (R-Z2M-8, chantier C60).
@@ -1130,4 +1155,4 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ---
 
-*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.11*
+*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.12*
