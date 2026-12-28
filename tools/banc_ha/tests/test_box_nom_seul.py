@@ -6,6 +6,7 @@ démarrage : après une coupure, Internet et le nom d'accès sont muets tous les
 from datetime import timedelta
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 from test_campagne_internet import (
     ACCES, CAMPAGNE, COMPTEUR, PRISE, SECTEUR, STABLE, _monter, _redemarrer)
@@ -70,6 +71,66 @@ async def test_nom_repare_par_le_redemarrage(banc):
     await r.vivre(6, nom=False)
     await r.vivre(60, nom=True)
     assert (r.coupures, b.lire(CAMPAGNE)) == ([5], "off")
+
+
+def _coupures_ratees(b, r, fois, mode):
+    """Les `fois` premiers ordres de coupure se perdent, ou échouent."""
+    ordres, couper = [], r.p._couper
+
+    def _ordre(appel):
+        ordres.append(b.maintenant)
+        if len(ordres) > fois:
+            couper(appel)
+        elif mode == "erreur":
+            raise HomeAssistantError("prise injoignable")
+
+    b.simuler("switch.turn_off", _ordre)
+    return ordres
+
+
+@pytest.mark.parametrize("mode", ["perdu", "erreur"])
+async def test_premiere_coupure_ratee_puis_refaite(banc, mode):
+    """Internet répond : la coupure est refaite quand même, et annoncée une seule fois."""
+    b, r = await _reseau(banc)
+    _coupures_ratees(b, r, 1, mode)
+    await r.vivre(6, nom=False)
+    assert (r.coupures, b.lire(COMPTEUR), b.notifications()) == ([], "0", [])
+    await r.vivre(6)
+    assert len(r.coupures) == 1 and r.coupures[0] <= 9
+    assert (b.lire(COMPTEUR), b.notifications()) == ("1", ["🌐 Remédiation réseau — cycle 1"])
+    await r.vivre(24 * 60)
+    assert len(r.coupures) == 1
+    await r.vivre(5, nom=True)
+    assert b.lire(CAMPAGNE) == "off"
+
+
+async def test_prise_sourde_deux_ordres_au_plus(banc):
+    """Nom seul en panne et prise qui n'obéit jamais : pas de relance sans fin."""
+    b, r = await _reseau(banc)
+    ordres = _coupures_ratees(b, r, 99, "perdu")
+    await r.vivre(12 * 60, nom=False)
+    assert len(ordres) == 2 and r.coupures == []
+
+
+async def test_internet_par_moments(banc):
+    """Vraie panne : Internet répond 30 s toutes les 5 min, le nom jamais. Cadence tenue."""
+    b, r = await _reseau(banc)
+    await r.vivre(4, ligne=False, nom=False)
+    for _ in range(100):
+        await r.vivre(4.5, ligne=False)
+        await r.vivre(0.5, ligne=True)
+    assert r.coupures[:4] == VRAIE_PANNE and len(r.coupures) == 5
+
+
+@pytest.mark.parametrize("avant", [2, 4, 20])
+async def test_redemarrage_de_ha_avant_une_echeance(banc, avant):
+    """Cycle 4 dû à 187 min : un redémarrage juste avant ne le repousse pas."""
+    b, r = await _reseau(banc)
+    await r.vivre(187 - avant, ligne=False)
+    await _redemarrer(b, timedelta(seconds=30), **{INTERNET: "off"})
+    await b.appeler("input_boolean.turn_on", {"entity_id": STABLE})
+    await r.vivre(30)
+    assert len(r.coupures) == 4 and 187 <= r.coupures[3] <= 189
 
 
 @pytest.mark.parametrize("muet", ["off", "unknown", "unavailable"])

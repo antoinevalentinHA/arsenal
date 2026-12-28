@@ -29,9 +29,12 @@
 #       post-action lancé par l'automation d'ouverture
 #     - le délai suivant est calculé après incrément,
 #       conformément au numéro réel du cycle exécuté
-#     - Internet est tenu pour perdu après 5 min sans réponse, comme
-#       à l'ouverture : le démarrage de la box, muette elle aussi
-#       après le cycle 1, ne déclenche pas le cycle 2
+#     - pour le cycle 2, Internet est tenu pour perdu après 5 min sans
+#       réponse, comme à l'ouverture : le démarrage de la box, muette
+#       elle aussi après le cycle 1, ne le déclenche pas. Ensuite, les
+#       délais sont assez longs : l'état du moment suffit
+#     - compteur à 0 : la coupure du cycle 1 n'a pas eu lieu (ordre perdu
+#       ou en erreur). Elle est refaite une fois, qu'Internet réponde ou non
 #     - un signal Internet illisible ou absent ne prouve pas
 #       qu'Internet répond : la cadence s'applique
 # ==========================================================
@@ -56,8 +59,9 @@
     - platform: template
       value_template: >
         {% set internet = states.binary_sensor.internet_disponible %}
-        {% set internet_perdu = internet is none or (internet.state != 'on'
-             and now() - internet.last_changed >= timedelta(minutes=5)) %}
+        {% set n = states('counter.reboot_box_tentatives') | int(0) %}
+        {% set internet_perdu = n == 0 or internet is none or (internet.state != 'on'
+             and now() - internet.last_changed >= timedelta(minutes=5 if n == 1 else 0)) %}
         {{ is_state('input_boolean.reboot_box_en_cours', 'on')
            and is_state('binary_sensor.acces_externe', 'off')
            and is_state('binary_sensor.panne_secteur_en_cours', 'off')
@@ -90,8 +94,9 @@
         - condition: template
           value_template: >
             {% set internet = states.binary_sensor.internet_disponible %}
-            {{ internet is none or (internet.state != 'on'
-               and now() - internet.last_changed >= timedelta(minutes=5)) }}
+            {% set n = states('counter.reboot_box_tentatives') | int(0) %}
+            {{ n == 0 or internet is none or (internet.state != 'on'
+               and now() - internet.last_changed >= timedelta(minutes=5 if n == 1 else 0)) }}
 
   action:
     - choose:
@@ -161,4 +166,5 @@
         titre: "🌐 Remédiation réseau — cycle {{ cycle_en_cours }}"
         message: >
           Redémarrage box effectué.
-          Prochaine tentative dans {{ delai_suivant }}.
+          {{ 'Vérification dans 2 minutes.' if cycle_en_cours == 1
+             else 'Prochaine tentative dans ' ~ delai_suivant ~ '.' }}

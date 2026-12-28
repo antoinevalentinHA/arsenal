@@ -90,10 +90,13 @@ Seul ce dernier cas se répare par un redémarrage.
 - La campagne s'ouvre et exécute le cycle 1, comme pour toute panne.
 - Elle attend ensuite, sans cadence, le retour du nom :
   ni nouveau cycle, ni message.
-- Les cycles N ≥ 2 exigent qu'Internet lui-même ne réponde plus
+- Si la coupure du cycle 1 n'a pas eu lieu (ordre perdu ou en erreur),
+  elle est refaite une fois, qu'Internet réponde ou non.
+- Le cycle 2 exige qu'Internet lui-même ne réponde plus
   depuis 5 minutes, durée égale au seuil d'ouverture.
   Le démarrage de la box après le cycle 1 n'est donc pas pris
   pour une panne d'Internet.
+- Les cycles suivants exigent qu'Internet ne réponde pas à l'échéance.
 - Si Internet tombe pendant l'attente, la campagne est reprise.
 - Un signal Internet inconnu, illisible ou absent ne prouve pas
   qu'Internet répond : la cadence s'applique.

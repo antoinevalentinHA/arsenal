@@ -100,9 +100,21 @@
 
             - action: script.cycle_alimentation_box
 
-            - action: counter.increment
-              target:
-                entity_id: counter.reboot_box_tentatives
+            # Un ordre de coupure perdu n'est pas un cycle : la prise n'a pas
+            # changé d'état. Compteur laissé à 0, la cadence le refait.
+            - variables:
+                cycle_constate: >
+                  {% set prise = states.switch.prise_box %}
+                  {{ prise is not none
+                     and now() - prise.last_changed < timedelta(seconds=30) }}
+
+            - if:
+                - condition: template
+                  value_template: "{{ cycle_constate }}"
+              then:
+                - action: counter.increment
+                  target:
+                    entity_id: counter.reboot_box_tentatives
 
             # Cadence armée AVANT la notification : si l'envoi échoue, la
             # séquence s'arrête, mais le cycle suivant reste programmé.
@@ -111,6 +123,10 @@
                 entity_id: timer.reboot_box
               data:
                 duration: "00:02:00"
+
+            # Rien à annoncer si la box n'a pas été coupée : nouvel essai dans 2 min.
+            - condition: template
+              value_template: "{{ cycle_constate }}"
 
             - action: script.notification_envoyer
               data:
