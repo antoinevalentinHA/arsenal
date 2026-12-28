@@ -170,7 +170,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 | **Panne de Home Assistant lui-même** | Aucun mécanisme du dépôt ne la signale. | Surveiller depuis le NAS le battement `health_check` déjà publié toutes les 60 s ; alerter après 15 min de silence. |
 | **NAS Imprimerie, ordre des états** | Le contrat se contredit sur l'ordre entre `unknown` et `critical` (§7.1 contre §9). Un onduleur en batterie faible reste masqué si une autre mesure manque. | Faire passer `critical` avant `unknown`. |
 | **NAS Imprimerie, messages répétés** | Des coupures longues et répétées du broker notifient à chaque fois. `alerte.md` impose le retour immédiat. | Ne rien changer tant que le cas n'est pas observé. |
-| **NAS de la maison** | La santé du NAS (disques, SMART, volume) ne se voit que sur la tuile système. Seule la surchauffe envoie un message. La synthèse classe `degrade` et `crashed`, les mots de Synology pour un volume dégradé ou perdu, en `unknown` et non en `critical` (essayé sur le banc) : une alerte sur `critical` seul manquerait la pire panne. Non vérifié : les mots exacts envoyés par ce NAS, et si ses propres notifications sont déjà réglées. | Vérifier d'abord les notifications du NAS lui-même. Si elles sont réglées, ne rien ajouter. |
+| **NAS de la maison** | La santé du NAS (disques, SMART, volume) ne se voit que sur la tuile système. Seule la surchauffe envoie un message. La synthèse classe `degrade` et `crashed`, les mots de Synology pour un volume dégradé ou perdu, en `unknown` et non en `critical` (essayé sur le banc) : une alerte sur `critical` seul manquerait la pire panne. Non vérifié : les mots exacts envoyés par ce NAS, et si ses propres notifications sont déjà réglées. | **Tranché le 2026-12-28 : « Ne rien ajouter, le NAS prévient lui-même. »** Reste à vérifier sur le NAS que ses notifications sont activées. |
 | **Bluetti muette** | Aucune alerte. | Ne rien ajouter : Arsenal reste silencieux. |
 | **Climatisation, admissibilité au démarrage** | Trois évaluations peuvent partir trop tôt : arrêt de 5 min au plus après certains redémarrages, aucun effet durable sur 279 cas simulés. Les contrats imposent la forme actuelle. | Priorité basse : ne rien changer. |
 | **Climatisation, besoin éteint** | `00_admissibilite.md` prévoit l'extinction si le besoin est `off` ; la réconciliation ne le teste pas. Vu seulement à états forcés, jamais avec les vrais modèles. | Aligner le contrat ou le YAML à la prochaine évolution du domaine. |
@@ -209,6 +209,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 | Après | Page de la Petite Maison, hors séjour : « Mode Éco », puis « Absence » | `away_mode` à `off`, puis à `on`, en moins de 2 min, sans aucun message (#961). |
 | Après | Dernier déclenchement de `10250000000030`, pendant sept jours | Aucun renvoi sans « ECS timeout » au journal (#951). |
 | Après | Prochaine absence des relais de VMC | Bonne vitesse dans la minute qui suit leur retour, ou à la fin de la durée minimale (#952). |
+| À tout moment | NAS de la maison, Panneau de configuration, rubrique Notification | Notifications activées, pannes de disque et de volume comprises : Arsenal ne les signale pas par message. |
 | Après | Couper 15 min la remontée du NAS Imprimerie | Une notification, puis le retour à `ok` (#931). |
 
 ---
