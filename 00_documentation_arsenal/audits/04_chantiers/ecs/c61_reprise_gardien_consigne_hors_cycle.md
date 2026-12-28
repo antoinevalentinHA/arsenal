@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Faire reprendre au gardien hors cycle (`10250000000006`) une correction restée sans effet, dès que la panne secteur est finie ou que le pont chaudière est revenu. |
 | **Domaine** | ECS. Contrat propriétaire : [`07_gardiens_et_securite_active.md`](../../../contrats/ecs/07_gardiens_et_securite_active.md) §3. |
-| **Statut** | **Ouvert (2026-12-28) — décisions rendues (§2), correctif et alertes de dernier recours livrés, non déployés.** |
+| **Statut** | **Ouvert (2026-12-28) — décisions rendues (§2), correctif et alertes de dernier recours déployés et chargés le 2026-12-28, non constatés en conditions réelles.** |
 | **Priorité** | P2 — la consigne peut rester haute sans limite de durée ; il faut pour cela une consigne haute hors cycle **et** deux essais manqués. |
 | **Origine** | Fenêtre **W2** de [**C59**](c59_retry_transactionnel_ecs.md) §12.1, renvoyée hors C59 par AR-10. |
 | **Registre** | Ligne **C61**, ① Actifs, [`REGISTRE_CHANTIERS.md`](../../REGISTRE_CHANTIERS.md). Ce document est la source faisant foi. |

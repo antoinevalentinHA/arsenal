@@ -2,7 +2,7 @@
 
 ## 📌 Statut
 
-- **Ouvert (2026-12-27) — correctif livré, non déployé.** Ordonnancé par décision opérateur du 2026-12-27 (campagne d'autoguérison). Reste : déploiement et vérification terrain (§8).
+- **Ouvert (2026-12-27) — correctif déployé et chargé le 2026-12-28, non constaté en conditions réelles.** Ordonnancé par décision opérateur du 2026-12-27 (campagne d'autoguérison). Vérification bloquante du §8 acquise ; reste la vérification fonctionnelle, opportuniste.
 - Dette identifiée le 2026-10-11 ; §1 à §3 conservés tels qu'écrits à cette date, complétés par le §5.
 - **Identifiant global** : **C56** — attribué selon la règle de gouvernance du registre (plus grand identifiant existant + 1, après attribution de `C55`), unicité contrôlée sur le dépôt, le registre et l'historique des pull requests GitHub.
 - **Domaine** : transverse — résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §5 invariants 8 et 11, §11).
@@ -82,6 +82,6 @@ Le banc couvre les trois cas du §5, les gardes successives, le retour spontané
 
 - **Application** : mise à jour du clone runtime, puis `script.reload`. Aucun redémarrage, aucune entité nouvelle.
 - **Condition** : déployer en même temps, ou après, la correction de la remise à zéro des chaînes sans axe de fraîcheur (SwitchBot BLE, `homekit_prise_control`). Sans elle, leur compteur ne revient pas à zéro : chaque coupure à retour tardif y ajoute une tentative, et la chaîne se bloque à la cinquième (simulé).
-- **Vérification après déploiement (bloquante pour la clôture)** : `script.resilience_integration_recover` présent et sans erreur au journal après le rechargement.
+- **Vérification après déploiement (bloquante pour la clôture)** : `script.resilience_integration_recover` présent et sans erreur au journal après le rechargement. **Acquise le 2026-12-28** : configuration chargée identique au fichier, aucune erreur du script au journal.
 - **Vérification fonctionnelle (opportuniste, non bloquante)** : à la prochaine coupure secteur ou WAN de plus de 5 minutes, le timer `*_reload_backoff` des chaînes touchées est actif pendant la garde, compteur à 0, sans notification ; après la levée, l'intégration est revenue seule ou relancée en 10 minutes au plus. La trace de l'automatisation de chaîne porte « Reporté : … ».
 - **Retour arrière** : révoquer le commit, puis `script.reload`. Un timer encore armé expire sans effet nouveau.
