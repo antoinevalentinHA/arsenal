@@ -45,6 +45,9 @@ DEPOT = pathlib.Path(
     os.environ.get("ARSENAL_DEPOT", pathlib.Path(__file__).resolve().parents[2])
 )
 
+# Ordre de chargement des sous-dossiers, voir `_configuration`.
+DOSSIERS_INVERSES = os.environ.get("ARSENAL_DOSSIERS") == "inverses"
+
 HELPERS = (
     "group", "input_number", "input_text", "input_boolean", "input_select",
     "input_datetime", "timer", "counter",
@@ -96,12 +99,26 @@ class _SecretsFactices(yaml_loader.Secrets):
         return "0000" if "code" in secret else f"secret_{secret}"
 
 
-@functools.lru_cache(maxsize=2)
-def _configuration(depot: str) -> dict[str, Any]:
+@functools.lru_cache(maxsize=4)
+def _configuration(depot: str, inverse: bool) -> dict[str, Any]:
+    """Charge le dépôt en parcourant les sous-dossiers dans un ordre choisi.
+
+    Home Assistant les parcourt dans l'ordre du disque, qui change d'une machine
+    à l'autre. Il décide qui, d'un détecteur ou de sa source, revient le premier
+    à un rechargement. Laissé au hasard, il rendait un essai vert ici, rouge là.
+    """
+    parcourir = os.walk
+
+    def _parcourir(*args, **kw):
+        for dossier, sous_dossiers, fichiers in parcourir(*args, **kw):
+            sous_dossiers.sort(reverse=inverse)
+            yield dossier, sous_dossiers, fichiers
+
     racine = pathlib.Path(depot)
-    return yaml_loader.load_yaml(
-        str(racine / "configuration.yaml"), _SecretsFactices(racine)
-    )
+    with patch.object(os, "walk", _parcourir):
+        return yaml_loader.load_yaml(
+            str(racine / "configuration.yaml"), _SecretsFactices(racine)
+        )
 
 
 def _origine(bloc: Any) -> str:
@@ -113,10 +130,11 @@ class Banc:
     """Installation Arsenal simulée, réduite aux blocs demandés."""
 
     def __init__(self, hass: HomeAssistant, freezer, *, automatisations, scripts,
-                 templates, depot: pathlib.Path) -> None:
+                 templates, depot: pathlib.Path, dossiers_inverses: bool) -> None:
         self.hass = hass
         self.freezer = freezer
         self.depot = depot
+        self.dossiers_inverses = dossiers_inverses
         self._selection = (automatisations, scripts, templates)
         self.appels: list[ServiceCall] = []
         self._effets: dict[str, Callable] = {}
@@ -130,16 +148,19 @@ class Banc:
                      scripts: Iterable[str] | str = "*",
                      templates: Iterable[str] | str = (),
                      etats: dict[str, Any] | None = None,
-                     depot: pathlib.Path | None = None) -> "Banc":
+                     depot: pathlib.Path | None = None,
+                     dossiers_inverses: bool = DOSSIERS_INVERSES) -> "Banc":
         """Monte le banc.
 
         automatisations : identifiants (`"10120000000008"`) ou "*".
         scripts         : clés de script ou "*".
         templates       : chemins relatifs au dépôt (fichier ou dossier) ou "*".
         etats           : états posés AVANT le montage (sources externes).
+        dossiers_inverses : charge les sous-dossiers de Z à A au lieu de A à Z.
         """
         banc = cls(hass, freezer, automatisations=automatisations, scripts=scripts,
-                   templates=templates, depot=pathlib.Path(depot or DEPOT))
+                   templates=templates, depot=pathlib.Path(depot or DEPOT),
+                   dossiers_inverses=dossiers_inverses)
         for entite, etat in (etats or {}).items():
             banc.etat(entite, etat)
         await banc._installer()
@@ -147,7 +168,7 @@ class Banc:
         return banc
 
     def _composer(self) -> dict[str, Any]:
-        source = _configuration(str(self.depot))
+        source = _configuration(str(self.depot), self.dossiers_inverses)
         autos, scripts, templates = self._selection
         cfg = {d: copy.deepcopy(source[d]) for d in HELPERS}
         if autos == "*":

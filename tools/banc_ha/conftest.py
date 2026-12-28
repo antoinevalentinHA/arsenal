@@ -1,5 +1,6 @@
 """Fixtures du banc d'essai Arsenal."""
 import logging
+import os
 import pathlib
 import sys
 from datetime import datetime, timezone
@@ -7,6 +8,8 @@ from datetime import datetime, timezone
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+DEPART = datetime.fromisoformat(os.environ.get("ARSENAL_DEPART", "2026-12-28T17:40:30"))  # UTC
 
 
 @pytest.fixture(autouse=True)
@@ -39,10 +42,12 @@ async def banc(hass, freezer):
     from banc_ha import Banc
 
     await hass.config.async_set_time_zone("Europe/Paris")
+    # Départ fixe : à l'heure réelle du lancement, un essai qui juge à la limite
+    # d'un délai réussissait 59 fois sur 60, selon la seconde.
     # Départ au milieu d'une seconde. Les minuteries expirent sur une seconde
     # pleine et `avancer` s'arrête 10 ms après chaque échéance : un départ dans
     # ces 10 ms confondrait deux échéances, et l'essai échouerait au hasard.
-    freezer.move_to(datetime.now(timezone.utc).replace(microsecond=500_000))
+    freezer.move_to(DEPART.replace(microsecond=500_000, tzinfo=timezone.utc))
     montes = []
 
     async def _monter(**kw):

@@ -46,10 +46,13 @@ class Unite:
                 if (a.domain, a.service) == ("climate", "set_hvac_mode")]
 
 
-async def _monter(banc):
+async def _monter(banc, forme=None):
+    # `modeles` : la décision revient avant le détecteur, qui ne se réarme pas.
+    # L'autre ordre a son propre essai, `test_rechargement_qui_rearme_le_detecteur`.
+    ordre = {"modeles": {"dossiers_inverses": True}, "detecteur": {"dossiers_inverses": False}}
     b = await banc(automatisations=AUTOMATISATIONS, scripts=SCRIPTS, templates=MODELES, etats={
         "binary_sensor.panne_secteur_en_cours": "off",
-        CLIM: ("off", {"temperature": 25}), PRISE: "off"})
+        CLIM: ("off", {"temperature": 25}), PRISE: "off"}, **ordre.get(forme, {}))
     await b.appeler("input_boolean.turn_on", {"entity_id": "input_boolean.systeme_stable"})
     unite = Unite(b)
     await _manuel(b, "off")
@@ -132,8 +135,9 @@ async def test_commande_lente(banc):
     assert (_bilan(b, unite), unite.commandes()) == (("heat", "off", "off", "0"), ["cool", "heat"])
 
 
-async def test_rechargement_des_modeles_pendant_une_execution(banc):
-    b, unite = await _monter(banc)
+@pytest.mark.parametrize("forme", ["modeles", "detecteur"])
+async def test_rechargement_des_modeles_pendant_une_execution(banc, forme):
+    b, unite = await _monter(banc, forme)
     await _manuel(b, "cool")
     await b.avancer(seconds=8)
     await _manuel(b, "heat")
@@ -184,7 +188,7 @@ async def test_refus_passager(banc, forme, duree):
 
     La reprise différée l'applique à son heure : aucune tentative n'est avancée.
     """
-    b, unite = await _monter(banc)
+    b, unite = await _monter(banc, forme)
     unite.refuse, depart = True, b.maintenant
     await _manuel(b, "cool")
     await b.avancer(seconds=11)
@@ -204,7 +208,7 @@ async def test_refus_durable_sans_retry_immediat(banc, forme, pendant):
 
     Pendant la dernière, la décision attend le changement suivant, l'échec marqué.
     """
-    b, unite = await _monter(banc)
+    b, unite = await _monter(banc, forme)
     unite.refuse, depart = True, b.maintenant
     await _manuel(b, "cool")
     await b.avancer(seconds=pendant)
@@ -214,6 +218,27 @@ async def test_refus_durable_sans_retry_immediat(banc, forme, pendant):
     assert instants == pytest.approx(TENTATIVES, abs=2)
     refusees = list(zip(instants, unite.commandes()))
     assert all(t2 - t1 >= 30 for (t1, m1), (t2, m2) in zip(refusees, refusees[1:]) if m1 == m2)
+    assert b.lire(ECHEC) == "on"
+    unite.refuse = False
+    await _manuel(b, "dry")
+    await b.avancer(minutes=1)
+    assert (unite.mode, b.lire(ECHEC)) == ("dry", "off")
+
+
+@pytest.mark.parametrize("pendant", [11, 58])
+async def test_rechargement_qui_rearme_le_detecteur(banc, pendant):
+    """Rechargé avant la décision, le détecteur la voit revenir et se réarme.
+
+    Le Watchdog relance donc 60 s après, sans attendre la reprise différée. C'est son
+    rôle (contrat 09), avec ou sans le relais. Le budget reste de trois tentatives.
+    """
+    b, unite = await _monter(banc, "detecteur")
+    unite.refuse, depart = True, b.maintenant
+    await _manuel(b, "cool")
+    await b.avancer(seconds=pendant)
+    await _changer(b, "modeles")
+    await b.avancer(hours=24)
+    assert _instants(unite, depart) == pytest.approx([*TENTATIVES[:2], pendant + 60], abs=2)
     assert b.lire(ECHEC) == "on"
     unite.refuse = False
     await _manuel(b, "dry")
