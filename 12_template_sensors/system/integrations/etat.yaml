@@ -19,6 +19,12 @@
 #     Un episode est ouvert tant que le backoff tourne OU que le compteur
 #     de tentatives est non nul. Cf. resilience_integrations.md R-RECOV-1.
 #
+#  ⚠️ retour_ok = AU MOINS UN MEMBRE REPOND PENDANT TOUT LE DEBOUNCE
+#     `indisponibilite_franche` attend 5 min avant de passer a `on`, et
+#     l'age reste fige bas quand tous les membres ont disparu. Sans lire
+#     les membres, un retour d'une seconde refermait l'episode 2 min plus
+#     tard, equipement absent. Cf. resilience_integrations.md, invariant 5.
+#
 #     audi / withings : chaines ORPHELINES (aucun compteur, aucune
 #     automation). Laissees sur la definition historique — un terme sur
 #     une entite inexistante n'apporterait rien.
@@ -101,6 +107,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_overkiz', 'on')
+          and expand('group.petite_maison_cumulus')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.petite_maison_cumulus_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_overkiz', 'off')
         }}
@@ -139,6 +148,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_airstage', 'on')
+          and expand('group.fujitsu_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.fujitsu_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_airstage', 'off')
         }}
@@ -180,6 +192,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_station_enfants', 'on')
+          and expand('group.homekit_station_enfants')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.homekit_station_enfants_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_homekit_station_enfants', 'off')
         }}
@@ -214,6 +229,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_station_salle_de_jeux', 'on')
+          and expand('group.homekit_station_salle_de_jeux')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.homekit_station_salle_de_jeux_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_homekit_station_salle_de_jeux', 'off')
         }}
@@ -289,9 +307,15 @@
       # quelques minutes, donc la fenêtre de constat du retour se refermerait
       # d'elle-même et le compteur resterait figé. Le retour se constate sur
       # les DEUX axes câblés, et sur eux seuls.
+      # Les volets sont lus directement (R-RECOV-2) : le binaire d'indisponibilité
+      # attend 5 min avant de repasser à `on`. Seul, il laisserait un retour d'une
+      # seconde refermer l'épisode 2 min plus tard, pont de nouveau absent.
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_prise_control', 'on')
+          and expand('group.homekit_prise_control')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and is_state('binary_sensor.indisponibilite_franche_homekit_prise_control', 'off')
           and is_state('binary_sensor.echec_configuration_homekit_prise_control', 'off')
         }}
@@ -321,6 +345,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_netatmo', 'on')
+          and expand('group.netatmo_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.netatmo_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_netatmo', 'off')
         }}
@@ -363,6 +390,8 @@
     # Aucun terme d'age ici : il rouvrirait R-PONT-8 par la meme porte
     # que sur le pont — l'age d'un Meter en piece stable repasse au-dessus
     # de 10 min en quelques minutes.
+    # Les capteurs sont lus directement, comme les volets du pont (R-RECOV-2) :
+    # un Meter doit repondre pendant toute la temporisation.
     - name: "Retour OK — SwitchBot BLE"
       unique_id: retour_ok_switchbot_ble
       default_entity_id: binary_sensor.retour_ok_switchbot_ble
@@ -370,6 +399,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_switchbot_ble', 'on')
+          and expand('group.switchbot_ble_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and is_state('binary_sensor.indisponibilite_franche_switchbot_ble', 'off')
         }}
 
@@ -409,6 +441,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_switchbot_cloud', 'on')
+          and expand('group.switchbot_cloud_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.switchbot_cloud_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_switchbot_cloud', 'off')
         }}
@@ -438,6 +473,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_synology', 'on')
+          and expand('group.synology_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and (states('sensor.synology_age_donnees') | int(999)) < 10
           and is_state('binary_sensor.indisponibilite_franche_synology', 'off')
         }}

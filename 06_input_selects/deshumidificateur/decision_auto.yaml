@@ -9,7 +9,8 @@
 #   exécutoire dérivée, contrat deshumidificateur/autorite_de_domaine.md §8).
 #   Écrit UNIQUEMENT par les producteurs de décision auto :
 #     - automation activation / desactivation (discipline de timing steady) ;
-#     - script deshumidificateur_converger_auto (recompute boot / restitution).
+#     - script deshumidificateur_converger_auto (recompute au démarrage, au retour de
+#       disponibilité et à la restitution).
 #   Alimente `sensor.deshumidificateur_etat_commande` en régime automatique.
 #
 # 🧱 Principe Arsenal :
