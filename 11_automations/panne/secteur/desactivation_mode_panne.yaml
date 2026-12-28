@@ -23,14 +23,21 @@
 #  ⚙️ PRINCIPE
 #
 #     - Déclenchement après retour du secteur confirmé
-#       et stable (≥ 5 minutes)
-#     - Rejet explicite des états restaurés
+#       et stable (≥ 5 minutes), quel que soit l'état
+#       précédent du signal : le témoin peut devenir muet
+#       pendant la coupure (on → unavailable → off)
+#     - `off` est une confirmation positive : sans témoin
+#       informatif, `coupure_secteur` est `unavailable`
+#     - Rejet explicite d'un état `off` restauré
 #       (anti faux-positifs au redémarrage)
+#     - L'épisode est clos AVANT tout appel de script : tant
+#       qu'il reste ouvert, `panne_secteur_en_cours` inhibe
+#       toutes les remédiations automatiques
 #
 #     - Actions effectuées :
 #         • désactivation de `input_boolean.panne_secteur_active`
 #         • désactivation de `input_boolean.mode_confort_chauffage`
-#         • suppression de la notification persistante
+#         • réinitialisation de la consigne ECS (10 °C), hors cycle
 #         • notification mobile de fin d’épisode
 #
 # ----------------------------------------------------------
@@ -38,7 +45,6 @@
 #
 #     - Ne force aucune consigne chauffage
 #     - Ne décide d’aucune stratégie thermique
-#     - Ne corrige pas l’ECS par défaut
 #     - Ne pilote aucun autre sous-système
 #     - N’émet aucune commande MQTT directe
 #
@@ -62,8 +68,8 @@
 # ----------------------------------------------------------
 #  🛡️ ROBUSTESSE
 #
-#     Les vérifications temporelles et le filtrage des
-#     états restaurés limitent les déclenchements fantômes
+#     Les vérifications temporelles et le filtrage d'un
+#     `off` restauré limitent les déclenchements fantômes
 #     lors d’un redémarrage ou d’un retour secteur instable.
 #
 # ----------------------------------------------------------
@@ -85,15 +91,17 @@
   # 🔔 Déclencheur — Retour courant secteur confirmé
   # ======================================================
   trigger:
+    # Pas de `from:` — un témoin muet pendant la coupure fait passer le signal
+    # par `unavailable` ; exiger `from: 'on'` laissait alors l'épisode ouvert
+    # jusqu'au redémarrage suivant, remédiations inhibées.
     - id: retour_secteur
       platform: state
       entity_id: binary_sensor.coupure_secteur
-      from: 'on'
       to: 'off'
       for: "00:05:00"
 
     # Réconciliation : épisode resté actif alors que le secteur est revenu
-    # (transition manquée pendant un reboot HA, ou on→unavailable→off).
+    # (transition manquée pendant un reboot HA).
     - id: reconcile
       platform: state
       entity_id: input_boolean.systeme_stable
@@ -112,19 +120,32 @@
       entity_id: binary_sensor.coupure_secteur
       state: "off"
 
+    # Seul l'état d'ARRIVÉE compte : un `off` restauré ne prouve rien (socle).
+    # L'état de départ peut être un `unavailable` marqué `restored` — c'est le cas
+    # après un redémarrage ou un `template.reload` — sans invalider le `off` observé.
     - condition: template
       value_template: >
-        {{ trigger.id == 'reconcile' or not (
-          (trigger.from_state and trigger.from_state.attributes.get('restored', false)) or
-          (trigger.to_state and trigger.to_state.attributes.get('restored', false))
-        ) }}
+        {{ trigger.id == 'reconcile' or not
+           (trigger.to_state and trigger.to_state.attributes.get('restored', false)) }}
 
   # ======================================================
   # 🔁 Actions — Sortie du mode panne secteur
   # ======================================================
   action:
 
-    # 0) Réinitialiser l'ECS à sa valeur de sécurité (contrat 20 — sortie ECS),
+    # 1) Clôturer l’épisode de panne — en premier, avant tout appel de script :
+    #    un script absent, invalide ou en erreur interrompt la séquence et
+    #    laisserait l'épisode ouvert.
+    - service: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.panne_secteur_active
+
+    # 2) Lever le signal logique chauffage
+    - service: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.mode_confort_chauffage
+
+    # 3) Réinitialiser l'ECS à sa valeur de sécurité (contrat 20 — sortie ECS),
     #    SAUF si un cycle ECS est encore en cours (ne pas combattre son verrou :
     #    il se termine, puis le gardien hors-cycle — désinhibé hors panne — rabaisse).
     #    Chemin canonique, contexte retour_basse. Idempotent.
@@ -139,24 +160,14 @@
                 target_temp: 10
                 contexte: "retour_basse"
 
-    # 1) Clôturer l’épisode de panne
-    - service: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.panne_secteur_active
-
-    # 2) Lever le signal logique chauffage
-    - service: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.mode_confort_chauffage
-
-    # 3) Disqualification de l’état panne visible : DÉLÉGUÉE.
+    # 4) Disqualification de l’état panne visible : DÉLÉGUÉE.
     #    La notification persistante `mode_panne_secteur` est une projection de
     #    `input_boolean.panne_secteur_active` (voir notification_persistante.yaml) :
     #    l'extinction du booléen ci-dessus (étape 1) déclenche automatiquement
     #    son dismiss. Plus de dismiss manuel ici — propriété unique de la projection
     #    (audit Notifications, NOTIF-02).
     #
-    # 4) Notification mobile de fin d’épisode
+    # 5) Notification mobile de fin d’épisode
     - service: script.notification_envoyer_avance
       data:
         cible: input_text.telephone_parent_1_notify
