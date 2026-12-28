@@ -1,6 +1,6 @@
 # Campagne d'autoguérison — correctifs soumis à arbitrage
 
-> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B, C, D, E et I ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part : F attend la fusion de #928, #930 et #932, H relève du chantier C59, G et J sont retirées. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
+> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B, C, D, E et I ont été acceptées le 2026-12-28** et ont leur PR, fusionnée, qui fait foi. Les autres ne sont appliquées nulle part : F peut être publiée depuis la fusion de #928, #930 et #932, H relève du chantier C59, G et J sont retirées. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
 > Rapport : [`campagne_autoguerison_20261227.md`](campagne_autoguerison_20261227.md) · Index audits : [`../../index.md`](../../index.md)
 
 Chaque extrait s'applique avec `git apply` sur l'arbre qui réunit les PR de la campagne (base `94635b0b`).
@@ -384,7 +384,7 @@ Acceptée le 2026-12-28 et livrée dans #957, qui porte le correctif et ses essa
 
 ## Annexe F — Cinquième tentative interrompue, blocage muet
 
-**Aucun arbitrage demandé.** Ce correctif touche les fichiers de #928, #930 et #932 : à publier en PR après leur fusion.
+**Aucun arbitrage demandé.** Ce correctif touche les fichiers de #928, #930 et #932, fusionnées le 2026-12-28 : à publier dans une PR à part, puis à déployer après le lot E.
 
 Si un arrêt interrompt la 5ᵉ relance d'une intégration, la chaîne se bloque sans message, contre R-RECOV-6. Le correctif ajoute une notification et une ligne de journal. Il ne change ni relance, ni seuil, ni compteur.
 

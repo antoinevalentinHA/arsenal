@@ -1,6 +1,6 @@
 # Campagne d'autoguérison — 2026-12-27
 
-> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Rapport de campagne. N'amende aucun contrat, n'ouvre aucun chantier, ne décide rien. Les corrections vivent dans des PR séparées, en brouillon, soumises à relecture.
+> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Rapport de campagne. N'amende aucun contrat, n'ouvre aucun chantier, ne décide rien. Les corrections vivent dans des PR séparées, fusionnées le 2026-12-28. Leur mise en service est décrite dans le [dossier de déploiement](../../03_plans_action/transverses/deploiement_campagne_autoguerison.md).
 > Index audits : [`../../index.md`](../../index.md) · Registre : [`../../REGISTRE_CHANTIERS.md`](../../REGISTRE_CHANTIERS.md)
 
 | Champ | Valeur |
@@ -9,23 +9,23 @@
 | **Base** | `origin/main` = `94635b0b` |
 | **Méthode** | Lecture contrat ↔ runtime ; tentative de réfutation ; YAML réel exécuté dans Home Assistant 2026.10.4 simulé, avant et après correction ; règle CI ajoutée quand elle est possible (pas pour #943 ni #961, couvertes par les seuls essais du banc). |
 | **Preuve** | Statique et simulée. **Aucun accès à l'installation** : aucune fréquence réelle, aucun incident terrain n'est affirmé. |
-| **État** | Rien n'est fusionné ni déployé. |
+| **État** | **Fusionné** sur `main` le 2026-12-28 (§3). **Ni déployé, ni chargé, ni constaté en réel** par cette campagne : voir les quatre états au §1 du [dossier de déploiement](../../03_plans_action/transverses/deploiement_campagne_autoguerison.md). |
 
 ---
 
 ## 1. Synthèse
 
 1. **Les réparations savent agir, mais ne savent pas toujours reprendre.** Presque tous les défauts ont la même forme : un événement unique (un passage à `on`, une fin de minuterie) arrive pendant qu'une garde est fausse ou que Home Assistant est arrêté. Il est perdu, et rien ne relit l'état ensuite.
-2. **Les réparations locales suffisent.** Aucun orchestrateur, moteur commun ni nouvelle couche n'a été nécessaire. Chaque correction ajoute une relecture de l'état courant dans l'automatisation qui possède déjà le sujet, sans nouvel identifiant.
-3. **La CI ne voyait pas ces défauts**, faute d'exécuter le YAML. Le banc d'essai proposé comble ce manque.
-4. **Treize arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1). Un quatorzième s'est révélé sans objet : seuls des textes sont corrigés (#962).
-5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà en brouillon, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois. Les PR #955 à #961, écrites après la campagne, ont été relues le 2026-12-28 : aucun défaut bloquant dans #956, des textes inexacts dans #960, des défauts réels dans les cinq autres, corrigés par des commits additionnels. Ces derniers commits ont été rejoués au banc, pas relus une seconde fois.
+2. **Les réparations locales suffisent.** Aucun orchestrateur, moteur commun ni nouvelle couche n'a été nécessaire. Chaque correction ajoute une relecture de l'état courant dans l'automatisation qui possède déjà le sujet. Trois automatisations seulement sont nouvelles : les messages de dernier recours pour la chaudière et l'eau chaude (§4.1).
+3. **La CI ne voyait pas ces défauts**, faute d'exécuter le YAML. Le banc d'essai (#933) comble ce manque.
+4. **Treize arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR (§4.1). Un quatorzième s'est révélé sans objet : seuls des textes sont corrigés (#962).
+5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà ouvertes, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois. Les PR #955 à #961, écrites après la campagne, ont été relues le 2026-12-28 : aucun défaut bloquant dans #956, des textes inexacts dans #960, des défauts réels dans les cinq autres, corrigés par des commits additionnels. Ces derniers commits ont été rejoués au banc, pas relus une seconde fois.
 
 ---
 
-## 2. Corrections proposées
+## 2. Corrections
 
-Chaque PR part de `main`, en brouillon, avec ses essais et, le plus souvent, sa règle de contrôle. Les rares dépendances sont au §3. La colonne « avant → après » donne les essais simulés réussis sur `main`, puis avec la correction.
+Chaque PR a été écrite depuis `94635b0b`, ou à la suite d'une autre PR de la campagne, avec ses essais et, le plus souvent, sa règle de contrôle. L'ordre de fusion est au §3. La colonne « avant → après » donne les essais simulés réussis sur `main`, puis avec la correction.
 
 ### 2.1 Réparations
 
@@ -45,7 +45,7 @@ Chaque PR part de `main`, en brouillon, avec ses essais et, le plus souvent, sa 
 | **#941** | Stations Netatmo et pont de volets : redémarrage électrique perdu si deux demandes coïncident ou si la prise est injoignable ; « redémarré » annoncé à tort. | Les demandes passent l'une après l'autre, le tir est différé au lieu d'être perdu, et l'annonce suit le constat. | 5 → 17 sur 17 |
 | **#943** | Petite Maison : un arrêt, ou un chauffe-eau absent, à 23:55 le jour de fin laissait le cumulus en chauffe, sans mode absence. | La fin de séjour est rattrapée au démarrage, et la demande attend le chauffe-eau. | 10 → 21 sur 21 |
 | **#946** | Déshumidificateur : décision perdue si elle tombe pendant un redémarrage ou l'absence du SwitchBot. | En automatique, la décision est réévaluée au retour, sans dépasser deux commandes. En manuel, rien ne change. | 28 → 49 sur 49 |
-| **#945** | Climatisation : un changement de mode demandé pendant une commande en cours pouvait être perdu, et l'unité rester dans l'ancien mode. | Le nouveau mode est appliqué dès la fin de la commande, si elle a réussi. | 28 → 35 sur 35 |
+| **#945** | Climatisation : un changement de mode demandé pendant une commande en cours pouvait être perdu, et l'unité rester dans l'ancien mode. | Le nouveau mode est appliqué dès la fin de la commande, si elle a réussi. | 31 → 38 sur 38 |
 
 ### 2.2 Détection
 
@@ -63,56 +63,53 @@ Chaque PR part de `main`, en brouillon, avec ses essais et, le plus souvent, sa 
 
 ---
 
-## 3. Ordre de fusion et de déploiement
+## 3. Fusion et qualification de `main`
 
-**À fusionner dans cet ordre.** Hors contraintes indiquées, l'ordre est libre.
+**Autorisation.** Le propriétaire a autorisé le 2026-12-28 les fusions nécessaires des 36 PR, sous réserve de leur qualification. Aucun déploiement n'a été fait par la session cloud.
 
-1. **#933**, le banc : les essais des autres PR s'exécutent alors en CI. Aucun déploiement.
-2. **#928, puis #930, à déployer ensemble.** #928 seule bloquerait SwitchBot BLE et le pont de volets à la cinquième coupure à retour tardif. Même contrat (`resilience_integrations.md`). La seconde demande une résolution mécanique : garder v3.10 et les deux lignes d'historique, v3.10 au-dessus.
-3. **#944**, après #930 : même contrat, garder v3.11 et toutes les lignes d'historique.
-4. **#929** : conflit mécanique avec #933 dans `REGISTRE_COUVERTURE_VERIFICATION.md`. Garder 90 checkers, 9 workflows et les deux lignes d'historique.
-5. **#932, #936, #938, #939, #940, #942, #943, #946** : réparations indépendantes.
-6. **#945**, de préférence après #938 : conflit sur la seule ligne de version de `08_execution.md`, garder v1.7.
-7. **#941, seulement après #930** : sans elle, le pont de volets peut être coupé trop tôt. Conflit mécanique dans `pont_idiamant.md` : garder v1.4 et les deux lignes d'historique.
-8. **#931, #934, #937, #935**.
-9. **Les PR des arbitrages**, une fois celles dont elles dépendent fusionnées :
-   - **#948** après #932 ; **#952** après #940 ; **#953** après #928, #930 et #944 (garder v3.12 et toutes les lignes d'historique) ;
-   - **#951** et **#949**, de préférence déployées ensemble : #949 rabaisse la consigne quand le pont ne revient qu'après la fin du cycle. #949 a besoin de #936 pour couvrir un redémarrage pendant un cycle ;
-   - **#954** et **#956**, indépendantes ;
-   - **#955** après #949, à déployer avec #954 ou après elle ;
-   - **#957** après #941, dont elle contient le commit ;
-   - **#958** après #946, dont elle contient les commits ;
-   - **#959** après #948, dont elle contient les commits ;
-   - **#960** après #957, dont elle contient les commits ;
-   - **#961** après #943, dont elle contient les commits.
-   - Cinq d'entre elles modifient les lignes C59, C60 et C61 du registre, voisines : #953, #949, #951, #952 et #955. Garder tous les ajouts ; pour C61, la version de #955. Sur la ligne C60, #953 et #952 ajoutent chacune une phrase.
-10. **#950**, la règle des identifiants, **#962**, le motif de la garde du pont chaudière, et **#963**, trois textes sur l'onduleur et la sonde Zigbee2MQTT : aucun déploiement, à tout moment.
+**Ordre suivi.** Une version précédente de ce rapport proposait un ordre par type de correction, et quinze lots de déploiement qui ne suivaient pas l'ordre de fusion. Or le clone de l'installation est la configuration elle-même : l'avancer met tous les fichiers sur le disque d'un coup. Les PR ont donc été fusionnées **dans l'ordre des lots**, pour que chaque lot soit une étape de l'historique de `main`. Toutes les dépendances annoncées sont respectées.
 
-**Déployer par petits lots, un jour ou deux entre chaque**, pour savoir à quelle correction attribuer un changement.
+| Lot | PR, dans l'ordre de fusion (commit sur `main`) |
+|---|---|
+| Outils | #933 (`9daf83b0`), #935 (`de28d570`) |
+| A | #928 (`4dbfb413`), #930 (`5321ee35`), #944 (`c092f0c5`), #929 (`82a6c756`), #942 (`6b68e0a1`), #953 (`5c8ec068`) |
+| B | #932 (`4ef8f15f`), #948 (`1b65c6d7`), #959 (`b9144533`) |
+| C | #936 (`9cee32bf`), #951 (`3f954ba7`), #949 (`27f095cb`), #954 (`27d68ab4`), #955 (`684f15c5`) |
+| D | #938 (`76e0b208`), #945 (`f6ef1a30`), #940 (`9163ee1e`), #952 (`c8ff2cb8`), #946 (`9d25481c`), #958 (`a3b7fc56`), #956 (`43bd7a42`), #939 (`7ac81a4d`) |
+| E | #941 (`cd44b456`), #957 (`70331b03`), #960 (`f0678f7c`), #943 (`4236ff96`), #931 (`5faf7833`), #934 (`4f5529f5`), #937 (`ebe52b9b`), #961 (`1a1063dd`) |
+| Textes | #950 (`a8aa6a4c`), #962 (`ef06089c`), #963 (`7f231306`) |
 
-| Lot | PR | Rechargements, dans cet ordre |
+**Méthode.** L'arborescence attendue après chaque fusion a été calculée d'avance, à partir de la réunion des 36 branches. Chaque branche a été mise à jour sur `main`, contrôlée par la CI, sortie de brouillon, puis fusionnée en un seul commit. Après chaque fusion, l'arborescence de `main` a été comparée à l'arborescence attendue (**identique 35 fois sur 35**), et la suivante n'a été fusionnée qu'une fois `main` vert. Le contenu propre à chaque PR a été comparé à son diff d'origine : rien de perdu, rien d'étranger, hors lignes de version et d'historique fusionnées.
+
+**Conflits.** Tous dans la documentation, résolus sans rien retirer : `resilience_integrations.md`, `REGISTRE_CHANTIERS.md`, `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. La version la plus haute est gardée, avec toutes les lignes d'historique.
+
+**Qualification de `main`** au commit `7f231306`, rejouée sur le vrai `main` et non sur la réunion des branches :
+
+| Vérification | Résultat |
+|---|---|
+| CI de `main` après chaque fusion | verte à chaque étape ; un échec après #928, vert à la relance et expliqué plus bas |
+| Essais simulés | **848 sur 848**, deux fois : départ courant puis limite de minute, dans les deux ordres de dossiers |
+| Contrôles de contrats, de documentation, de navigation et de sécurité | verts |
+| Identifiants d'automatisation | 295, aucun doublon ; trois ajoutés (`10120000000036`, `10250000000034`, `10250000000035`), aucun retiré |
+| Chantiers | un ajouté (C61), aucun retiré ni clos |
+| Historiques de versions | toutes les lignes d'origine conservées |
+| Fichiers modifiés | tous attendus, aucun hors des PR |
+
+**Écart avec les 841 essais annoncés : sept de plus, aucun de moins.** Tous viennent de trois défauts du banc lui-même, révélés par la CI pendant la livraison. Aucune correction n'était en cause.
+
+| Échec en CI | Cause, reproduite | Correction |
 |---|---|---|
-| 1 | #928, #929, #930, #944 | automatisations, scripts, modèles |
-| 2 | #932, #936, #939, #942 | automatisations, scripts |
-| 3 | #938, #945, #943 | scripts, automatisations |
-| 4 | #940, #941, #946 | minuteries, scripts, automatisations |
-| 5 | #931, #934, #937 | modèles, automatisations |
-| 6 | #948, #953, #954 | automatisations |
-| 7 | #951, #949 | scripts, **puis** automatisations, hors cycle ECS |
-| 8 | #952 | automatisations |
-| 9 | #955 | automatisations, hors cycle ECS |
-| 10 | #956 | automatisations |
-| 11 | #957 (ou avec #941, au lot 4) | scripts |
-| 12 | #958 (ou avec #946, au lot 4) | scripts, **puis** automatisations |
-| 13 | #959 (ou avec #948, au lot 6) | automatisations |
-| 14 | #960 (ou avec #957, au lot 11) | automatisations |
-| 15 | #961 (ou avec #943, au lot 3) | scripts, **puis** automatisations, hors séjour |
+| `main` après #928, une fois, sur une arborescence déjà verte dans la PR | Le banc rendait la main avant la fin d'un rechargement : il se fiait à un compteur interne de Python qui peut surestimer les fils libres (4 échecs sur 120 sous charge). | #930, commit séparé : 0 échec sur 120. **Un** essai ajouté. |
+| PR #945 avant sa fusion, quatre essais | Home Assistant parcourt les sous-dossiers dans l'ordre du disque, propre à chaque machine. Selon cet ordre, un rechargement des modèles réarme ou non le détecteur d'incohérence de la climatisation. `94635b0b` fait de même. | #945 : le banc fixe l'ordre et peut l'inverser. **Cinq** essais ajoutés, dont ce cas. |
+| PR #943 avant sa fusion, un essai sans rapport avec elle | À son premier démarrage, Home Assistant copie ses blueprints d'exemple dans un dossier commun aux processus d'essai. Sur une machine neuve, deux copies simultanées échouent (reproduit en retardant la copie). | #943 : Arsenal n'utilise aucun blueprint, le banc ne copie plus rien. **Un** essai ajouté. |
 
-Les préconditions de chaque PR s'appliquent à son lot.
+La recherche a montré un quatrième hasard, jamais rencontré en CI : le banc partait à l'heure réelle du lancement, et un essai de #931 échouait une fois sur soixante, selon la seconde. Le départ est maintenant fixe et l'essai juge de part et d'autre de la limite. Toute la suite a ensuite été passée à cinq dates et heures difficiles (limite de minute, nuit d'été, Saint-Sylvestre, fin février), en alternant les deux ordres de dossiers. Seul cet essai échouait ; corrigé, il réussit.
 
-**Avant le lot 1**, lancer l'outil de #935 sur une sauvegarde récente. Ce premier bilan sert de référence ; le refaire après un mois. **Lire d'abord les clôtures à tort** : tant qu'il y en a, une même panne compte pour plusieurs, et la comparaison des autres chiffres trompe.
+Depuis #945, la CI joue le banc en trois parts parallèles. Leur réunion est exactement la suite complète.
 
-**Compatibilité.** Les 34 PR (#928 à #962, sauf ce rapport) ont été réunies à l'essai : 841 essais simulés sur 841 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. #963, écrite ensuite et sans YAML, s'ajoute à ce cumul sans conflit. Ce cumul n'est pas publié.
+**Ce que cela dit de l'installation.** L'ordre du disque y est inconnu. Recharger les modèles pendant une commande de climatisation qui échoue peut donc avancer sa dernière reprise. Le dossier de déploiement attend que la climatisation soit au repos avant ce rechargement.
+
+**Un ajout pendant la livraison.** À la demande du propriétaire, les preuves attendues sur l'installation ont été confrontées à la doctrine de solvabilité et au contrat Recorder. Une seule n'était relisible nulle part : le délai de retour des relais de VMC. #952 enregistre donc `binary_sensor.vmc_conformite_decision`, comme microscope, jusqu'au 2027-06-30 (C60 §7.4).
 
 ---
 
@@ -122,7 +119,7 @@ Les préconditions de chaque PR s'appliquent à son lot.
 
 ### 4.1 Tranchés le 2026-12-28
 
-Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
+Preuves simulées pour les quatorze. Fusionnés, non déployés.
 
 | Sujet | Ce qui se passe sans correction | Décision du propriétaire | PR |
 |---|---|---|---|
@@ -151,7 +148,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 
 ### 4.2 Ensuite
 
-> **Principe rappelé par le propriétaire le 2026-12-28** : « Arsenal doit rester un système silencieux. Un majordome discret et prévenant. » Les recommandations ci-dessous qui ajoutent une alerte ont été écrites avant ce rappel : elles sont à réexaminer à sa lumière.
+> **Principe rappelé par le propriétaire le 2026-12-28** : « Arsenal doit rester un système silencieux. Un majordome discret et prévenant. » Les recommandations d'origine qui ajoutaient une alerte avaient été écrites avant ce rappel ; elles ont été réexaminées à sa lumière, et aucune alerte n'a été ajoutée à ce titre.
 
 | Sujet | Constat | Recommandation |
 |---|---|---|
@@ -166,7 +163,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 | **Pont de volets, tir après le plafond** | Si sa prise revient plus de 80 min après le palier, l'épisode est clos sans redémarrage électrique (R-PONT-4). | Garder la règle. À revoir seulement si le cas est observé. |
 | **Prise laissée éteinte par un arrêt** | Arrêt pendant les 8 s de coupure d'une station ou du pont de volets : la prise reste éteinte, puis passe pour une coupure volontaire. | Mémoriser la coupure en cours. Rare : à faire seulement si une mémoire de ce type est créée pour un autre besoin. |
 | **Courbe de chauffe** | Correction décidée pendant que la chaudière n'est pas commandable : elle n'est pas envoyée à son retour. Rejoué le 2026-12-28 : si la maison a encore froid, l'ajustement du lendemain à 10 h envoie la valeur complète et rattrape l'écart. Un redémarrage de Home Assistant le rattrape aussi. | **Proposition retirée le 2026-12-28.** Ne rien changer : Arsenal se rattrape seul, et `retry_transactionnel.md` §2.2 exclut une réapplication automatique. |
-| **Arrêt sur onduleur** (répond à ARB-3) | Fait établi par le propriétaire le 2026-12-28 : l'onduleur est relié au NAS. Si le NAS s'arrête avant les 10 dernières minutes de batterie, Home Assistant perd probablement la lecture de l'onduleur et n'est jamais arrêté proprement (simulé, mesures indisponibles) ; il est coupé net, puis devrait redémarrer seul au retour du courant. S'il s'arrête après, l'arrêt est propre, mais la machine peut rester éteinte si le courant revient avant l'épuisement de l'onduleur. Aucune automatisation du dépôt n'arrête le NAS : son délai est un réglage du NAS, non connu. | **Tranché le 2026-12-28 : ne rien changer dans Arsenal**, vérifier une case sur le NAS (§6). Écrit au contrat `ups_arret_ha.md` §6.1 par #963. Option écartée : arrêter le NAS en dernier et lui faire couper l'onduleur, qui demande un essai réel. |
+| **Arrêt sur onduleur** (répond à ARB-3) | Fait établi par le propriétaire le 2026-12-28 : l'onduleur est relié au NAS. Si le NAS s'arrête avant les 10 dernières minutes de batterie, Home Assistant perd probablement la lecture de l'onduleur et n'est jamais arrêté proprement (simulé, mesures indisponibles) ; il est coupé net, puis devrait redémarrer seul au retour du courant. S'il s'arrête après, l'arrêt est propre, mais la machine peut rester éteinte si le courant revient avant l'épuisement de l'onduleur. Aucune automatisation du dépôt n'arrête le NAS : son délai est un réglage du NAS, non connu. | **Tranché le 2026-12-28 : ne rien changer dans Arsenal**, vérifier une case sur le NAS ([dossier de déploiement](../../03_plans_action/transverses/deploiement_campagne_autoguerison.md) §9). Écrit au contrat `ups_arret_ha.md` §6.1 par #963. Option écartée : arrêter le NAS en dernier et lui faire couper l'onduleur, qui demande un essai réel. |
 | **Panne de Home Assistant lui-même** | Aucun mécanisme du dépôt ne la signale. | **Proposition retirée le 2026-12-28.** Il faudrait un système de plus, hors d'Arsenal, sur le NAS. |
 | **NAS Imprimerie, ordre des états** | **Constat réduit le 2026-12-28.** `synthese_sante.md` se contredit (§7.1 contre §9), mais l'en-tête du capteur tranche : les données incomplètes priment « volontairement » sur les défauts. L'exemple de la batterie faible était théorique : la sonde n'émet pas cet état aujourd'hui (§7.4). | Garder le comportement. Au plus, aligner la phrase du §7.1. |
 | **NAS Imprimerie, messages répétés** | Des coupures longues et répétées du broker notifient à chaque fois. `alerte.md` impose le retour immédiat. | Ne rien changer tant que le cas n'est pas observé. |
@@ -180,38 +177,14 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 
 ## 5. Reste possible sans arbitrage
 
-- **Cinquième tentative interrompue.** Un arrêt pendant l'attente de la 5ᵉ relance laisse la chaîne bloquée sans message, contre R-RECOV-6. Correctif prêt en annexe F, à publier après la fusion de #928, #930 et #932, dont il touche les fichiers.
+- **Cinquième tentative interrompue.** Un arrêt pendant l'attente de la 5ᵉ relance laisse la chaîne bloquée sans message, contre R-RECOV-6. Correctif prêt en annexe F, à publier dans une PR à part : #928, #930 et #932, dont il touche les fichiers, sont fusionnées. Hors du périmètre de la livraison.
 - **Journal des relances inhibées.** Une ligne `issue=inhibee motif=…` donnerait le motif exact au bilan d'autonomie, qui le déduit aujourd'hui. Demande d'étendre la liste du §13.3.
 
 ---
 
 ## 6. À relever sur l'installation
 
-| Avant ou après | À relever | Pourquoi |
-|---|---|---|
-| Avant | `input_boolean.panne_secteur_active` à `on` alors que le courant est présent | Épisode déjà bloqué : le remettre à `off` (#929). |
-| Avant | `input_number.*_reload_tentatives` non nul alors que l'équipement répond | Chaîne déjà bloquée : remettre à 0 (#930, #932). |
-| Avant | `input_boolean.ecs_cycle_en_cours` à `on` sans cycle ni watchdog actif | Verrou déjà orphelin : redémarrer Home Assistant après déploiement (#936). |
-| Avant | `sensor.batteries_faibles`, attribut `faibles` | Ces piles seront rappelées dès le lendemain (#937). |
-| Avant | `input_text.boiler_req_dhw_set_setpoint` non vide hors commande | Le vider (#932). |
-| Après | Prochaine coupure secteur ou Internet | Chaque intégration absente doit être relancée au plus tard 10 min après la fin de l'épisode (#928, #929). |
-| Après | Prochain arrêt de Home Assistant de plus de 30 min | Aucun drapeau levé avec sa minuterie `idle` (#936, #939). |
-| Après | Prochain redémarrage électrique d'une station | L'historique de la prise doit montrer un seul `off`, puis `on`, et le message dire « redémarrée » (#941, #957). |
-| Avant | Attributs de `water_heater.petite_maison` pendant une absence | `away_mode` vaut `on` ; sinon, ne pas déployer (#961). |
-| Avant | Tableau de bord « ID Automatisations », préfixe `1012 - system` | Il doit proposer `10120000000036` ; sinon, ne pas déployer et recalculer (#954). |
-| Avant | Tableau de bord « ID Automatisations », préfixe `1025 - ecs` | Il doit proposer `10250000000034` ; sinon, ne pas déployer et recalculer (#955). |
-| Après | Sept jours de chauffes normales, désinfection comprise | Aucune alerte d'eau chaude (#955). |
-| Après | Nombre d'alertes « Commande impossible » sur un mois | Zéro hors vraie panne (#954). Non mesurable avant : `recorder.yaml` n'enregistre pas les gardes du pont. |
-| Après | Prochain redémarrage avec une fenêtre du séjour ou de la chambre parents ouverte | `binary_sensor.fenetre_ouverte_maison_avec_delai` à `on` au plus tard deux minutes après la stabilisation (#956). |
-| Après | Prochaine coupure de courant de plus de 30 min avec besoin d'assécher la cave | `switch.deshumidificateur` reste-t-il joignable ? Aucun ordre tant que la prise est `unavailable`, puis reprise environ 2 min après son retour (#958). |
-| Après | Prochaine panne du seul nom d'accès externe | Une seule coupure de la box, puis aucune tant que `binary_sensor.internet_disponible` est `on`. Combien de temps la box met-elle à redémarrer (moins de 8 min attendu) ? (#959) |
-| Après | Prochain gel d'une station Netatmo | Une seule coupure et un seul message, puis l'automatisation revient au repos 2 à 3 min après le retour des mesures (#960). |
-| Après | Page de la Petite Maison, hors séjour : « Mode Éco », puis « Absence » | `away_mode` à `off`, puis à `on`, en moins de 2 min, sans aucun message (#961). |
-| Après | Dernier déclenchement de `10250000000030`, pendant sept jours | Aucun renvoi sans « ECS timeout » au journal (#951). |
-| Après | Prochaine absence des relais de VMC | Bonne vitesse dans la minute qui suit leur retour, ou à la fin de la durée minimale (#952). |
-| À tout moment | NAS de la maison, Panneau de configuration, rubrique Notification | Notifications activées, pannes de disque et de volume comprises : Arsenal ne les signale pas par message. |
-| À tout moment | NAS de la maison, Panneau de configuration, Matériel et alimentation, Général | « Redémarrer automatiquement après une panne d'alimentation » cochée : le NAS revient seul après une longue coupure. |
-| Après | Couper 15 min la remontée du NAS Imprimerie | Une notification, puis le retour à `ok` (#931). |
+Les relevés, les conditions de chaque lot, les observations différées et la mesure des bénéfices sont dans le [dossier de déploiement](../../03_plans_action/transverses/deploiement_campagne_autoguerison.md), §3, §7, §8 et §9.
 
 ---
 
@@ -222,5 +195,5 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 - **Branches.** Une branche `claude/autoguerison-<sujet>` par PR, pour les garder indépendantes, au lieu de la seule branche désignée pour la session.
 - **Lecture de Boilerack.** Pendant la campagne, un agent a cloné `antoinevalentinHA/boilerack`, dépôt public hors du périmètre de la session ; le clone a été supprimé et rien n'en a été repris. Le 2026-12-28, le dépôt a été ouvert en lecture seule, avec l'accord du propriétaire. Rien n'y a été modifié. Cette lecture a fait tomber un constat (garde du pont chaudière, §4.1).
 - **Essais de C60, de l'eau chaude et du chauffage** : aucune validation terrain n'est revendiquée. Les verrous de C60 (lots 3b et 3c) et l'arbitrage sur le watchdog d'eau chaude sont respectés.
-- **Essais et CI.** Tant que #933 n'est pas fusionnée, la CI d'une PR ne joue pas ses essais simulés : ils ont été joués dans la session, sur la branche et sur `main`. La fusion de #933 en premier lève cette limite pour toutes les suivantes.
+- **Essais et CI.** Avant la fusion de #933, les essais simulés n'étaient joués que dans la session. Depuis, la CI les joue sur chaque PR et sur `main`.
 - **Contrôles.** Aucun contrôle existant n'a été assoupli. Deux corrections s'accordaient d'abord une exception (un usage de `last_changed` interdit par le checker du déshumidificateur, un retry immédiat interdit par le contrat 08 de la climatisation) : les deux ont été réécrites sans elle.
