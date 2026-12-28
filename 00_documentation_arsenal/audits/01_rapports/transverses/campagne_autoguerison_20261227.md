@@ -118,7 +118,7 @@ Preuves simulées pour les six. Rien n'est fusionné ni déployé.
 | **ECS, consigne haute hors cycle** (AR-10 de C59) | Pont chaudière absent au moment de rabaisser : la consigne reste à 55 ou 60 °C sans limite, sans alerte. | Réessayer à la fin de la panne et au retour du pont, **sans alerter**. Un échec durable reste invisible. Chantier **C61** ouvert. | **#949** |
 | **Eau chaude, commande perdue pendant un cycle** (D1, D2, D4 de C59) | Un retry existe déjà, mais il ne part pas quand la dernière réponse affichée est l'`applied` d'une commande précédente : l'armement en conclut qu'il n'y a rien à renvoyer. | Réparer ce retry par trois modifications. Les Lots 1 et 2 de C59 restent à décider. **À savoir** : un boost appliqué dont la réponse se perd est annulé par le renvoi ; le ballon finit jusqu'à 1 °C sous la cible. | **#951** |
 | **Pont chaudière en panne** | Commande du chauffage et de l'ECS perdue pendant des heures : aucune notification, seule la tuile système change. | Alerter après 30 min, sur mobile et en persistante. | **#954** |
-| **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. L'alerte persistante « Non conforme » s'affiche, mais rien ne corrige. Deux relais ouverts, donc VMC arrêtée : aucune alerte. | Réappliquer au retour des relais, par exception à A12, et signaler la VMC arrêtée. **Reste à décider** : si un seul relais n'obéit plus, watchdog et réapplication se répondent sans fin (environ 2 000 ordres par heure en simulation, déjà sur `main`), sans alerte ; et deux relais fermés en même temps restent sans alerte. | **#952**, après #940 |
+| **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. L'alerte persistante « Non conforme » s'affiche, mais rien ne corrige. Deux relais ouverts, donc VMC arrêtée : aucune alerte. | Réappliquer au retour des relais, par exception à A12, et signaler la VMC arrêtée. **Reste à décider** : si un seul relais n'obéit plus, watchdog et réapplication se répondent sans fin (environ 2 000 ordres par heure en simulation, déjà sur `main`), sans alerte. **Décidé** : pas d'alerte pour deux relais fermés en même temps. | **#952**, après #940 |
 
 **Rectificatifs.** Trois points de la première version de ce tableau étaient faux ou incomplets :
 
@@ -127,6 +127,8 @@ Preuves simulées pour les six. Rien n'est fusionné ni déployé.
 - **VMC** : elle ne disait pas que l'alerte de non-conformité existe déjà.
 
 ### 4.2 Ensuite
+
+> **Principe rappelé par le propriétaire le 2026-12-28** : « Arsenal doit rester un système silencieux. Un majordome discret et prévenant. » Les recommandations ci-dessous qui ajoutent une alerte ont été écrites avant ce rappel : elles sont à réexaminer à sa lumière.
 
 | Sujet | Constat | Recommandation |
 |---|---|---|
