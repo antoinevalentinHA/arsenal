@@ -33,6 +33,13 @@
 #     - si elle n'est plus « off » → ANNULATION du retry périmé ;
 #     - sinon → réémission de la VALEUR EXÉCUTOIRE COURANTE, jamais historique.
 #
+# 🔌 PRISE OU SWITCHBOT ABSENT (autorité de domaine §7)
+#   L'écrivain refuserait sans écrire de verdict, et sa fin relancerait ce
+#   retry sans arrêt. En automatique, le retry attend donc que les deux soient
+#   revenus depuis 2 min, puis fait réévaluer la décision par `converger_auto`,
+#   comme la convergence. En manuel, il s'abstient : la consigne est à
+#   redonner (§4).
+#
 # 🚫 NE FAIT PAS
 #   - ne qualifie pas l'effet reel
 #   - ne remplace pas le guard
@@ -46,6 +53,7 @@
 - id: "10060000000009"
   alias: "Déshumidificateur - Retry OFF"
   mode: single
+  max_exceeded: silent
 
   trigger:
     - platform: state
@@ -82,6 +90,37 @@
         {{ states('sensor.deshumidificateur_etat_commande') == 'off' }}
 
   action:
+    - if:
+        - condition: template
+          value_template: >
+            {{ not is_number(states('sensor.prise_deshumidificateur_power'))
+               or states('switch.deshumidificateur') in ['unknown', 'unavailable'] }}
+      then:
+        - condition: state
+          entity_id: input_select.deshumidificateur_titulaire_autorite
+          state: automatique
+        - wait_for_trigger:
+            - platform: template
+              value_template: >
+                {{ is_number(states('sensor.prise_deshumidificateur_power'))
+                   and states('switch.deshumidificateur') not in ['unknown', 'unavailable'] }}
+              for: "00:02:00"
+            - platform: template
+              value_template: >
+                {{ states('sensor.deshumidificateur_etat_commande') != 'off'
+                   or not is_state('input_select.deshumidificateur_titulaire_autorite', 'automatique') }}
+        - condition: template
+          value_template: >
+            {{ states('sensor.deshumidificateur_etat_commande') == 'off'
+               and is_state('input_select.deshumidificateur_titulaire_autorite', 'automatique') }}
+        # L'attente a pu durer : le besoin est réévalué, jamais supposé.
+        - action: script.deshumidificateur_converger_auto
+          response_variable: conv
+        - condition: template
+          value_template: >
+            {{ conv.decision == 'off'
+               and is_state('binary_sensor.deshumidificateur_actif', 'on') }}
+
     - action: script.set_deshumidificateur_state
       data:
         # Valeur EXÉCUTOIRE COURANTE relue (jamais un payload historique).
