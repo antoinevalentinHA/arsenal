@@ -18,7 +18,7 @@
 1. **Les réparations savent agir, mais ne savent pas toujours reprendre.** Presque tous les défauts ont la même forme : un événement unique (un passage à `on`, une fin de minuterie) arrive pendant qu'une garde est fausse ou que Home Assistant est arrêté. Il est perdu, et rien ne relit l'état ensuite.
 2. **Les réparations locales suffisent.** Aucun orchestrateur, moteur commun ni nouvelle couche n'a été nécessaire. Chaque correction ajoute une relecture de l'état courant dans l'automatisation qui possède déjà le sujet, sans nouvel identifiant.
 3. **La CI ne voyait pas ces défauts**, faute d'exécuter le YAML. Le banc d'essai proposé comble ce manque.
-4. **Six arbitrages comptent plus que les autres** (§4.1) : ces défauts peuvent laisser la maison dégradée sans limite de durée. Trois ont un correctif déjà essayé en annexe.
+4. **Six arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1).
 5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà en brouillon, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois.
 
 ---
@@ -75,6 +75,12 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
 6. **#945**, de préférence après #938 : conflit sur la seule ligne de version de `08_execution.md`, garder v1.7.
 7. **#941, seulement après #930** : sans elle, le pont de volets peut être coupé trop tôt. Conflit mécanique dans `pont_idiamant.md` : garder v1.4 et les deux lignes d'historique.
 8. **#931, #934, #937, #935**.
+9. **Les PR des arbitrages**, une fois celles dont elles dépendent fusionnées :
+   - **#948** après #932 ; **#952** après #940 ; **#953** après #928, #930 et #944 (garder v3.12 et toutes les lignes d'historique) ;
+   - **#951** et **#949**, de préférence déployées ensemble : #949 rabaisse la consigne quand le pont ne revient qu'après la fin du cycle. #949 a besoin de #936 pour couvrir un redémarrage pendant un cycle ;
+   - **#954**, indépendante.
+   - Quatre d'entre elles modifient les lignes C59, C60 et C61 du registre, voisines : #953, #949, #951 et #952. Garder tous les ajouts. Sur la ligne C60, #953 et #952 ajoutent chacune une phrase.
+10. **#950**, la règle des identifiants : documentation seule, à tout moment.
 
 **Déployer par petits lots, un jour ou deux entre chaque**, pour savoir à quelle correction attribuer un changement.
 
@@ -85,29 +91,40 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
 | 3 | #938, #945, #943 | scripts, automatisations |
 | 4 | #940, #941, #946 | minuteries, scripts, automatisations |
 | 5 | #931, #934, #937 | modèles, automatisations |
+| 6 | #948, #953, #954 | automatisations |
+| 7 | #951, #949 | scripts, **puis** automatisations, hors cycle ECS |
+| 8 | #952 | automatisations |
 
 Les préconditions de chaque PR s'appliquent à son lot.
 
 **Avant le lot 1**, lancer l'outil de #935 sur une sauvegarde récente. Ce premier bilan sert de référence ; le refaire après un mois. **Lire d'abord les clôtures à tort** : tant qu'il y en a, une même panne compte pour plusieurs, et la comparaison des autres chiffres trompe.
 
-**Compatibilité.** Les 19 PR ont été réunies à l'essai : 455 essais simulés sur 455 réussis, contrôles de la CI verts. Cinq conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (deux fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
+**Compatibilité.** Les 26 PR (#928 à #954, sauf ce rapport) ont été réunies à l'essai : 626 essais simulés sur 626 réussis, contrôles de la CI verts. Neuf conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (trois fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
 
 ---
 
 ## 4. Arbitrages demandés
 
-Aucun de ces sujets n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
+Les six sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
 
-### 4.1 À traiter en premier
+### 4.1 Tranchés le 2026-12-28
 
-| Sujet | Ce qui se passe aujourd'hui | Preuve | Décision demandée | Recommandation |
-|---|---|---|---|---|
-| **Campagne Internet** (prolonge ARB-8) | Internet tombe pendant une coupure secteur, ou l'accès est déjà `off` quand Home Assistant démarre : la campagne ne s'ouvre jamais. Une campagne en cours au moment d'un arrêt ou d'une coupure se fige : 0 cycle en 72 h, stations Netatmo et chaînes cloud inhibées. Si l'arrêt tombe dans les 10 s de coupure, la prise de la box reste éteinte. | simulée | Traiter ARB-8 comme une mise en conformité ? `20_execution_remediation_internet.md` exige déjà la reprise après stabilisation. | **Oui.** Ouvrir sur l'état et non sur le front ; reprendre une campagne figée en réarmant le délai prévu, sans recouper la box ; rallumer la prise si la campagne est ouverte et la prise éteinte. Correctif prêt en annexe C. |
-| **Zigbee2MQTT, pont hors ligne** (N1) | Pont déjà mort au démarrage : 0 relance, 0 alerte en 24 h. Tentative interrompue par un arrêt : jamais reprise. Erreur du superviseur : arrêt silencieux après un essai. | simulée | Corriger N1 maintenant, ou avec le lot 3b de C60 ? | **Maintenant**, si le conflit de fusion certain avec 3b est accepté. Correctif prêt en annexe A ; il ne touche ni N2, ni l'échelon E1, ni les gardes de convenance. |
-| **ECS, consigne haute hors cycle** (AR-10 de C59) | Pont chaudière absent au moment de rabaisser : la consigne reste à 55 ou 60 °C sans limite, sans alerte. En sortie de panne, le message affirme pourtant que l'ECS est revenue à 10 °C. | simulée | Ouvrir le sujet que AR-10 vous réserve ? | **Oui.** Donner au gardien `10250000000006` deux déclencheurs de plus, sans nouvel identifiant : fin de la panne secteur et retour du pont commandable. L'alerter après deux échecs. |
-| **Eau chaude, consigne crue appliquée** (D7 de C59) | Si le pont ne répond plus après une commande réussie, la consigne suivante est quand même déclarée `applied`. Résultat : cycle à vide d'une heure au plus, sans relance ni alerte. | simulée ; deux cas réels rapportés par C59 §13 | Donner le GO des Lots 1 et 2 de C59 ? | **Oui, ensemble, avec le mode N-2.** La correction seule supprimerait le rattrapage actuel par le boost. Première brique en annexe H. Ajouter à C59 le gardien `10250000000005`, qui a le même défaut. |
-| **Pont chaudière en panne** | Commande du chauffage et de l'ECS perdue pendant des heures : aucune notification, seule la tuile système change. | simulée | Alerter, et après combien de temps ? | **Oui, 30 min.** Étendre l'automatisation `10240000000019`, déjà persistante et réconciliée au démarrage. Pas de nouvel identifiant. |
-| **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. Le watchdog ne commande qu'une fois : si cet ordre se perd, la VMC reste arrêtée sans alerte. | simulée | Réappliquer au retour des relais ? A12 ne réserve que le retour de N2, mais l'intention est proche. | **Oui**, en respectant la durée minimale restante. Correctif prêt en annexe B. |
+Preuves simulées pour les six. Rien n'est fusionné ni déployé.
+
+| Sujet | Ce qui se passe sans correction | Décision du propriétaire | PR |
+|---|---|---|---|
+| **Campagne Internet** (prolonge ARB-8) | Internet tombe pendant une coupure secteur, ou l'accès est déjà `off` au démarrage : la campagne ne s'ouvre jamais. Une campagne interrompue se fige : 0 cycle en 72 h. Arrêt dans les 10 s de coupure : la prise de la box reste éteinte. | Mettre en conformité maintenant. Après une coupure de plus de 30 s, la box redémarre 10 min après le retour du courant. | **#948**, après #932 |
+| **Zigbee2MQTT, pont hors ligne** (N1) | Pont déjà mort au démarrage : 0 relance, 0 alerte en 24 h. Tentative interrompue par un arrêt : jamais reprise. | Corriger N1 maintenant, par exception à l'ordre des lots de C60. | **#953**, après #928, #930 et #944 |
+| **ECS, consigne haute hors cycle** (AR-10 de C59) | Pont chaudière absent au moment de rabaisser : la consigne reste à 55 ou 60 °C sans limite, sans alerte. | Réessayer à la fin de la panne et au retour du pont, **sans alerter**. Un échec durable reste invisible. Chantier **C61** ouvert. | **#949** |
+| **Eau chaude, commande perdue pendant un cycle** (D1, D2, D4 de C59) | Un retry existe déjà, mais il ne part pas quand la dernière réponse affichée est l'`applied` d'une commande précédente : l'armement en conclut qu'il n'y a rien à renvoyer. | Réparer ce retry par trois modifications. Les Lots 1 et 2 de C59 restent à décider. **À savoir** : un boost appliqué dont la réponse se perd est annulé par le renvoi ; le ballon finit jusqu'à 1 °C sous la cible. | **#951** |
+| **Pont chaudière en panne** | Commande du chauffage et de l'ECS perdue pendant des heures : aucune notification, seule la tuile système change. | Alerter après 30 min, sur mobile et en persistante. | **#954** |
+| **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. L'alerte persistante « Non conforme » s'affiche, mais rien ne corrige. Deux relais ouverts, donc VMC arrêtée : aucune alerte. | Réappliquer au retour des relais, par exception à A12, et signaler la VMC arrêtée. **Reste à décider** : si un seul relais n'obéit plus, watchdog et réapplication se répondent sans fin (environ 2 000 ordres par heure en simulation, déjà sur `main`), sans alerte ; et deux relais fermés en même temps restent sans alerte. | **#952**, après #940 |
+
+**Rectificatifs.** Trois points de la première version de ce tableau étaient faux ou incomplets :
+
+- **Eau chaude** : elle ne disait pas qu'un retry existe, et laissait croire qu'aucune réponse n'est rattachée à sa commande. Le script du pont vérifie bien le `request_id` ; seule la relecture dans `appliquer_consigne_confirmee.yaml` ne le fait pas (D7). D7 reste ouvert, et l'annexe H ne doit pas être livrée seule : le retry réparé dépend du comportement actuel.
+- **Pont chaudière** : elle proposait d'étendre `10240000000019`. Cette automatisation ne traite que le mode Confort. L'alerte a donc la sienne.
+- **VMC** : elle ne disait pas que l'alerte de non-conformité existe déjà.
 
 ### 4.2 Ensuite
 
@@ -160,6 +177,10 @@ Aucun de ces sujets n'est implémenté. Les annexes citées sont dans [`campagne
 | Après | Prochaine coupure secteur ou Internet | Chaque intégration absente doit être relancée au plus tard 10 min après la fin de l'épisode (#928, #929). |
 | Après | Prochain arrêt de Home Assistant de plus de 30 min | Aucun drapeau levé avec sa minuterie `idle` (#936, #939). |
 | Après | Prochain redémarrage électrique d'une station | L'historique de la prise doit montrer `off` puis `on`, et le message dire « redémarrée » (#941). |
+| Avant | Tableau de bord « ID Automatisations », préfixe `1012 - system` | Il doit proposer `10120000000036` ; sinon, ne pas déployer et recalculer (#954). |
+| Avant | Historique des deux gardes `binary_sensor.boiler_commandable_*_setpoint` sur plusieurs semaines | Compter les absences de plus de 30 min, donc les alertes à attendre (#954). |
+| Après | Dernier déclenchement de `10250000000030`, pendant sept jours | Aucun renvoi sans « ECS timeout » au journal (#951). |
+| Après | Prochaine absence des relais de VMC | Bonne vitesse dans la minute qui suit leur retour, ou à la fin de la durée minimale (#952). |
 | Après | Couper 15 min la remontée du NAS Imprimerie | Une notification, puis le retour à `ok` (#931). |
 
 ---

@@ -1,6 +1,6 @@
-# Campagne d'autoguérison — correctifs en attente d'arbitrage
+# Campagne d'autoguérison — correctifs soumis à arbitrage
 
-> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation, **appliqués nulle part**. Chacun attend une décision de l'opérateur. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
+> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B et C ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part et attendent une décision de l'opérateur. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
 > Rapport : [`campagne_autoguerison_20261227.md`](campagne_autoguerison_20261227.md) · Index audits : [`../../index.md`](../../index.md)
 
 Chaque extrait s'applique avec `git apply` sur l'arbre qui réunit les PR de la campagne (base `94635b0b`).
@@ -8,6 +8,8 @@ Chaque extrait s'applique avec `git apply` sur l'arbre qui réunit les PR de la 
 ---
 
 ## Annexe A — Zigbee2MQTT, pont hors ligne
+
+> **Accepté le 2026-12-28 : #953.** Le YAML livré diffère de cet extrait : seul un retour tenu 2 min clôt l'épisode. Ici, un pont qui revenait brièvement remettait le compteur à zéro et dépassait les cinq relances.
 
 **Décision demandée** : corriger maintenant l'axe N1, sans attendre le lot 3b de C60. Le conflit de fusion avec ce lot est certain. Le correctif ne touche ni N2, ni l'échelon E1, ni les gardes de convenance ; il n'ajoute pas l'inhibition pendant une coupure secteur (invariant 8), que le lot 3b prévoit.
 
@@ -167,6 +169,8 @@ index 57d12d7b..2697323d 100644
 
 ## Annexe B — VMC, décision perdue pendant l'absence des relais
 
+> **Accepté le 2026-12-28 : #952.** La PR ajoute l'alerte pour deux relais ouverts, qui manque ici.
+
 **Décision demandée** : réappliquer la décision courante quand les relais redeviennent disponibles. L'arbitrage A12 de C60 ne réserve que le retour de N2, mais son intention est proche.
 
 | Cas, sur 24 h simulées | Aujourd'hui | Avec le correctif |
@@ -221,6 +225,8 @@ index e32cafb3..af67cc1c 100755
 ---
 
 ## Annexe C — Campagne de remise en route d'Internet
+
+> **Accepté le 2026-12-28 : #948.** YAML identique.
 
 **Décision demandée** : traiter ARB-8 comme une mise en conformité. Aucun nouvel identifiant.
 
@@ -767,6 +773,8 @@ diff --git a/11_automations/ecs/inertie/gel.yaml b/11_automations/ecs/inertie/ge
 ---
 
 ## Annexe H — Eau chaude, réponse passée prise pour une confirmation
+
+> **Toujours en attente.** #951 répare le retry existant sans toucher à ce point, et dépend du comportement actuel : ne pas livrer cet extrait sans les Lots 1 et 2.
 
 **Décision demandée** : le GO des Lots 1 et 2 de C59, ensemble, avec le mode N-2. Ce correctif en est la première brique : il répond au défaut D7 (A-AC-1, A-CF-2).
 
