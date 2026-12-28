@@ -775,6 +775,130 @@ def violations_champs(doc, appels, texte_source=""):
     return sorted(set(problemes))
 
 
+# R20-reset — un retour constaté referme toujours l'épisode (R-RECOV-2). Le
+# script de production est REJOUÉ avec les données réelles de chaque appel
+# `op: reset` : un contrôle textuel ne verrait pas qu'une garde destinée aux
+# tentatives arrête aussi le reset des chaînes qui ne transmettent pas ses champs.
+MONDES_RESET = ("on", "off", "unavailable")
+
+
+class _EtatsHA:
+    """`states` d'un template HA : toute entité vaut `valeur`, contexte de l'appelant."""
+
+    def __init__(self, valeur, contexte):
+        self.valeur = valeur
+        self.objet = type("Etat", (), {"state": valeur, "context": contexte})()
+
+    def __call__(self, _entite, *_a):
+        return self.valeur
+
+    def __getitem__(self, _entite):
+        return self.objet
+
+
+def _rejouer_canon(sequence, donnees, valeur):
+    """Exécute la séquence jusqu'au premier arrêt. Retourne (services appelés, motif d'arrêt)."""
+    contexte = type("Contexte", (), {"id": "ctx"})()
+    env = _environnement_jinja()
+    ctx = dict(donnees, context=contexte, states=_EtatsHA(valeur, contexte),
+               is_state=lambda _e, v: v == valeur)
+    effets = []
+
+    def rendre(g):
+        return _natif(env.from_string(g).render(**ctx)) if isinstance(g, str) else g
+
+    def vrai(cond):
+        if isinstance(cond, list):
+            return all(vrai(c) for c in cond)
+        if isinstance(cond, dict):
+            if cond.get("condition") != "template":
+                raise ValueError(f"condition non rejouable : {cond.get('condition')}")
+            cond = cond.get("value_template")
+        return rendre(cond) is True
+
+    def jouer(etapes):
+        for e in etapes or []:
+            if "stop" in e:
+                return str(e["stop"])
+            motif = None
+            if "variables" in e:
+                for nom, g in e["variables"].items():
+                    ctx[nom] = rendre(g)
+            elif "if" in e:
+                motif = jouer(e.get("then") if vrai(e["if"]) else e.get("else"))
+            elif "choose" in e:
+                branche = next((b.get("sequence") for b in e["choose"] if vrai(b["conditions"])),
+                               e.get("default"))
+                motif = jouer(branche)
+            elif "condition" in e:
+                motif = None if vrai(e) else "condition non remplie"
+            elif _service(e):
+                cible = dict(e.get("target") or {}, **(e.get("data") or {}))
+                effets.append((_service(e), rendre(cible.get("entity_id")), rendre(cible.get("value"))))
+            else:
+                motif = "étape hors reset atteinte"
+            if motif is not None:
+                return motif
+        return None
+
+    return effets, jouer(sequence)
+
+
+def violations_reset(doc, appels):
+    """R20-reset : chaque appel `op: reset` remet le compteur à zéro et arrête le timer."""
+    script = (doc or {}).get("resilience_integration_recover") if isinstance(doc, dict) else None
+    if not isinstance(script, dict):
+        return ["script canon introuvable ou illisible"]
+    resets = [a for a in appels if a.get("op") == "reset"]
+    if not resets:
+        return ["aucun appel op: reset"]
+    problemes = set()
+    for donnees in resets:
+        attendus = {("input_number.set_value", donnees.get("attempts_entity"), 0),
+                    ("timer.cancel", donnees.get("backoff_timer"), None)}
+        for valeur in MONDES_RESET:
+            try:
+                effets, motif = _rejouer_canon(script.get("sequence", []), donnees, valeur)
+            except ValueError as err:
+                effets, motif = [], str(err)
+            if not attendus <= set(effets):
+                problemes.add(f"{donnees.get('notify_title_prefix')} : op reset sans remise à zéro "
+                              f"du compteur ni arrêt du timer (« {motif} »)")
+    return sorted(problemes)
+
+
+# R22-retour — sur une chaîne sans axe fraîcheur, le retour OK lit les membres du
+# groupe (R-RECOV-2). Le binaire d'indisponibilité ne repasse à `on` qu'après sa
+# propre temporisation : seul, il laisse un retour d'une seconde refermer
+# l'épisode. Le gabarit réel est rendu, un contrôle textuel ne suffirait pas.
+def violations_retour(doc, retour_ok, recovery, groupe, membres):
+    """R22-retour : sans membre qui répond, jamais de retour ; un seul membre suffit."""
+    entite, _bloc = _entite_par_id(doc, "binary_sensor", retour_ok)
+    if entite is None:
+        return [f"{retour_ok} introuvable"]
+    if len(membres) < 2:
+        return [f"{groupe} : groupe source illisible ou trop court"]
+    problemes = []
+    if not entite.get("delay_on"):
+        problemes.append("aucune temporisation (`delay_on`)")
+
+    def retour(etats):
+        def lire(e):
+            return "on" if e == recovery else etats.get(e, "off")
+        env = _environnement_jinja()
+        env.globals.update(
+            states=lire, is_state=lambda e, v: lire(e) == v,
+            expand=lambda g: [type("Etat", (), {"state": v})() for v in etats.values()] if g == groupe else [])
+        return _natif(env.from_string(str(entite.get("state", ""))).render()) is True
+
+    for absent in ("unavailable", "unknown"):
+        if retour(dict.fromkeys(membres, absent)):
+            problemes.append(f"prononcé alors que tous les membres sont `{absent}`")
+    if not retour({**dict.fromkeys(membres, "unavailable"), membres[-1]: "1"}):
+        problemes.append("refusé alors qu'un membre répond et que les axes sont au vert")
+    return problemes
+
+
 def domaines_attendus_ancrage():
     """Les dictionnaires `domaines_attendus` de ancrage.yaml (bloc state et attribut detail)."""
     if not FILE_ANCRAGE.exists():
@@ -1119,6 +1243,18 @@ def evaluate(integ, ctx):
         else:
             record(nom, "R22", FAIL,
                    f"{m_ok.get('entity_id')} ne vérifie pas {m_indispo.get('entity_id')} == off (§3)")
+
+    # ---------- R22-retour : retour constaté à l'instant, chaînes sans fraîcheur ----------
+    if autom_obj is not None and any(a.get("axe_fraicheur") is False for a in recover_calls(autom_obj)):
+        groupe = str(maillon("groupe_source").get("entity_id"))
+        viol = violations_retour(load_yaml(FILE_ETAT), m_ok.get("entity_id"),
+                                 maillon("binaire_recovery").get("entity_id"),
+                                 groupe, membres_groupe(short_id(groupe)))
+        if viol:
+            record(nom, "R22-retour", FAIL, f"{m_ok.get('entity_id')} : " + " ; ".join(viol))
+        else:
+            record(nom, "R22-retour", PASS,
+                   "retour OK exigeant un membre qui répond pendant toute la temporisation")
 
     # ---------- R15 : aucune entite derivee dans le perimetre ----------
     # R-ANCRAGE-2 (contrat §12.3). Volet STATIQUEMENT decidable : une entite
@@ -2057,6 +2193,14 @@ def main():
                f"champs non transmis par tous les {len(appels_chaines)} appels "
                f"toujours lus sous | default(")
 
+    viol_reset = violations_reset(load_yaml(FILE_SCRIPT_CANON), appels_chaines)
+    if viol_reset:
+        record("Action canon", "R20-reset", FAIL, " ; ".join(viol_reset))
+    else:
+        record("Action canon", "R20-reset", PASS,
+               f"{sum(1 for a in appels_chaines if a.get('op') == 'reset')} appels op: reset rejoués : "
+               f"compteur remis à zéro et timer arrêté, quel que soit l'état des gardes (R-RECOV-2)")
+
     autorises = {FILE_SCRIPT_CANON.relative_to(ROOT).as_posix()}
     autorises |= {i["automation"]["fichier"] for i in chaines}
     hors = references_canon_hors_chaines(autorises)
@@ -2349,6 +2493,47 @@ def selftest():
         "selftest R20-champs: faux positif hors expression ou dans un littéral"
     assert violations_champs(script_x("{{ x | float(1) }}"), [{"op": "a", "x": 1}]) == [], \
         "selftest R20-champs: faux positif sur champ transmis par tous les appels"
+
+    # ── R20-reset — une garde de tentative ne doit jamais arrêter un reset ──
+    def script_reset(garde, compteur="{{ attempts_entity }}"):
+        return {"resilience_integration_recover": {"sequence": [
+            {"variables": {"fraicheur": "{{ (axe_fraicheur | default(true)) | bool }}"}},
+            {"choose": [{"conditions": [{"condition": "template", "value_template": garde}],
+                         "sequence": [{"stop": "garde"}]}]},
+            {"choose": [{"conditions": "{{ op == 'reset' }}", "sequence": [
+                {"service": "timer.cancel", "target": {"entity_id": "{{ backoff_timer }}"}},
+                {"service": "input_number.set_value", "target": {"entity_id": compteur},
+                 "data": {"value": 0}},
+                {"stop": "reset"}]}]}]}}
+    appel_reset = [{"op": "reset", "axe_fraicheur": False, "notify_title_prefix": "X",
+                    "attempts_entity": "input_number.x", "backoff_timer": "timer.x"}]
+    assert violations_reset(script_reset("{{ op in ['attempt', 'reprise'] and not fraicheur }}"),
+                            appel_reset) == [], "selftest R20-reset: faux positif"
+    for nom, doc in {
+        "garde d'axes arrêtant le reset": script_reset("{{ not fraicheur }}"),
+        "garde secteur arrêtant le reset": script_reset("{{ is_state('binary_sensor.p', 'on') }}"),
+        "autre compteur remis à zéro": script_reset("{{ false }}", compteur="input_number.autre"),
+    }.items():
+        assert violations_reset(doc, appel_reset), f"selftest R20-reset: « {nom} » non détecté"
+
+    # ── R22-retour — un binaire temporisé ne prouve pas la présence à l'instant ──
+    def retour_x(lecture, delai="00:02:00"):
+        return [{"binary_sensor": [{"unique_id": "ok_x", "delay_on": delai, "state":
+                 "{{ is_state('binary_sensor.rec_x', 'on')" + lecture
+                 + " and is_state('binary_sensor.indispo_x', 'off') }}"}]}]
+    presents = " and expand('group.x') | rejectattr('state', 'in', {}) | list | count {}"
+    cible_x = ("binary_sensor.ok_x", "binary_sensor.rec_x", "group.x", ["sensor.a", "sensor.b"])
+    absents = "['unknown', 'unavailable']"
+    assert violations_retour(retour_x(presents.format(absents, "> 0")), *cible_x) == [], \
+        "selftest R22-retour: faux positif"
+    for nom, doc in {
+        "binaire temporisé seul": retour_x(""),
+        "état `unknown` compté présent": retour_x(presents.format("['unavailable']", "> 0")),
+        "tous les membres exigés": retour_x(presents.format(absents, "== 2")),
+        "autre groupe lu": retour_x(presents.format(absents, "> 0").replace("group.x", "group.y")),
+        "temporisation absente": retour_x(presents.format(absents, "> 0"), delai=None),
+    }.items():
+        assert violations_retour(doc, *cible_x), f"selftest R22-retour: « {nom} » non détecté"
 
     # ── R21 — axe N2 : mutations sur les gabarits de production ──
     import copy

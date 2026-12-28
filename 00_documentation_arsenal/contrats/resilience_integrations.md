@@ -1,7 +1,7 @@
 # ARSENAL — Contrat de résilience des intégrations
 
 **Composant :** `arsenal-ha`
-**Version :** v3.9
+**Version :** v3.10
 **Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée) ; pour Zigbee2MQTT, communication effective avec le pont (§7.1).
 **Maille de couverture :** l'**entrée de configuration** (*config entry*) — voir §12.
 **Mode d'application :** report-only — voir §10 et le registre.
@@ -102,6 +102,8 @@ périmètre parfaitement sain**.
 > d'incident **et** de la condition de succès. Le script exige alors au moins un
 > axe de substitution (`unavail_entity` ou `fail_entity`) : sans lui, la condition
 > de succès serait vide et le script conclurait au retour sans rien constater.
+> Cette exigence ne porte que sur les tentatives (`attempt`, `reprise`). Un
+> `reset` ne lit aucun axe : le retour est déjà constaté par l'appelant.
 > Neutraliser l'axe par un seuil sentinelle est **interdit** — c'est un
 > contournement, pas une déclaration.
 
@@ -139,6 +141,21 @@ l'épisode, elles ne le referment pas.
 >
 > Le réarmement **DOIT** être notifié : le blocage l'ayant été (invariant 9), sa
 > levée est une information de même nature.
+>
+> **Aucune garde n'arrête un `reset`**, hors refus d'un appel mal formé ou non
+> authentifié (R-RECOV-7). Un retour constaté mais refusé laisse le compteur
+> ouvert : les incidents suivants, même distincts et espacés, s'y ajoutent
+> jusqu'au plafond.
+>
+> **Un retour trop bref n'est pas un retour constaté.** Sur une chaîne à
+> `axe_fraicheur: false`, le binaire « retour OK » exige qu'au moins un membre
+> du groupe source réponde, sans interruption, pendant toute sa temporisation.
+> Lire le seul binaire d'indisponibilité ne suffit pas : sa temporisation est
+> plus longue, il reste donc à `off` après une nouvelle disparition. L'épisode
+> se refermerait équipement absent, avec un budget neuf à chaque clignotement.
+>
+> Une limite connue : sur toutes les chaînes, un retour pendant l'attente qui
+> suit un rechargement (3 minutes) vaut succès de la tentative, même s'il est bref.
 
 > **R-RECOV-3.** La fermeture d'un épisode ayant comporté au moins une tentative
 > infructueuse **DOIT** être notifiée. Un épisode ouvert par une notification
@@ -438,6 +455,10 @@ Le registre type chaque maillon par un statut fermé : `present`, `absent_non_co
 La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible dans le runtime ; rechargement par `entry_id` dans une boucle aux erreurs isolées ; pas de `mode: single` ni d'auto-appel ; `max` suffisant pour toutes les chaînes ; garde d'appelant en première étape ; décision sans lecture du plan, du résultat technique ni de l'observation ; journal sans `entity_id` ; reprise câblée ; tentative inhibée reportée sous bail, après le plafond et la confirmation de l'incident (R-RECOV-8, v3.9) ; tout champ du script que l'un au moins des appels ne transmet pas, lu sous `| default(` avant tout autre filtre (R20-champs) ; et, par chaîne, appelant transmis, compteur et timer propres, domaine attendu égal au registre, périmètre plat, script canon cité par les seules chaînes. Son `--selftest` prouve par mutation que chaque contrôle détecte l'écart qu'il vise.
 
 Le contrat s'applique en **mode report-only** : les écarts connus inscrits au registre n'échouent pas la CI ; tout écart **nouveau ou non documenté** échoue dès `STRICT_ON_NEW=1`.  La résorption d'une dette se traduit par la suppression de sa ligne d'exception au registre.
+
+Le contrôle **R20-reset** (v3.10) rejoue le script canon avec les données de chaque appel `op: reset` : compteur remis à zéro et timer arrêté, quel que soit l'état des gardes (R-RECOV-2).
+
+Le contrôle **R22-retour** (v3.10) rend le binaire « retour OK » réel des chaînes à `axe_fraicheur: false` : jamais de retour si aucun membre du groupe ne répond, un seul membre suffit, temporisation présente (R-RECOV-2).
 
 ### 10.1 Dette de migration vers la maille « entrée » (v2.0)
 
@@ -1079,6 +1100,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
+- **v3.10** — **Un retour constaté referme l'épisode sur toutes les chaînes.** La garde de cohérence des axes, introduite avec `axe_fraicheur: false` (v2.3), arrêtait aussi `op: reset`. SwitchBot BLE et le pont iDiamant, seules chaînes concernées, ne remettaient leur compteur à zéro que si le retour survenait dans le délai d'attente d'une tentative. Le reset étant désormais accepté, le retour OK de ces deux chaînes exige aussi qu'un membre réponde pendant toute la temporisation : un retour d'une seconde ne referme plus rien. R-RECOV-2 et R-AXE1-3 précisés, contrôles **R20-reset** et **R22-retour** ajoutés. Aucun seuil, délai ni plafond ne change.
 - **v3.9** — **Report d'une tentative inhibée** (chantier C56). Ajout de **R-RECOV-8** : une garde d'inhibition (panne secteur, WAN) arme le timer de backoff de la chaîne au lieu d'arrêter la tentative sans suite ; §2, invariants 8 et 11, §11.4 et R20 alignés. Les bornes ne changent pas : même backoff, même plafond, aucune action sous garde. La chaîne Zigbee2MQTT, hors script canon, n'est pas concernée (R-Z2M-8, chantier C60).
 - **v3.8** — **Observation N2 : précisions et moyen d'essai** (chantier C60, lot 3a). R-Z2M-3 : la notion de **sonde concluante** comble un manque normatif de la v3.6 (aucun état n'était défini après un échec isolé suivant une réponse corrélée) : un échec isolé ne change pas l'état, `indeterminee` n'est atteint que par forçage. **R-Z2M-3 bis** : l'état N2 est enregistré au recorder, avec des attributs à faible fréquence de changement seulement ; les informations écrites à chaque sonde (dernière réponse, horodatage de la dernière réponse corrélée) sont portées par des entités non enregistrées. **R-Z2M-11** (§7.1.7) : moyen d'essai unique (transaction volontairement non corrélée), non persistant, expirant à 8 min, sans réarmement automatique, qualifié dans les journaux, sans aucune dérogation aux gardes et aux bornes ; l'écho de la transaction non corrélée distingue un échec simulé d'un échec réel, si bien que la fin de la simulation n'est jamais confondue avec la fin d'un incident ; la sûreté repose sur la borne, l'absence de réarmement et des bornes indépendantes de la cause, la garantie temporelle (un essai oublié produit au plus un épisode simulé) ne valant que si la communication réelle fonctionne. R-Z2M-10 : les échecs simulés sont journalisés comme tels. Runtime livré avec cette version : couche observation seule (sonde, état N2, journal, moyen d'essai, carte de diagnostic) ; la chaîne `10120000000010` reste conforme à son seul axe N1 jusqu'au lot 3b.
 - **v3.7** — **Cohérence avec les contrats de domaine** (chantier C60, lot 2 ; contrat bouclage v2.4.0). R-Z2M-9 : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee` (N2 étant forcé à `indeterminee` au démarrage, R-Z2M-3, la condition `verifiee` sur `systeme_stable` était inopérante) ; une resynchronisation post-démarrage préexistante et idempotente reste admise sans condition sur N2. Le contrat de domaine peut borner dans le temps le rattrapage sur `automation_reloaded` ; la borne est un compromis, non une garantie de rattrapage exhaustif. Une conformité constatée sans commande émise ne démontre pas la commandabilité (N3). Aucun changement de runtime.
@@ -1105,4 +1127,4 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ---
 
-*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.9*
+*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.10*
