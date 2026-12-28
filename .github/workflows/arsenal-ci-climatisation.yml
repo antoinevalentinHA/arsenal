@@ -7,7 +7,8 @@ name: "Arsenal CI — Climatisation (oracle politique d'absence COOL)"
 # dérive du runtime hors du contrat 15 échoue le job.
 #
 # Porte aussi le déclenchement des tests arsenal_ci des autres domaines rendus
-# depuis le runtime (présence, BSSID, ECS, déshumidificateur).
+# depuis le runtime (présence, BSSID, ECS, déshumidificateur), et les essais de
+# l'outil hors ligne tools/autonomie.
 #
 # Orchestrateur (n'appelle aucun scripts/arsenal_contracts/check_*.py) — cf.
 # 00_documentation_arsenal/audits/REGISTRE_COUVERTURE_VERIFICATION.md §3.
@@ -33,6 +34,12 @@ on:
       - "10_scripts/deshumidificateur/**"
       - "11_automations/deshumidificateur/**"
       - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
+      # Bilan d'autonomie : l'outil, et les fichiers que son catalogue recopie.
+      - "tools/autonomie/**"
+      - "11_automations/system/reload_integrations/**"
+      - "10_scripts/system/resilience_integration_recover.yaml"
+      - "scripts/arsenal_contracts/resilience_integrations_registre.yaml"
+      - "recorder.yaml"
       - ".github/workflows/arsenal-ci-climatisation.yml"
   pull_request:
     paths:
@@ -51,6 +58,12 @@ on:
       - "10_scripts/deshumidificateur/**"
       - "11_automations/deshumidificateur/**"
       - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
+      # Bilan d'autonomie : l'outil, et les fichiers que son catalogue recopie.
+      - "tools/autonomie/**"
+      - "11_automations/system/reload_integrations/**"
+      - "10_scripts/system/resilience_integration_recover.yaml"
+      - "scripts/arsenal_contracts/resilience_integrations_registre.yaml"
+      - "recorder.yaml"
       - ".github/workflows/arsenal-ci-climatisation.yml"
 
 permissions:
@@ -79,3 +92,6 @@ jobs:
 
       - name: Suite arsenal_ci (oracle structurel + gate live runtime)
         run: PYTHONPATH=tools python -m pytest tools/arsenal_ci/tests/ -q
+
+      - name: Bilan d'autonomie (outil hors ligne et accord de son catalogue)
+        run: python -m pytest tools/autonomie/tests/ -q

@@ -209,6 +209,11 @@ Un filet anti-zombie **indépendant** de la température reste admissible **s'il
 possède sa propre autorité contractuelle**. La **machine à états du verrou** n'est
 **pas** définie ici.
 
+C'est le cas du filet porté par la même automation pour un watchdog arrivé à
+échéance pendant un arrêt de Home Assistant : son autorité est
+[`06_temps_timers_watchdogs.md`](06_temps_timers_watchdogs.md) §4.3. Il ne lit
+aucune température.
+
 ---
 
 ## 9. Limites assumées

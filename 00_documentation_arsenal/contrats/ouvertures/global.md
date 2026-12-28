@@ -256,6 +256,24 @@ Toute temporisation :
 - est levée explicitement,
 - est immédiatement réversible.
 
+### Reprise après un redémarrage
+
+Au démarrage de Home Assistant, les marqueurs de grâce échue sont remis à `off`
+(§5.2), et une fenêtre restée ouverte ne produit aucun passage `off → on`.
+
+Au passage de `input_boolean.systeme_stable` à `on`, une grâce **complète** est
+relancée pour le séjour et pour la chambre parents si :
+
+- la fenêtre est ouverte,
+- son timer de grâce est `idle`,
+- son marqueur de grâce échue est `off`.
+
+L'état `idle` n'est pas lu comme une fin de grâce (§3.1). L'ouverture n'est de
+nouveau qualifiée qu'après `timer.finished`. Jusque-là, elle ne l'est pas.
+
+Évolution demandée par le propriétaire le 2026-12-28 (§9). Aucune notification
+n'est émise.
+
 
 ---
 
