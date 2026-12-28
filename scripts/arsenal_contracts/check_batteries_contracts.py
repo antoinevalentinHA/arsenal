@@ -8,6 +8,8 @@ import sys
 import re
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 ERRORS = []
 
@@ -424,6 +426,58 @@ def test_valeurs_decimales_prises_en_compte() -> None:
     ok("T22 — états décimaux pris en compte par les deux capteurs")
 
 
+def violations_rappel_quotidien(automatisation: dict) -> list[str]:
+    """Écarts d'une automatisation de notification à la règle « au moins une fois par jour »."""
+    declencheurs = automatisation.get("trigger") or []
+    plateformes = [t.get("platform") for t in declencheurs]
+    violations = []
+    if not any(
+        t.get("platform") == "state" and t.get("entity_id") == "sensor.batteries_faibles"
+        for t in declencheurs
+    ):
+        violations.append("déclencheur sur variation de sensor.batteries_faibles absent")
+    heures = [str(t.get("at")) for t in declencheurs if t.get("platform") == "time"]
+    if len(heures) != 1:
+        violations.append(f"un rappel quotidien à heure fixe attendu, {len(heures)} trouvé(s)")
+    elif not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?", heures[0]) \
+            or heures[0].startswith("00:00"):
+        violations.append(f"heure de rappel '{heures[0]}' invalide ou avant la levée du verrou")
+    if "time_pattern" in plateformes:
+        violations.append("scrutation périodique interdite")
+
+    conditions = automatisation.get("condition") or []
+    if not any(
+        c.get("condition") == "numeric_state" and c.get("above") == 0
+        and c.get("entity_id") == "sensor.batteries_faibles" for c in conditions
+    ):
+        violations.append("condition « compteur > 0 » absente")
+    if not any(
+        c.get("condition") == "state" and c.get("state") == "off"
+        and c.get("entity_id") == "input_boolean.batteries_notifiees" for c in conditions
+    ):
+        violations.append("condition « verrou journalier levé » absente")
+    return violations
+
+
+def test_rappel_quotidien() -> None:
+    """
+    T23 — Une anomalie persistante est notifiée au moins une fois par jour.
+    Contrat §Discipline temporelle et §Orchestration. Un compteur constant ne
+    produit aucun événement : la seule variation du capteur ne suffit pas.
+    Scope : 11_automations/system/batteries/notification.yaml
+    """
+    automatisation = next(
+        (a for a in yaml.safe_load(read(FILE_NOTIF_AUTO)) or []
+         if str(a.get("id")) == "10120000000001"),
+        {},
+    )
+    violations = violations_rappel_quotidien(automatisation)
+    for v in violations:
+        error(f"T23: {v}")
+    if not violations:
+        ok("T23 — anomalie persistante rappelée chaque jour, une seule fois")
+
+
 # ──────────────────────────────────────────────────────────────
 # Exécution
 # ──────────────────────────────────────────────────────────────
@@ -451,6 +505,7 @@ TESTS = [
     test_reset_automation_triggered_at_midnight,
     test_reset_automation_no_notification,
     test_valeurs_decimales_prises_en_compte,
+    test_rappel_quotidien,
 ]
 
 if __name__ == "__main__":

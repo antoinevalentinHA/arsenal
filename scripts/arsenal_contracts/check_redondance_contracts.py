@@ -2,11 +2,16 @@
 """
 Arsenal — Vérification contractuelle : Réconciliation des capteurs de contact (redondance)
 Contrat (source normative) : 00_documentation_arsenal/contrats/ouvertures/redondance.md
+
+T11 couvre aussi la reprise des grâces de fenêtre après un redémarrage :
+00_documentation_arsenal/contrats/ouvertures/global.md §3.3
 """
 
 import sys
 import re
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ERRORS = []
@@ -196,6 +201,49 @@ def test_t10_ecriture_input_text_hors_perimetre() -> None:
     ok("T10 — aucune écriture input_text contact_reconciliation hors reconciliation_redondance/")
 
 
+# (contact, timer de grâce, marqueur de grâce échue, script de démarrage)
+GRACES_FENETRE = [
+    ("binary_sensor.contact_sejour", "timer.fenetre_sejour_ouverte_grace",
+     "input_boolean.sejour_grace_echue", "script.timer_ouverture_sejour_start"),
+    ("binary_sensor.contact_chambre_parents", "timer.fenetre_chambre_parents_grace",
+     "input_boolean.chambre_parents_grace_echue", "script.timer_ouverture_chambre_parents_start"),
+]
+
+
+def _etats_exiges(conditions) -> set:
+    """Couples (entité, état) des conditions d'état, à toute profondeur."""
+    trouves = set()
+    for c in conditions or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("condition") == "state":
+            trouves.add((c.get("entity_id"), c.get("state")))
+        trouves |= _etats_exiges(c.get("conditions"))
+    return trouves
+
+
+def test_t11_grace_reprise_apres_redemarrage() -> None:
+    """T11 — Une grâce de fenêtre est relancée à la stabilisation du système"""
+    automatisations = []
+    for p in yaml_files(ROOT / "11_automations" / "ouvertures"):
+        automatisations += [a for a in yaml.safe_load(read(p)) or [] if isinstance(a, dict)]
+    for contact, timer, marqueur, script in GRACES_FENETRE:
+        exiges = {(contact, "on"), (timer, "idle"), (marqueur, "off")}
+        if not any(
+            any(d.get("entity_id") == "input_boolean.systeme_stable" and d.get("to") == "on"
+                for d in a.get("trigger") or [])
+            and any(script in (x.get("action"), x.get("service")) for x in a.get("action") or [])
+            and exiges <= _etats_exiges(a.get("condition"))
+            for a in automatisations
+        ):
+            error(
+                f"T11: {timer} n'est pas relancé au passage de systeme_stable à on "
+                f"({contact} on, timer idle, {marqueur} off) : une fenêtre restée ouverte "
+                "pendant un redémarrage n'est plus jamais qualifiée (global.md §3.3)"
+            )
+    ok("T11 — grâces de fenêtre reprises après un redémarrage")
+
+
 # ──────────────────────────────────────────────────────────────
 # Exécution
 # ──────────────────────────────────────────────────────────────
@@ -211,6 +259,7 @@ TESTS = [
     test_t8_inhibited_encode,
     test_t9_lever_inhibition,
     test_t10_ecriture_input_text_hors_perimetre,
+    test_t11_grace_reprise_apres_redemarrage,
 ]
 
 if __name__ == "__main__":

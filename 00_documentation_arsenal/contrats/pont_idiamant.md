@@ -1,6 +1,6 @@
 # Contrat — Pont iDiamant (volets) : supervision et remédiation
 
-**Arsenal** · Couche domaine · v1.2 — 2026-08-24
+**Arsenal** · Couche domaine · v1.5 — 2026-12-28
 
 ---
 
@@ -114,6 +114,12 @@ L'escalade comporte **deux échelons et un seul palier de franchissement**.
 > conception (« un seul script, zéro duplication ») ; son nom est historique et
 > ne restreint pas son périmètre. Aucun second script de power-cycle ne doit
 > être créé.
+>
+> Le script s'exécute en file, et un power-cycle n'est annoncé que s'il est
+> constaté. Le seul ordre de **rallumage** est répété tant que la prise n'est pas
+> vue à `on`, cinq fois au plus : ce n'est pas un second tir, la prise n'est jamais
+> recoupée (R-PONT-4). Règles communes :
+> [`homekit_diagnostic.md`](homekit_diagnostic.md) §9.1 (v1.7).
 
 ---
 
@@ -125,6 +131,7 @@ L'échelon 2 n'est exécuté que si **toutes** ces conditions sont réunies.
 |---|---|
 | `input_boolean.systeme_stable = on` | Un incident observé pendant l'instabilité post-démarrage est un artefact d'initialisation, pas une panne. |
 | `binary_sensor.panne_secteur_en_cours = off` | `switch.prise_palier` est en **secteur direct, non secourue**. Pendant une coupure, l'indisponibilité du pont est un **KO attendu** et la prise n'est de toute façon pas commandable. Couper puis rallumer serait futile. |
+| `switch.prise_palier` commandable (ni `unknown`, ni `unavailable`), dans le même état depuis **10 minutes** | Le script partagé refuse d'agir sur une prise indisponible : tirer à ce moment consommerait l'épisode sans aucune coupure. Une prise qui vient de revenir peut avoir manqué de courant, et le pont avec elle : il redémarre déjà (§5.2). |
 | **Incident encore constaté** | Le palier peut être franchi alors que le pont vient de revenir. Couper l'alimentation d'un équipement sain est une régression. L'action exige donc que l'indisponibilité franche **ou** l'échec de configuration soit toujours actif au moment d'agir. |
 
 ### 5.1 Garde explicitement écartée — accès externe
@@ -141,12 +148,49 @@ L'échelon 2 n'est exécuté que si **toutes** ces conditions sont réunies.
 > Cette exclusion est **délibérée et opposable** : elle doit survivre à toute
 > relecture qui chercherait à « aligner » les deux politiques.
 
+### 5.2 Garde fausse au franchissement — tir différé
+
+> **R-PONT-11 (opposable).** Une garde fausse au franchissement du palier
+> **diffère** le tir, elle ne l'annule pas. Le palier n'est franchi qu'une fois
+> par épisode (R-PONT-4) : un tir écarté à cet instant serait perdu jusqu'à
+> l'épisode suivant.
+>
+> Le tir part dès que toutes les gardes sont vraies. L'attente prend fin, sans
+> tir, dans trois cas :
+> - **retour constaté** : le compteur est revenu à zéro ;
+> - **plafond atteint** : le compteur est à 5, l'épisode se termine (R-PONT-4) ;
+> - **24 heures** écoulées.
+>
+> Le tir reste **unique** : l'attente appartient à l'exécution ouverte par le
+> franchissement, aucun déclencheur supplémentaire n'est ajouté. La levée d'une
+> garde ne peut donc pas produire un second tir.
+>
+> **Prise revenue : 10 minutes d'attente.** Une prise muette faute de courant a
+> privé le pont de courant aussi : il redémarre avec elle, et le couper n'a plus
+> d'objet. Le délai vaut deux périodes d'observation de l'axe 3 (§8.1, 5 minutes
+> chacune) : la première laisse le pont revenir (environ une minute, §7) et
+> l'entrée se recharger, la seconde laisse l'axe 3 le constater. Toutes les
+> gardes, dont « incident encore constaté », sont relues ensemble à l'issue de
+> ce délai : un pont revenu n'est pas coupé.
+
+Deux situations atteignent ce différé avec la chaîne réelle : la prise est
+indisponible sur le réseau Zigbee, ou l'état du secteur est indéterminé
+(`panne_secteur_en_cours` à `unavailable`). Dans les deux cas, les rechargements
+continuent et le plafond est atteint environ 90 minutes après le palier.
+Pendant une panne secteur avérée, le script canon est lui-même inhibé : le
+compteur ne bouge pas.
+
+**Limite.** L'attente ne survit pas à un redémarrage de Home Assistant. Le tir de
+cet épisode est alors perdu, comme avant cette règle.
+
 ---
 
 ## 6. Interdictions
 
 - Déclencher un power-cycle sur la seule foi du ping (R-PONT-1).
 - Déclencher plus d'un power-cycle par épisode (R-PONT-4).
+- Perdre le tir de l'épisode parce qu'une garde est fausse au franchissement
+  (R-PONT-11).
 - Remettre le compteur de tentatives à zéro depuis l'escalade (R-PONT-4).
 - Inhiber ce contrat sur un signal WAN (R-PONT-6).
 - Couper l'alimentation pendant une panne secteur (§5).
@@ -257,12 +301,36 @@ le débounce de 2 minutes a été coupé à environ 90 secondes. Le compteur est
 > « recovery en cours » décrit désormais un **épisode ouvert** (R-RECOV-1) et non
 > l'état du backoff, ce qui supprime la course. La correction porte sur les sept
 > chaînes, pas seulement celle-ci.
+>
+> ⚠️ **Rectification (v1.3).** La course était bien supprimée, mais le compteur de
+> **ce pont** restait bloqué pour une autre raison : le retour OK était prononcé,
+> puis la remise à zéro était refusée par la garde de cohérence des axes du script
+> canon, propre aux chaînes à `axe_fraicheur: false` (§8.3). Seul un retour
+> survenu dans les 3 minutes suivant un rechargement remettait le compteur à zéro.
+>
+> Conséquences, tant qu'un tel retour rapide ne se produisait pas :
+> - compteur resté à 1 : coupure d'alimentation dès le premier rechargement de
+>   l'incident suivant, au lieu du deuxième (R-PONT-3) ;
+> - compteur resté à 2 ou plus, cas d'un power-cycle dont le retour dépasse
+>   3 minutes : le palier n'est plus franchi, **l'échelon 2 est perdu** ;
+> - compteur à 5 : plus aucune relance.
+>
+> Corrigé par [`resilience_integrations.md`](resilience_integrations.md) **v3.10**
+> (R-RECOV-2, contrôles CI R20-reset et R22-retour).
+>
+> **Portée du tir unique (R-PONT-4).** Un pont qui répond moins de 2 minutes
+> d'affilée reste dans le même épisode : pas de nouveau power-cycle. Seule
+> exception, déjà en place : un retour dans les 3 minutes qui suivent un
+> rechargement, même bref, vaut succès de la tentative. Un pont qui tient
+> 2 minutes puis se fige ouvre un nouvel épisode, avec son propre power-cycle.
+> Aucun plafond journalier ne borne ces épisodes successifs.
 
 > **R-PONT-9 (opérationnel).** Tant que R-PONT-8 n'est pas levée, un compteur
 > laissé à une valeur non nulle après un épisode clos **doit être remis à zéro**
 > — c'est une opération de maintenance, explicitement prévue par le helper.
 >
-> ✅ **SANS OBJET depuis le 2026-08-24** (R-PONT-8 levée). Conservée comme trace :
+> ✅ **SANS OBJET** une fois la correction v1.3 chargée ; déclarée telle à tort le
+> 2026-08-24 (R-PONT-8 levée, rectification ci-dessus). Conservée comme trace :
 > la remise à zéro manuelle du 2026-08-24 relevait de cette règle. Avec la
 > définition par épisode, un compteur non nul sur un périmètre sain est
 > désormais **résorbé automatiquement** — il maintient l'épisode ouvert, donc le
@@ -337,7 +405,22 @@ configuration — qui sont exactement les deux qui ont détecté l'incident du
   (épisode de recovery, R-RECOV-1) ; R-PONT-9 devient sans objet. La sentinelle
   de seuil est remplacée par le paramètre explicite `axe_fraicheur: false`
   (R-AXE1-3). Aucune modification de la politique d'escalade.
+- **v1.3** — 2026-12-27. **Levée de R-PONT-8 rectifiée** (§8.2) : la remise à zéro
+  du compteur restait refusée pour ce pont hors retour rapide, ce qui pouvait
+  supprimer l'échelon 2 aux incidents suivants. Corrigé dans le script canon
+  (`resilience_integrations.md` v3.10). Portée du tir unique précisée : un retour
+  de moins de 2 minutes ne referme pas l'épisode. Aucune modification de la
+  politique d'escalade.
+- **v1.4** — 2026-12-27. Ajout de **R-PONT-11** (§5.2) : une garde fausse au
+  franchissement diffère le tir au lieu de le perdre. Garde « prise commandable »
+  explicitée (§5), déjà appliquée par le script partagé, et complétée de
+  10 minutes d'attente après le retour de la prise. R-PONT-5 complétée :
+  file d'attente, annonce selon le constat. Palier, tir unique et autres gardes
+  inchangés.
+- **v1.5** — 2026-12-28. R-PONT-5 complétée, sur décision du propriétaire : le
+  rallumage est réaffirmé, cinq ordres au plus. Palier, tir unique et gardes
+  inchangés.
 
 ---
 
-*Arsenal — document contractuel · couche domaine · pont iDiamant · v1.2*
+*Arsenal — document contractuel · couche domaine · pont iDiamant · v1.5*
