@@ -1,0 +1,161 @@
+# ==========================================================
+# 🧠 ARSENAL — AUTOMATISATION
+#     ECS — Alerte : chauffe sans effet
+#
+#  ID : 10250000000034
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Prévenir, en dernier recours, quand une chauffe se termine
+#   sans que la chaudière ait pris et gardé la consigne haute : le
+#   ballon n'a pas été chauffé. Observation seule : aucune
+#   commande, aucune remédiation.
+#
+# 📐 CONTRAT
+#   contrats/ecs/07_gardiens_et_securite_active.md §8
+#
+# 🆔 IDENTIFIANT
+#   - Domaine propriétaire : 1025 - ecs.
+#   - Calcul de script.generate_next_id_from_prefix : plus grand
+#     suffixe observé + 1. Observé : 10250000000033. Donc 34.
+#   - Observation faite dans le dépôt, toutes branches et tout
+#     l'historique disponible.
+#
+# ⚙️ COMPORTEMENT
+#   Une exécution suit une panne, du début de la chauffe jusqu'à
+#   ce que la chaudière prenne enfin une consigne haute :
+#   - consigne haute tenue 2 min pendant la chauffe : fin, rien à dire.
+#     Prise trop tard, elle est rabaissée par le gardien dans la minute :
+#     elle n'a rien chauffé (incident C59 du 2026-11-04). Une chauffe
+#     normale la garde au moins 4 min (signature thermique) ;
+#   - chauffe finie sans consigne tenue : persistante, puis mobile ;
+#   - `single` : les chauffes suivantes de la même panne n'ajoutent
+#     aucun message ;
+#   - une consigne haute tenue ensuite retire la persistante.
+#
+# 🧱 GARDE-FOUS
+#   - Fin de chauffe : verrou levé ET script de cycle arrêté. Après le
+#     watchdog, le script tourne encore et son boost peut réussir.
+#   - Panne secteur : silence. Le régime de secours décide.
+#   - Pont non commandable : on attend son retour. À 30 min d'absence,
+#     l'alerte 10120000000036 prévient : silence. L'absence est comptée
+#     depuis la perte du pont, et le suivi s'arrête dès 29 min : `now()`
+#     n'est réévalué qu'une fois par minute.
+#   - Pont revenu pendant une autre chauffe : on attend qu'elle finisse.
+#   - Ballon déjà à la consigne de confort : l'eau chaude est là, silence.
+#   - Consigne illisible : aucune conclusion.
+#   - Persistante avant mobile : un envoi en échec ne la supprime pas,
+#     et n'interrompt pas le suivi.
+# ==========================================================
+
+- id: "10250000000034"
+  alias: "ECS - Alerte chauffe sans effet"
+  description: >
+    Prévient une seule fois quand une chauffe se termine sans que la chaudière
+    ait pris et gardé la consigne haute. Observation seule.
+
+  mode: single
+  max_exceeded: silent
+
+  trigger:
+    - platform: state
+      entity_id: input_boolean.ecs_cycle_en_cours
+      from: "off"
+      to: "on"
+
+  condition: []
+
+  action:
+    - variables:
+        debut: "{{ now().strftime('%H:%M') }}"
+
+    # ======================================================
+    # 1. Suivre la chauffe, puis le retour du pont s'il manque
+    # ======================================================
+    - repeat:
+        sequence:
+          - wait_template: >
+              {% set c = states.sensor.boiler_dhw_setpoint %}
+              {% set tenue = c is not none and c.state | float(10) > 10
+                             and (now() - c.last_changed).total_seconds() >= 120 %}
+              {% set p = states.binary_sensor.boiler_commandable_dhw_setpoint %}
+              {% set perdu = p is not none and p.state != 'on'
+                             and (now() - p.last_changed).total_seconds() >= 1740 %}
+              {% set finie = is_state('input_boolean.ecs_cycle_en_cours', 'off')
+                             and is_state('script.chauffage_ecs_cycle', 'off') %}
+              {{ tenue or perdu or finie }}
+
+          - if:
+              - condition: state
+                entity_id: input_boolean.panne_secteur_active
+                state: "on"
+            then:
+              - stop: "Panne secteur : le régime de secours décide."
+
+          - wait_template: >
+              {% set c = states.sensor.boiler_dhw_setpoint %}
+              {% set tenue = c is not none and c.state | float(10) > 10
+                             and (now() - c.last_changed).total_seconds() >= 120 %}
+              {% set p = states.binary_sensor.boiler_commandable_dhw_setpoint %}
+              {% set perdu = p is not none and p.state != 'on'
+                             and (now() - p.last_changed).total_seconds() >= 1740 %}
+              {{ tenue or perdu or (p is not none and p.state == 'on') }}
+        until: >
+          {% set c = states.sensor.boiler_dhw_setpoint %}
+          {% set tenue = c is not none and c.state | float(10) > 10
+                         and (now() - c.last_changed).total_seconds() >= 120 %}
+          {% set p = states.binary_sensor.boiler_commandable_dhw_setpoint %}
+          {% set perdu = p is not none and p.state != 'on'
+                         and (now() - p.last_changed).total_seconds() >= 1740 %}
+          {% set finie = is_state('input_boolean.ecs_cycle_en_cours', 'off')
+                         and is_state('script.chauffage_ecs_cycle', 'off') %}
+          {{ tenue or perdu or (finie and p is not none and p.state == 'on') }}
+
+    # ======================================================
+    # 2. Le ballon est-il vraiment resté froid ?
+    # ======================================================
+    - condition: template
+      value_template: >
+        {% set c = states.sensor.boiler_dhw_setpoint %}
+        {% set tenue = c is not none and c.state | float(10) > 10
+                       and (now() - c.last_changed).total_seconds() >= 120 %}
+        {% set ballon = states('sensor.ecs_temperature_ballon_securisee') %}
+        {% set chaud = is_number(ballon)
+                       and ballon | float(0) >= states('input_number.ecs_consigne_temperature') | float(99) %}
+        {{ not tenue and not chaud and is_number(states('sensor.boiler_dhw_setpoint'))
+           and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')
+           and is_state('input_boolean.panne_secteur_active', 'off') }}
+
+    # ======================================================
+    # 3. Prévenir une fois, puis suivre jusqu'au rétablissement
+    # ======================================================
+    - service: persistent_notification.create
+      data:
+        notification_id: ecs_chauffe_sans_effet
+        title: "🚿 ECS – Chauffe sans effet"
+        message: >
+          La chauffe de {{ debut }} s'est terminée sans chauffer le ballon.
+          L'eau chaude n'a pas été refaite.
+
+    # Envoi détaché : absent ou bloqué, il n'interrompt pas le suivi.
+    - service: script.turn_on
+      target:
+        entity_id: script.notification_envoyer
+      data:
+        variables:
+          cible: input_text.telephone_parent_1_notify
+          titre: "🚿 ECS – Chauffe sans effet"
+          message: >
+            La chauffe de {{ debut }} s'est terminée sans chauffer le ballon.
+            {% set ballon = states('sensor.ecs_temperature_ballon_securisee') %}
+            {% if is_number(ballon) %}Ballon : {{ ballon }} °C.{% endif %}
+            Relancer une chauffe, ou vérifier la chaudière.
+
+    - wait_template: >
+        {% set c = states.sensor.boiler_dhw_setpoint %}
+        {% set tenue = c is not none and c.state | float(10) > 10
+                       and (now() - c.last_changed).total_seconds() >= 120 %}
+        {{ tenue }}
+
+    - service: persistent_notification.dismiss
+      data:
+        notification_id: ecs_chauffe_sans_effet

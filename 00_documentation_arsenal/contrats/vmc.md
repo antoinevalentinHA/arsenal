@@ -2,7 +2,7 @@
 # 📛 Domaine : Ventilation mécanique contrôlée (VMC)
 # 🧠 Nature : Pilotage automatique contractuel
 #
-# Version : v2.8
+# Version : v2.10
 # Statut  : Cible contractuelle validée — implémentation livrée et conforme
 #
 # Évolution v2.5 : introduction de l'autorité de domaine (régimes automatique /
@@ -25,6 +25,17 @@
 # (§16.1) et n'est ni différée ni bloquée par ce paramètre exécutif, au même titre
 # que sa consigne surpasse le veto sanitaire (§17). Voir §8.3, §16.5. Arbitrage
 # propriétaire : `audits/04_chantiers/vmc/arbitrage_descente_immediate_manuel_vmc.md`.
+# Évolution v2.9 : la règle « durée minimale illisible → descente suspendue » est
+# inscrite au §8.3. Elle était décidée depuis L7.7
+# (`audits/04_chantiers/vmc/realisation_l77_ui_integrite_ci_vmc.md` §5) mais sans
+# effet : la descente partait aussitôt, sans délai. Deux précisions l'accompagnent :
+# la descente suspendue reprend au retour de la durée, pour le temps restant
+# (§8.3) ; la descente manuelle est immédiate même si la décision valait déjà
+# `OFF` (§16.5). Aucune autre règle modifiée.
+# Évolution v2.10 : la décision courante est réappliquée au retour des relais
+# (§8.4), sans alerte nouvelle (§13.10). Décision du propriétaire du 2026-12-28,
+# par exception à l'arbitrage A12 de C60
+# (`audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md` §7.4).
 #
 # Ce document définit EXHAUSTIVEMENT le comportement attendu
 # du système VMC automatisé, indépendamment de son implémentation
@@ -684,7 +695,16 @@ Elle existe pour protéger le matériel et éviter les commutations rapprochées
 - elle s'applique au **seul régime automatique** : elle protège la **boucle
   automatique** contre les commutations rapprochées. En **régime manuel**, la
   descente est **immédiate** (§16.5, §16.1) — la consigne de l'utilisateur, qui
-  reprend l'autorité, n'est ni différée ni bloquée par ce paramètre.
+  reprend l'autorité, n'est ni différée ni bloquée par ce paramètre ;
+- une durée **illisible** n'est jamais remplacée par une valeur : en régime
+  automatique, la descente est **suspendue** et la vitesse courante conservée.
+  `binary_sensor.parametres_invalides_vmc` en expose la cause. La suspension
+  prend fin dès que la durée **redevient lisible**, sans attendre une nouvelle
+  transition de la décision ;
+- la durée minimale est comptée **depuis la transition de la décision**. Quand
+  elle redevient lisible, seul le **temps restant** est attendu : la descente est
+  immédiate s'il est écoulé. Après un démarrage avec une durée illisible,
+  l'instant de la transition est perdu : le compte repart du démarrage.
 
 | Niveau | Question |
 |---|---|
@@ -699,6 +719,20 @@ Elle existe pour protéger le matériel et éviter les commutations rapprochées
 Toute divergence doit être corrigée automatiquement, dans les limites de la
 politique temporelle du §8.2. Un retour différé légitime n'est **pas** une
 divergence.
+
+**Retour des relais.** Une décision prise pendant que les relais sont
+indisponibles n'a pas pu être appliquée. À leur retour, stable depuis 5 s, la
+décision exécutoire **courante** est appliquée **une fois**, par le chemin
+canonique (§16.2), dans les deux régimes. La montée est immédiate ; la descente
+automatique attend le **temps restant** de la durée minimale (§8.3). Si cet ordre
+se perd, le retour des relais ne le répète pas : l'écart reste visible sur
+l'indicateur de conformité (§13.10).
+
+> **Limite connue.** Si **un seul** des deux relais n'obéit plus, le fail-safe
+> (§13.6) et la récupération (§16.5) prennent la suite, comme sur toute
+> transition. En montée, ils peuvent alors se répondre sans fin, sans qu'aucun
+> état dure assez pour être signalé. Ce comportement est antérieur à cette règle
+> et n'est pas traité ici.
 
 **Sens unique de la correspondance.** Cette correspondance décrit ce que
 l'exécution doit produire à partir de la décision. Elle **n'autorise jamais** la
@@ -1159,6 +1193,12 @@ aucune action corrective.
 Pendant une fenêtre de retour différé (§8.2), une divergence temporaire entre
 décision `OFF` et état physique haute vitesse est **normale et attendue**.
 
+**Pas d'alerte sur deux relais au même état.** L'indicateur de conformité classe
+deux relais ouverts (VMC à l'arrêt) ou deux relais fermés en **indéterminé** :
+aucune notification ne les signale. C'est une décision du propriétaire du
+2026-12-28 : Arsenal reste un système silencieux, et la VMC ne justifie pas d'y
+déroger. Le fail-safe (§13.6) reste chargé de les corriger.
+
 
 ---
 
@@ -1424,6 +1464,8 @@ Trois niveaux **distincts**, à ne jamais amalgamer :
   descente est **immédiate et inconditionnelle** : la consigne de l'utilisateur,
   qui **reprend l'autorité** (§16.1), n'est ni différée ni bloquée par ce
   paramètre — au même titre que sa consigne **surpasse le veto** sanitaire (§17).
+  Cela vaut aussi quand la décision valait **déjà** `OFF` au moment de la prise
+  manuelle : une descente automatique différée ou suspendue devient immédiate.
   Elle n'est **pas** la protection impérative — celle-ci est le XOR (niveau a),
   **commun aux deux régimes**.
 
@@ -1553,7 +1595,7 @@ Aucune entité n'est historisée au Recorder au titre du veto (§17.9).
 
 # ==========================================================
 # FIN DU CONTRAT — VMC
-# Version v2.8 — cible contractuelle validée
+# Version v2.10 — cible contractuelle validée
 # Implémentation livrée et conforme (pilote VMC de C36 ; veto pollution §17 ;
 # descente immédiate en régime manuel §8.3 / §16.5)
 # ==========================================================

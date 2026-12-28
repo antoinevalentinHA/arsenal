@@ -23,6 +23,8 @@
 #     un arrosage RÉELLEMENT actif — il n'est donc PAS probant et n'est
 #     plus lu qu'en INDICATIF (notification d'échec).
 #   - ble_status / ble_last_error ne sont PAS une base de décision.
+#   - Alertes DÉTACHÉES (script.turn_on) : si l'envoi échoue, l'appelant
+#     continue et pose son verdict de session.
 #
 # 🔗 ENTITÉS
 #   Garde      : binary_sensor.rain_bird_pont_donnees_disponibles
@@ -67,13 +69,16 @@ arrosage_rain_bird_stop_supervise:
               state: "on"
           sequence: []
       default:
-        - service: script.notification_envoyer
+        - service: script.turn_on
+          target:
+            entity_id: script.notification_envoyer
           data:
-            cible: input_text.telephone_parent_1_notify
-            titre: "💧 Arrosage – Stop Rain Bird impossible"
-            message: >-
-              Stop Rain Bird impossible : le pont est indisponible.
-              Aucune commande native n'a été envoyée.
+            variables:
+              cible: input_text.telephone_parent_1_notify
+              titre: "💧 Arrosage – Stop Rain Bird impossible"
+              message: >-
+                Stop Rain Bird impossible : le pont est indisponible.
+                Aucune commande native n'a été envoyée.
         - stop: "Refus : pont Rain Bird indisponible"
 
     # =========================================================
@@ -107,12 +112,15 @@ arrosage_rain_bird_stop_supervise:
           # Confirmé : pas de notification de succès (anti-bruit, doctrine).
           sequence: []
       default:
-        - service: script.notification_envoyer
+        - service: script.turn_on
+          target:
+            entity_id: script.notification_envoyer
           data:
-            cible: input_text.telephone_parent_1_notify
-            titre: "💧 Arrosage – Stop Rain Bird non confirmé"
-            message: >-
-              Stop Rain Bird NON confirmé après {{ max_tentatives }} tentatives :
-              le switch natif station 1 n'est pas repassé 'off'.
-              Switch station 1 : {{ states(station_switch) }}.
-              active_station (indicatif, non probant) : {{ states(active_sensor) }}.
+            variables:
+              cible: input_text.telephone_parent_1_notify
+              titre: "💧 Arrosage – Stop Rain Bird non confirmé"
+              message: >-
+                Stop Rain Bird NON confirmé après {{ max_tentatives }} tentatives :
+                le switch natif station 1 n'est pas repassé 'off'.
+                Switch station 1 : {{ states(station_switch) }}.
+                active_station (indicatif, non probant) : {{ states(active_sensor) }}.
