@@ -358,6 +358,63 @@ def test_convergence_part_sur_des_fronts():
     print("✔ convergence declenchee par des fronts, retour de disponibilite garde")
 
 
+def test_ordre_unique_et_retry_sans_boucle():
+    """Application : changement d'état seulement, un attribut ne relance rien. Retry :
+    prise ou SwitchBot absent, l'écrivain refuse sans verdict et sa fin relancerait le
+    retry sans arrêt. Le retry attend donc le retour tenu 2 min, en automatique
+    seulement, puis fait réévaluer la décision."""
+    def charger(nom):
+        return yaml.safe_load(read(require_file(f"11_automations/deshumidificateur/{nom}.yaml")))[0]
+
+    def normaliser(noeud):
+        """Même structure, blancs des gabarits réduits à un seul."""
+        if isinstance(noeud, dict):
+            return {cle: normaliser(valeur) for cle, valeur in noeud.items()}
+        if isinstance(noeud, list):
+            return [normaliser(valeur) for valeur in noeud]
+        return " ".join(noeud.split()) if isinstance(noeud, str) else noeud
+
+    etats = [t for t in charger("application")["trigger"] if t["platform"] == "state"]
+    assert_ok(
+        len(etats) == 1 and "to" in etats[0] and etats[0]["to"] is None,
+        "Application : `to: null` requis, sinon un attribut défait un geste au bouton en manuel",
+    )
+
+    mesure = "is_number(states('sensor.prise_deshumidificateur_power'))"
+    commande = "states('switch.deshumidificateur')"
+    titulaire = "input_select.deshumidificateur_titulaire_autorite"
+    for cible, reel in (("on", "off"), ("off", "on")):
+        auto = charger(f"retry_{cible}")
+        decision = "states('sensor.deshumidificateur_etat_commande')"
+        attendu = [
+            {"if": [{"condition": "template", "value_template":
+                     f"{{{{ not {mesure} or {commande} in ['unknown', 'unavailable'] }}}}"}],
+             "then": [
+                {"condition": "state", "entity_id": titulaire, "state": "automatique"},
+                {"wait_for_trigger": [
+                    {"platform": "template", "for": "00:02:00", "value_template":
+                     f"{{{{ {mesure} and {commande} not in ['unknown', 'unavailable'] }}}}"},
+                    {"platform": "template", "value_template":
+                     f"{{{{ {decision} != '{cible}' or not is_state('{titulaire}', 'automatique') }}}}"}]},
+                {"condition": "template", "value_template":
+                 f"{{{{ {decision} == '{cible}' and is_state('{titulaire}', 'automatique') }}}}"},
+                {"action": "script.deshumidificateur_converger_auto", "response_variable": "conv"},
+                {"condition": "template", "value_template":
+                 f"{{{{ conv.decision == '{cible}' and is_state('binary_sensor.deshumidificateur_actif', '{reel}') }}}}"}]},
+        ]
+        assert_ok(
+            normaliser(auto["action"][:-1]) == attendu,
+            f"Retry {cible} : attendre la prise et le SwitchBot (2 min, en automatique), puis réévaluer",
+        )
+        assert_ok(
+            auto["action"][-1].get("action") == "script.set_deshumidificateur_state"
+            and auto.get("max_exceeded") == "silent",
+            f"Retry {cible} : l'écrivain vient en dernier, une attente en cours reste silencieuse",
+        )
+
+    print("✔ un ordre par decision, retry sans boucle quand la prise ou le SwitchBot manque")
+
+
 def test_test_registry_matches_functions():
     defined = {
         name for name, value in globals().items()
@@ -384,6 +441,7 @@ TESTS = [
     "test_timers_are_explicitly_used_by_discipline",
     "test_automations_do_not_write_physical_switch_directly",
     "test_convergence_part_sur_des_fronts",
+    "test_ordre_unique_et_retry_sans_boucle",
     "test_test_registry_matches_functions",
 ]
 

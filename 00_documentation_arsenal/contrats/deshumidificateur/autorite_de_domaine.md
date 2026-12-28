@@ -126,6 +126,8 @@ nouveau l'état voulu. Le redémarrage suivant l'applique aussi, si les deux son
 corrections. Ni la convergence ni l'écrivain n'agissent donc sans elle, dans les deux régimes : aucune mise
 en marche, même manuelle, avant le retour de la prise. L'appareil reste utilisable à son propre bouton. Ce
 retour reprend la décision en automatique ; en manuel, la consigne est à donner de nouveau.
+**Limite :** ce refus n'écrit aucun verdict. `deshumidificateur_conformite_execution` garde donc le précédent,
+même si la prise est en panne et que la cave reste humide ; seule la mesure affichée `unavailable` le montre.
 
 ---
 
@@ -169,6 +171,12 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
   propre déclencheur) ;
 - sinon → réémission de la **valeur exécutoire courante** — **jamais** un payload historique.
 
+**Prise ou SwitchBot absent au moment du retry (v1.2).** L'écrivain n'émettrait rien et n'écrirait aucun
+verdict : la correction n'est pas consommée. En automatique, le retry **attend** que les deux soient revenus
+depuis 2 min, puis fait réévaluer la décision par le producteur (§4) et n'agit que si elle tient toujours. En
+manuel, il s'abstient : la consigne est à donner de nouveau (§4). Dans les deux cas, il ne se relance pas
+lui-même.
+
 **Invariant : aucune réémission d'une commande devenue non souveraine.**
 
 ---
@@ -180,7 +188,9 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
   conservent la discipline de timing auto — stabilité, min-on/min-off en catégorie B — et **publient**
   la décision auto, branche « auto » de la décision exécutoire) et **cessent d'appeler l'écrivain**.
 - L'**automation d'application** est le **consommateur exécutoire unique** de la décision exécutoire et
-  l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). `reconciliation_demarrage`
+  l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). Elle réagit au changement
+  d'**état** de cette décision, jamais à celui d'un attribut (besoin théorique, icône) : en manuel, une
+  variation d'humidité ne défait pas un geste au bouton. `reconciliation_demarrage`
   est **absorbée** par la convergence boot de l'application.
 - La **convergence** (démarrage et retour de disponibilité, §4) n'appelle pas l'écrivain : elle fait
   réévaluer la décision par le producteur, puis signale l'application.

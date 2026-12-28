@@ -6,12 +6,14 @@ se charge à l'arrêt. Imposer le critère à la main fait apparaître de faux d
 from datetime import timedelta
 
 import pytest
+from homeassistant.const import EVENT_STATE_CHANGED
 from test_deshum_convergence import (
     AUTOMATISATIONS, BOT, CONFORME, MESURE, MODELES, SCRIPTS, STABLE, Appareil, _choisir)
 
 RH, TEMPERATURE = "sensor.humidite_relative_cave", "sensor.temperature_cave"
 BESOIN = "binary_sensor.deshumidificateur_cave_demarrage_recommande"
 GUARD = "input_text.deshum_guard_last_"
+ECRIVAIN = "script.set_deshumidificateur_state"
 REELS = MODELES + [
     "deshumidificateur/criteres/humidite_relative.yaml",
     "deshumidificateur/criteres/humidite_absolue.yaml",
@@ -106,17 +108,157 @@ async def test_coupures_repetees(banc):
     assert (cave.appareil.marche, cave.appareil.commandes) == (True, ["on"] * 3)
 
 
-async def test_ordre_deja_perdu_avant_la_coupure(banc):
-    """Un ancien échec qualifié, sans mesure : aucun retry en boucle, aucun ordre."""
+# --- Ordre perdu, puis prise ou SwitchBot absent --------------------------------
+
+async def _repos(banc):
+    """À l'arrêt sans besoin, critère réellement éteint. Compte les appels de l'écrivain."""
     b, cave = await _cave(banc, marche=False)
+    await cave.fixer(60)
+    await b.avancer(minutes=70)
+    assert (b.lire(BESOIN), cave.appareil.marche) == ("off", False)
+    appels = []
+
+    def compter(ev):
+        if ev.data["entity_id"] == ECRIVAIN and ev.data["new_state"].state == "on" != ev.data["old_state"].state:
+            appels.append(b.maintenant)
+
+    b.hass.bus.async_listen(EVENT_STATE_CHANGED, compter)
+    cave.appareil.commandes.clear()
+    return b, cave, appels
+
+
+@pytest.mark.parametrize("absents", [("prise",), ("bot",), ("prise", "bot")], ids="+".join)
+@pytest.mark.parametrize("minutes", [3, 240])
+async def test_ordre_perdu_puis_absence(banc, minutes, absents):
+    """Le retry attend le retour, puis donne la seconde correction. Il ne boucle pas."""
+    b, cave, appels = await _repos(banc)
+    ap = cave.appareil
+    ap.obeit = False
+    await cave.fixer(80.5)
+    await b.avancer(minutes=6)
+    assert ap.commandes == ["on"]
+    await ap.changer(**dict.fromkeys(absents, False))
+    await cave.vivre(heures=minutes / 60) if minutes > 9 else await b.avancer(minutes=minutes)
+    assert (ap.commandes, len(appels)) == (["on"], 1)
+    ap.obeit = True
+    await ap.changer(prise=True, bot=True)
+    await b.avancer(minutes=1, seconds=50)
+    assert ap.commandes == ["on"], "la prise republie d'abord sa dernière valeur"
+    await b.avancer(minutes=1)
+    assert (ap.marche, ap.commandes, len(appels)) == (True, ["on", "on"], 2)
+
+
+async def test_deux_corrections_malgre_les_absences(banc):
+    """Appareil sourd : les absences ne rendent jamais de correction."""
+    b, cave, appels = await _repos(banc)
+    ap = cave.appareil
+    ap.obeit = False
+    await cave.fixer(80.5)
+    await b.avancer(minutes=6)
+    for _ in range(6):
+        await ap.changer(prise=False)
+        await b.avancer(minutes=4)
+        await ap.changer(prise=True)
+        await b.avancer(minutes=8)
+    assert (ap.commandes, len(appels), b.lire(CONFORME)) == (["on", "on"], 2, "off")
+
+
+@pytest.mark.parametrize("absent", ["prise", "bot"])
+async def test_arret_perdu_puis_absence(banc, absent):
+    """L'arrêt est redonné au retour. Prise revenue : après un nouveau cycle minimal de 45 min."""
+    b, cave, appels = await _repos(banc)
+    ap = cave.appareil
+    await cave.fixer(80.5)
+    await b.avancer(hours=1)
+    assert ap.marche
+    ap.obeit = False
+    await cave.fixer(69)
+    await b.avancer(minutes=6)
+    assert ap.commandes == ["on", "off"]
+    await ap.changer(**{absent: False})
+    await b.avancer(hours=1)
+    assert len(appels) == 2
+    ap.obeit = True
+    await ap.changer(prise=True, bot=True)
+    await b.avancer(minutes=3 if absent == "bot" else 50)
+    assert (ap.marche, ap.commandes, len(appels)) == (False, ["on", "off", "off"], 3)
+
+
+async def test_ordre_deja_perdu_avant_la_coupure(banc):
+    """Un ancien échec en mémoire, puis un besoin sans mesure : un refus, pas de boucle."""
+    b, cave, appels = await _repos(banc)
     await _couper(cave, bot=True)
     for cle, valeur in (("verdict", "not_confirmed"), ("expected_state", "on"),
                         ("reason", "timeout_reached"),
                         ("request_source", "automation.deshumidificateur_application")):
         await b.appeler("input_text.set_value", {"entity_id": GUARD + cle, "value": valeur})
+    await cave.fixer(80.5)
     await cave.vivre(heures=6)
-    assert cave.appareil.commandes == []
-    assert b.lire("script.set_deshumidificateur_state") == "off"
+    assert (cave.appareil.commandes, len(appels)) == ([], 1)
+    await _retablir(cave)
+    await b.avancer(minutes=5)
+    assert (cave.appareil.marche, cave.appareil.commandes) == (True, ["on"])
+
+
+async def test_besoin_disparu_pendant_l_attente(banc):
+    """La décision est relue : rien n'est donné si le besoin n'est plus là."""
+    b, cave, appels = await _repos(banc)
+    ap = cave.appareil
+    ap.obeit = False
+    await cave.fixer(80.5)
+    await b.avancer(minutes=6)
+    await ap.changer(prise=False)
+    await b.avancer(minutes=10)
+    await cave.fixer(60)
+    await b.avancer(hours=1)
+    ap.obeit = True
+    await ap.changer(prise=True)
+    await b.avancer(hours=1)
+    assert (ap.marche, ap.commandes) == (False, ["on"])
+
+
+@pytest.mark.parametrize("bascule", ["avant l'ordre", "pendant l'attente"])
+async def test_manuel_aucun_retry_au_retour(banc, bascule):
+    """En manuel, un geste au bouton prime : la consigne perdue est à redonner."""
+    b, cave, appels = await _repos(banc)
+    ap = cave.appareil
+    ap.obeit = False
+    if bascule == "avant l'ordre":
+        await _choisir(b, "consigne_manuelle", "off")
+        await _choisir(b, "titulaire_autorite", "manuel")
+        await _choisir(b, "consigne_manuelle", "on")
+    else:
+        await cave.fixer(80.5)
+        await b.avancer(minutes=6)
+    assert ap.commandes == ["on"]
+    await ap.changer(prise=False)
+    await b.avancer(minutes=10)
+    if bascule == "pendant l'attente":
+        await _choisir(b, "consigne_manuelle", "on")
+        await _choisir(b, "titulaire_autorite", "manuel")
+        await b.avancer(minutes=1)
+    ap.obeit = True
+    await ap.changer(prise=True)
+    await b.avancer(hours=1)
+    assert (ap.marche, ap.commandes) == (False, ["on"])
+
+
+# --- Geste au bouton ----------------------------------------------------------
+
+@pytest.mark.parametrize("marche", [True, False], ids=["lancé", "arrêté"])
+async def test_manuel_geste_au_bouton_et_humidite(banc, marche):
+    """En manuel, le besoin théorique change sans défaire un geste au bouton."""
+    b, cave, _appels = await _repos(banc)
+    ap = cave.appareil
+    await _choisir(b, "consigne_manuelle", "off" if marche else "on")
+    await _choisir(b, "titulaire_autorite", "manuel")
+    await b.avancer(minutes=10)
+    ap.commandes.clear()
+    await ap.changer(marche=marche)
+    for rh in (80.5, 60, 80.5):
+        await cave.fixer(rh)
+        await b.avancer(minutes=10)
+    assert (ap.marche, ap.commandes) == (marche, [])
 
 
 # --- Démarrage ----------------------------------------------------------------

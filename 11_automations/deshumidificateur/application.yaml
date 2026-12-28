@@ -51,8 +51,11 @@
   max: 10
 
   trigger:
+    # `to: null` : changement d'état seulement. Le besoin théorique n'est qu'un
+    # attribut : il relancerait la consigne et déferait un geste au bouton en manuel.
     - platform: state
       entity_id: sensor.deshumidificateur_etat_commande
+      to: null
       id: "etat_commande"
     - platform: event
       event_type: deshumidificateur_application_requise
