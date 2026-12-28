@@ -39,7 +39,8 @@ AUTOS = ["10250000000001", "10250000000002", "10250000000005", "10250000000006",
          "10250000000008", "10250000000022", "10250000000025", "10250000000027",
          "10040000000001", "10040000000002", STABILISATION]
 # Suite d'un cycle : résumé, pic, gel, signal, réglage des offsets, verdict de retour.
-AUTOS_GEL = [*AUTOS, "10250000000009", "10250000000011", "10250000000019", "10250000000021",
+JOURNAL_DEBUT = "10250000000009"
+AUTOS_GEL = [*AUTOS, JOURNAL_DEBUT, "10250000000011", "10250000000019", "10250000000021",
              "10250000000024", "10250000000026", "10250000000033"]
 
 SOURCES = {
@@ -294,15 +295,12 @@ async def test_sans_cycle_aucun_effet(banc):
     assert (c.recues, b.notifications()) == ([], [])
 
 
-async def _cycle_ponctuel(banc, *, depuis_la_veille=True):
+async def _cycle_ponctuel(banc, *, enregistre=True):
     """Cycle ponctuel (35 → 50 °C) coupé à 42 °C, réglage automatique des offsets actif."""
-    b, c = await _monter(banc, AUTOS_GEL)
+    b, c = await _monter(banc, [a for a in AUTOS_GEL if enregistre or a != JOURNAL_DEBUT])
     await b.appeler("input_boolean.turn_on", {"entity_id": "input_boolean.ecs_autocorrect_active"})
     await b.appeler("input_number.set_value", {"entity_id": OFFSET, "value": 3.2})
-    if depuis_la_veille:
-        await b.poser(CRENEAU, "on")
-    else:
-        await b.appeler("script.turn_on", {"entity_id": CYCLE, "variables": {"mode": "ponctuel"}})
+    await b.poser(CRENEAU, "on")
     await b.avancer(minutes=5)
     await b.poser(BALLON, "42", {"provenance": "mesure"})
     await b.avancer(minutes=5)
@@ -323,8 +321,8 @@ async def test_cycle_interrompu_sans_effet_sur_les_offsets(banc):
 
 @pytest.mark.parametrize("resume", ["26/12 06:00|ponctuel|50.0|35.0|non|oui", None])
 async def test_cycle_interrompu_sans_resume_en_attente(banc, resume):
-    """Cycle lancé par `script.turn_on` : le résumé est celui d'un autre cycle, ou inconnu."""
-    b, _ = await _cycle_ponctuel(banc, depuis_la_veille=False)
+    """Début de cycle non enregistré : le résumé est celui d'un autre cycle, ou inconnu."""
+    b, _ = await _cycle_ponctuel(banc, enregistre=False)
     if resume:
         await b.appeler("input_text.set_value", {"entity_id": RESUME, "value": resume})
     await _redemarrer(b, timedelta(hours=4))
