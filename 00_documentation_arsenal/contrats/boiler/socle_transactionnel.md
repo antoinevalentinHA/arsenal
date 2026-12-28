@@ -133,6 +133,58 @@ Les deux sont valides dans le cadre du contrat.
 
 ---
 
+## Alerte — commande impossible
+
+> Ajoutée le 2026-12-28, sur décision du propriétaire. Aucun invariant
+> transactionnel n'est modifié. Couche observabilité : aucune commande, aucune
+> relance. Implémentation : `11_automations/system/pont_chaudiere_alerte.yaml`
+> (`10120000000036`).
+
+### Règle
+
+> Après 30 minutes sans pouvoir commander le chauffage ou l'eau chaude : un seul
+> message mobile, et une notification persistante qui disparaît au retour.
+
+- **Commande possible** : les gardes du §5
+  `binary_sensor.boiler_commandable_heating_setpoint` et
+  `binary_sensor.boiler_commandable_dhw_setpoint` valent toutes deux `on`. Tout
+  autre état, `unknown` et `unavailable` compris, est une impossibilité.
+- **Durée** : 30 minutes sans interruption. Le relais d'un rôle à l'autre ne
+  remet pas le décompte à zéro. En dessous, rien n'est signalé.
+- **Pente et parallèle** de la courbe de chauffe : hors du champ.
+
+### Notifications
+
+- La **persistante** (`chaudiere_commande_impossible`) représente l'état courant.
+  Elle est posée **avant** le message mobile, dont l'échec ne l'empêche donc pas.
+  Elle est retirée dès que les deux commandes sont de nouveau possibles.
+- Le **message mobile** signale le franchissement des 30 minutes. Il nomme le ou
+  les rôles touchés. Aucun message au retour.
+
+### Redémarrage et rechargement
+
+| Événement | Effet |
+|---|---|
+| Redémarrage de Home Assistant | Les 30 minutes repartent de zéro, à la stabilisation (`input_boolean.systeme_stable` → `on`). Si la panne dure encore : persistante **et** message mobile. |
+| `automation.reload`, automatisation inchangée | Le décompte continue. |
+| `automation.reload`, automatisation modifiée | Le décompte est perdu. Si la panne dure encore 30 minutes après : persistante, **sans** message mobile. |
+| Rechargement, commandes possibles | Une persistante restée affichée est retirée. |
+
+### Limites connues
+
+- Un redémarrage après l'alerte donne un second message pour la même panne : rien
+  ne mémorise le premier.
+- Un pont qui revient brièvement entre deux pannes longues donne un message par
+  panne de plus de 30 minutes. S'il revient toujours avant 30 minutes, rien n'est
+  signalé.
+- Un rôle retiré de la télémétrie de l'écrivain souverain laisse sa garde à
+  `off` : la persistante reste affichée. Les deux consignes doivent donc être
+  publiées toute l'année.
+
+Contrôle : `check_boiler_transactionnel_contracts.py`, règle T20.
+
+---
+
 ## Dette technique reconnue
 
 Le système actuel présente les caractéristiques suivantes, constituant une dette technique non critique :
