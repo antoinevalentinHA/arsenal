@@ -10,7 +10,8 @@ résiduel C14 Lot 1A — plus, depuis la v1.5, deux invariants de la politique d
 remédiation externe §9.1 portés par les automatisations de station : T10 rattrapage
 sur état borné à 24 h, T11 garde « prise allumée » — et, depuis la v1.6, le script
 de power-cycle partagé et ses appelants : T12 file d'attente, T13 message selon le
-cycle constaté ; depuis la v1.7, T15 rallumage réaffirmé, coupure unique.)
+cycle constaté ; depuis la v1.7, T15 rallumage réaffirmé, coupure unique ; depuis la v1.8, T16 une
+coupure par silence.)
 
 Le script est partagé avec le pont de volets : T14 vérifie le différé de tir de
 son escalade, contrats/pont_idiamant.md §5.2 (R-PONT-11), R-PONT-4 et R-PONT-6.
@@ -20,7 +21,7 @@ v1.1, en se restreignant au fichier canonique pour les invariants
 structurels, et au repo entier (hors documentation) pour l'invariant
 de non-regression du renommage v1.0 -> v1.1.
 
-Dépendance externe : PyYAML (T15).
+Dépendance externe : PyYAML (T15, T16).
 """
 
 from __future__ import annotations
@@ -648,6 +649,40 @@ def test_rallumage_reaffirme() -> None:
         print("✔ T15 - Rallumage réaffirmé, 5 ordres au plus, coupure unique")
 
 
+def test_une_coupure_par_silence() -> None:
+    """T16 - §9.1 v1.8 : une seule coupure par silence.
+
+    Après l'impulsion, l'exécution attend, sans limite de durée, 2 min de
+    mesures revenues ; une transition est refusée tant qu'elle attend. Le mode
+    `restart` laisse au seul rattrapage le droit de remplacer cette attente.
+    """
+    for name, (diag, _prise) in REBOOT_AUTOMATIONS.items():
+        ecarts = []
+        automatisation = (yaml.safe_load(_read(REBOOT_DIR / name)) or [{}])[0]
+        if automatisation.get("mode") != "restart":
+            ecarts.append("`mode: restart` attendu")
+        gabarits = [" ".join(str(c.get("value_template", "")).split())
+                    for c in automatisation.get("condition") or [] if "enabled" not in c]
+        if not any(g.startswith(
+                "{% if trigger.id != 'rattrapage' %} "
+                "{{ state_attr(this.entity_id, 'current') | int(0) == 0 }} {% else %}")
+                for g in gabarits):
+            ecarts.append("transition non refusée pendant l'attente du retour")
+        etapes = automatisation.get("action") or [{}]
+        fin = (f"{{{{ is_state('{diag}', 'ok') and now() - states.{diag}.last_changed "
+               ">= timedelta(minutes=2) }}")
+        if set(etapes[-1]) != {"wait_template"} or (
+                " ".join(etapes[-1]["wait_template"].split()) != fin):
+            ecarts.append(f"dernière étape : attente sans limite de `{fin}`")
+        messages = [e for e in etapes if e.get("action") == "script.notification_envoyer"]
+        if not messages or any(e.get("continue_on_error") is not True for e in messages):
+            ecarts.append("une notification en erreur ferait sauter l'attente")
+        if ecarts:
+            ERRORS.append(f"T16 - {name} : {ecarts}")
+    if not any(e.startswith("T16") for e in ERRORS):
+        print("✔ T16 - Une coupure par silence (2 stations)")
+
+
 def test_escalade_pont_differee() -> None:
     """T14 - pont_idiamant.md §5.2 : une garde fausse diffère le tir unique.
 
@@ -712,11 +747,12 @@ TESTS = (
     test_message_selon_cycle_constate,
     test_escalade_pont_differee,
     test_rallumage_reaffirme,
+    test_une_coupure_par_silence,
 )
 
 
 def main() -> int:
-    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.7)")
+    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.8)")
     print(f"ROOT = {ROOT}")
     print()
     for test in TESTS:
