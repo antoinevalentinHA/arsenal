@@ -108,7 +108,7 @@ async def test_chauffe_eau_tardif_au_demarrage(banc, retour):
 
 
 @pytest.mark.parametrize("redemarrage", [False, True])
-async def test_chauffe_eau_absent_plus_longtemps_que_l_attente(banc, redemarrage):
+async def test_chauffe_eau_absent_longtemps(banc, redemarrage):
     """Rien n'est annoncé ni désactivé tant que la demande ne peut pas être reçue."""
     b = await _sejour(banc)
     if redemarrage:

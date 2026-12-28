@@ -83,14 +83,12 @@ Aucun autre état ECS n’est reconnu contractuellement.
 - La planification ECS repose sur :
   - une **autorisation explicite**,
   - une **fenêtre calendaire bornée** (date début / date fin).
-- La borne de fin est **opposable même si Home Assistant était arrêté, ou le
-  chauffe-eau injoignable, à l'échéance** : la clôture du séjour est rattrapée
-  au démarrage, dès que le système est stable, ou au retour du chauffe-eau. Ce
-  retour ne décide rien : il fait réexaminer la borne calendaire. Une fenêtre
-  dont le début est postérieur à la fin est en cours de saisie : elle ne donne
-  lieu à aucun rattrapage.
-- La clôture n'est **jamais prononcée sans chauffe-eau joignable** : la
-  programmation reste active tant que le mode absence n'a pas pu être demandé.
+- La borne de fin est **opposable même si Home Assistant était arrêté à
+  l'échéance** : la clôture du séjour est rattrapée au démarrage, dès que le
+  système est stable. Une fenêtre dont le début est postérieur à la fin est en
+  cours de saisie : elle ne donne lieu à aucun rattrapage.
+- La clôture n'est **jamais prononcée sans chauffe-eau joignable** : la demande
+  attend qu'il le soit, sans limite de temps, et la programmation reste active.
   Les dates et la programmation sont relues juste avant la demande : un séjour
   prolongé, ou un nouveau séjour, n'est pas clos.
 - Les paramètres de planification :
