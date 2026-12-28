@@ -37,7 +37,7 @@ Toute durée de confirmation non issue de ce document est invalide.
 
 | Paramètre | Valeur | Implémentation |
 |---|---|---|
-| Délai de confirmation | `00:05:00` | Implémentation typique : paramètre `for:` sur trigger `binary_sensor.coupure_secteur` `on → off` |
+| Délai de confirmation | `00:05:00` | Implémentation typique : paramètre `for:` sur trigger `binary_sensor.coupure_secteur` → `off`, sans condition sur l'état précédent (cf. [`30_cycle_vie_et_signalisation.md`](30_cycle_vie_et_signalisation.md), sortie garantie) |
 
 **Justification :** implémente la monotonicité contractuelle. Garantit que le retour secteur est stable avant clôture de l'épisode. Empêche toute oscillation rapide entre états "panne" et "normal" après rétablissement du secteur. Élimine les faux retours et rebonds post-coupure.
 

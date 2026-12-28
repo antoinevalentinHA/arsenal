@@ -11,19 +11,24 @@
 #
 #  ✅ PRINCIPE
 #     - Déclenchement sur hors-ligne avéré :
-#         • bridge_state ∈ {off, unavailable} pendant 5 min
+#         • bridge_state ∈ {off, unavailable} et systeme_stable = on,
+#           pendant 5 min (état, et non front : vaut aussi au démarrage)
 #     - Action :
 #         • hassio.addon_restart (Zigbee2MQTT)
 #     - Vérification post-restart :
 #         • attente active du retour ON (wait_template)
 #         • timeout 3 min (échec si pas de retour)
 #     - Backoff réel (sans horloge) :
-#         • timer.zigbee2mqtt_reload_backoff
-#         • délai progressif : 10/20/30/40/50/60 min (cap 60)
+#         • timer.zigbee2mqtt_reload_backoff, armé AVANT la relance
+#         • délai progressif : 10/20/30/40/50 min (cap 60)
+#     - Reprise :
+#         • après démarrage ou rechargement, incident reconfirmé 5 min
+#         • un backoff actif n'est jamais préempté
 #     - Plafond :
-#         • blocage après 5 tentatives consécutives
-#     - Reset automatique :
-#         • dès que le bridge repasse ON (2 min stables)
+#         • blocage notifié après 5 relances sans retour tenu
+#     - Clôture (compteur à zéro, un seul message) :
+#         • seulement quand le bridge est resté ON 2 min
+#         • un retour plus bref ne clôt rien : compteur et backoff tiennent
 #
 #  🧱 GARDE-FOUS
 #     - Pas de time_pattern
@@ -44,9 +49,15 @@
     # Hors-ligne avéré (persistant)
     - platform: template
       value_template: >
-        {{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') in ['off','unavailable'] }}
+        {{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') in ['off','unavailable']
+           and is_state('input_boolean.systeme_stable', 'on') }}
       for: "00:05:00"
       id: offline
+
+    # Reprise apres rechargement effectif de ce bloc (bail ou for: perdus)
+    - platform: event
+      event_type: automation_reloaded
+      id: reprise
 
     # Backoff écoulé -> nouvelle tentative si toujours hors-ligne
     - platform: event
@@ -71,6 +82,9 @@
     - variables:
         tentative: "{{ states('input_number.zigbee_reload_tentatives') | int(0) }}"
         plafond: "{{ tentative >= 5 }}"
+        # Bloquée : plafond atteint ET backoff arrêté. Backoff actif = la 5e
+        # relance attend encore son verdict.
+        bloquee: "{{ plafond and not is_state('timer.zigbee2mqtt_reload_backoff', 'active') }}"
         delai_min: >
           {% set d = (tentative + 1) * 10 %}
           {{ [d, 60] | min }}
@@ -93,7 +107,54 @@
               data:
                 value: 0
 
+            - if:
+                - condition: template
+                  value_template: "{{ tentative == 0 }}"
+              then:
+                - stop: "Z2M OK — aucun episode ouvert"
+
+            - service: script.notification_envoyer
+              data:
+                cible: input_text.telephone_parent_1_notify
+                titre: "{{ '✅ Zigbee2MQTT — chaîne débloquée' if bloquee else '✅ Zigbee2MQTT — épisode clos' }}"
+                message: >
+                  {{ now().strftime('%d/%m %H:%M') }}
+                  Bridge en ligne depuis 2 min, après {{ tentative }}
+                  relance(s) automatique(s). Compteur remis à zéro.
+
             - stop: "Z2M OK — reset"
+
+    # Un timer actif n'est jamais preempte ; incident encore confirme (R-RECOV-5)
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: >
+                {{ trigger.id in ['offline', 'reprise']
+                   and is_state('timer.zigbee2mqtt_reload_backoff', 'active') }}
+          sequence:
+            - stop: "Backoff actif — expiration normale attendue"
+        - conditions:
+            - condition: trigger
+              id: reprise
+          sequence:
+            # Confirmation reprise a zero : le `for:` du bloc recree est perdu.
+            # `stop`, et non `condition` : une condition fausse dans une
+            # branche n'arrete que la branche.
+            - if:
+                - condition: template
+                  value_template: >
+                    {{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') not in ['off', 'unavailable'] }}
+              then:
+                - stop: "Reprise : pont en ligne"
+            - wait_template: >
+                {{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') not in ['off', 'unavailable'] }}
+              timeout: "00:05:00"
+              continue_on_timeout: true
+            - if:
+                - condition: template
+                  value_template: "{{ wait.completed }}"
+              then:
+                - stop: "Reprise : retour avant confirmation"
 
     # ======================================================
     # 🧠 Gardien : si backoff finit mais bridge déjà OK -> annule et stop
@@ -133,18 +194,6 @@
             - stop: "Plafond atteint"
 
     # ======================================================
-    # Si on vient d’un nouveau offline, on annule un backoff pendu
-    # ======================================================
-    - choose:
-        - conditions:
-            - condition: trigger
-              id: offline
-          sequence:
-            - service: timer.cancel
-              target:
-                entity_id: timer.zigbee2mqtt_reload_backoff
-
-    # ======================================================
     # 📈 Incrément tentatives
     # ======================================================
     - service: input_number.set_value
@@ -156,7 +205,18 @@
     # ======================================================
     # 🔧 Restart add-on Zigbee2MQTT
     # ======================================================
+    # Bail (R-RECOV-4) : arme AVANT l'action. Une execution interrompue
+    # laisse un timer actif, donc une reprise.
+    - service: timer.start
+      target:
+        entity_id: timer.zigbee2mqtt_reload_backoff
+      data:
+        duration: >
+          {% set m = delai_min | int(10) %}
+          {{ '%02d:%02d:%02d' | format((m // 60), (m % 60), 0) }}
+
     - service: hassio.addon_restart
+      continue_on_error: true
       data:
         addon: 45df7312_zigbee2mqtt
 
@@ -169,27 +229,28 @@
       continue_on_timeout: true
 
     - choose:
-        # ✅ Succès
+        # En ligne : la clôture vient du retour tenu 2 min. D'ici là,
+        # compteur et backoff restent armés (un retour bref n'est rien).
         - conditions: >
             {{ is_state('binary_sensor.zigbee2mqtt_bridge_connection_state','on') }}
+          sequence:
+            - stop: "En ligne — cloture apres 2 min"
+
+        # ⛔ 5e échec : blocage immédiat et notifié (invariant 7)
+        - conditions: "{{ tentative + 1 >= 5 }}"
           sequence:
             - service: timer.cancel
               target:
                 entity_id: timer.zigbee2mqtt_reload_backoff
 
-            - service: input_number.set_value
-              target:
-                entity_id: input_number.zigbee_reload_tentatives
-              data:
-                value: 0
-
             - service: script.notification_envoyer
               data:
                 cible: input_text.telephone_parent_1_notify
-                titre: "✅ Zigbee2MQTT relancé"
+                titre: "⛔ Zigbee2MQTT — blocage sécurité"
                 message: >
                   {{ now().strftime('%d/%m %H:%M') }}
-                  Bridge de nouveau en ligne après redémarrage automatique.
+                  5 tentatives consécutives échouées.
+                  Relances suspendues jusqu'au retour constaté.
 
       default:
         # ❌ Échec -> backoff + notification

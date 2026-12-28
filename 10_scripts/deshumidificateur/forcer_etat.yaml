@@ -11,7 +11,7 @@
 #   - reçoit une intention (on / off)
 #   - vérifie les préconditions immédiates :
 #       * validité de l'entrée
-#       * disponibilité de la source de vérité
+#       * disponibilité de la source de vérité et de la mesure
 #       * disponibilité de l'entité de commande
 #   - émet au plus une commande matérielle
 #   - délègue la qualification post-commande à :
@@ -21,6 +21,7 @@
 #
 # 🔗 DEPENDANCES
 #   - binary_sensor.deshumidificateur_actif
+#   - sensor.prise_deshumidificateur_power
 #   - switch.deshumidificateur
 #   - script.guard_deshumidificateur
 #   - input_text.deshum_guard_last_verdict
@@ -43,6 +44,11 @@
 #   - La disponibilité de switch.deshumidificateur est vérifiée
 #     à l'ouverture uniquement (T0). Une indisponibilité survenant
 #     entre la vérification et l'émission n'est pas détectée.
+#     Si l'émission lève une erreur, `continue_on_error` laisse la séquence
+#     atteindre le guard : l'échec est qualifié et compte dans les deux
+#     corrections, au lieu d'avorter sans verdict.
+#   - Sans mesure lisible, `binary_sensor.deshumidificateur_actif` vaut `off` :
+#     la prise est donc lue ici, et aucune commande n'est émise à l'aveugle.
 #   - Toute validation repose exclusivement sur le guard.
 #   - La synchronisation avec le guard repose sur l'écriture de
 #     input_text.deshum_guard_last_ts.
@@ -78,7 +84,8 @@ set_deshumidificateur_state:
         - conditions:
             - condition: template
               value_template: >
-                {{ current_real_state in ['unknown', 'unavailable'] }}
+                {{ current_real_state in ['unknown', 'unavailable']
+                   or not is_number(states('sensor.prise_deshumidificateur_power')) }}
           sequence:
             - stop: "Source de verite indisponible"
 
@@ -123,11 +130,13 @@ set_deshumidificateur_state:
                     {{ target_state_normalized == 'on' }}
               sequence:
                 - action: switch.turn_on
+                  continue_on_error: true
                   target:
                     entity_id: switch.deshumidificateur
 
           default:
             - action: switch.turn_off
+              continue_on_error: true
               target:
                 entity_id: switch.deshumidificateur
 
