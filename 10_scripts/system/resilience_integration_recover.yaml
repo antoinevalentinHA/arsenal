@@ -219,10 +219,23 @@ resilience_integration_recover:
     - choose:
         - conditions: "{{ op == 'reset' }}"
           sequence:
-            # Notification AVANT remise a zero : `tentative` porte encore la
-            # valeur d'avant le reset. L'invariant 9 exige une notification sur
-            # "retour OK" ; elle manquait, si bien qu'un episode ouvert par un
-            # "relance en echec" notifie se refermait dans le silence.
+            # Remise a zero AVANT toute notification : un service notify absent
+            # arrete le script, meme avec `continue_on_error`. Dans l'ordre
+            # inverse, la chaine restait bloquee au plafond apres un retour
+            # constate (R-RECOV-2). `tentative` et `plafond` sont des variables
+            # deja evaluees : les messages gardent la valeur d'avant le reset.
+            - service: timer.cancel
+              target:
+                entity_id: "{{ backoff_timer }}"
+            - service: input_number.set_value
+              target:
+                entity_id: "{{ attempts_entity }}"
+              data:
+                value: 0
+
+            # L'invariant 9 exige une notification sur "retour OK" : un episode
+            # ouvert par un "relance en echec" notifie ne se referme pas en
+            # silence.
             # Deux branches distinctes plutot qu'un titre calcule : le contrat
             # Notifications (T6) exige un emoji normatif EN TETE du titre, donc
             # un litteral, pas une expression Jinja.
@@ -266,14 +279,6 @@ resilience_integration_recover:
                     message: >
                       chaine={{ prefix }} op=reset issue=episode_clos
                       tentatives={{ tentative }}
-            - service: timer.cancel
-              target:
-                entity_id: "{{ backoff_timer }}"
-            - service: input_number.set_value
-              target:
-                entity_id: "{{ attempts_entity }}"
-              data:
-                value: 0
             - stop: "reset"
 
     # =========================
