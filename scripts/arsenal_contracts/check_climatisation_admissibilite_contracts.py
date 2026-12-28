@@ -116,6 +116,10 @@ CLIM_BLOQUEE_SOURCES = [
 # Vocabulaire fermé figé de clim_action_en_cours (survol F3/D7)
 CLIM_ACTION_VOCAB = ["cool_actif", "dry_actif", "heat_actif", "bloquee", "arret"]
 
+# Transit décision → exécution (contrat 08, « Décision changée pendant une exécution »)
+AUTOMATION_TRANSIT = ROOT / "11_automations" / "climatisation" / "trigger_execution.yaml"
+AUTOMATION_TRANSIT_ID = "10030000000105"
+
 # Abstention de l'état rapporté (C30 A6a)
 SENSOR_CLIM_MODE_LOCAL = (
     ROOT / "12_template_sensors" / "climatisation" / "decision" / "mode.yaml"
@@ -1657,6 +1661,97 @@ def test_notification_echec_message_neutre():
     print("  ✔ notification échec : message neutre conforme (C30 A6b)")
 
 
+# ---------------------------------------------------------------------------
+# Tests — Résilience : décision changée pendant une exécution
+# ---------------------------------------------------------------------------
+
+def ecarts_transit(automation):
+    """Écarts de l'automatisation de transit au contrat 08 ; liste vide si conforme."""
+    from types import SimpleNamespace
+
+    from jinja2 import Environment
+
+    def rendu(gabarit, script="off", avant="cool", apres="heat"):
+        """Valeur d'un gabarit pour un état du script et un changement de décision."""
+        texte = Environment().from_string(str(gabarit)).render(
+            is_state=lambda e, v: (script if e == "script.clim_execution" else "?") == v,
+            trigger=SimpleNamespace(
+                from_state=SimpleNamespace(state=avant) if avant else None,
+                to_state=SimpleNamespace(state=apres),
+            ),
+        )
+        return texte.strip() == "True"
+
+    declencheurs = automation.get("trigger") or []
+    conditions = automation.get("condition") or []
+    actions = automation.get("action") or []
+    ecarts = []
+    if any(not isinstance(e, dict) or "enabled" in e
+           for e in [*declencheurs, *conditions, *actions]):
+        return ["forme inattendue, ou étape désactivable par `enabled`"]
+    if automation.get("mode") != "restart":
+        ecarts.append("`mode: restart` attendu : la dernière décision l'emporte")
+    if [
+        {k: v for k, v in t.items() if k != "id"} for t in declencheurs
+    ] != [{"platform": "state", "entity_id": "sensor.clim_mode_commande"}]:
+        ecarts.append("tout changement de sensor.clim_mode_commande doit déclencher, sans filtre")
+
+    gabarits = [c.get("value_template") for c in conditions if c.get("condition") == "template"]
+    if [c for c in conditions if c.get("condition") != "template"] != [
+        {"condition": "state", "entity_id": "input_boolean.systeme_stable", "state": "on"}
+    ]:
+        ecarts.append("seule garde d'état attendue : input_boolean.systeme_stable à on")
+
+    def accepte(**monde):
+        return all(rendu(g, **monde) for g in gabarits)
+
+    if not (accepte() and accepte(script="on") and accepte(script="on", avant=None)):
+        ecarts.append("un changement de décision est refusé")
+    if not accepte(apres="cool"):
+        ecarts.append("hors exécution, un changement d'attribut n'est plus relayé")
+    if accepte(script="on", apres="cool"):
+        ecarts.append("un changement d'attribut pendant une exécution interrompt l'attente")
+
+    if len(actions) != 2 or "wait_template" not in actions[0]:
+        ecarts.append("l'action doit attendre la fin du script, puis le relancer")
+        return ecarts
+    attente, relance = actions
+    if rendu(attente["wait_template"], script="on") or not rendu(attente["wait_template"]):
+        ecarts.append("l'attente ne porte pas sur la fin de script.clim_execution")
+    borne = re.fullmatch(r"(\d+):(\d+):(\d+)", str(attente.get("timeout", "")))
+    if not borne or int(borne[1]) * 60 + int(borne[2]) < 1:
+        ecarts.append("attente sans borne, ou de moins d'une minute")
+    if relance != {
+        "service": "script.turn_on", "target": {"entity_id": "script.clim_execution"}
+    }:
+        # Un appel direct lierait l'exécution à l'automatisation : `restart` la couperait.
+        ecarts.append("la relance doit passer par script.turn_on, jamais par un appel direct")
+    return ecarts
+
+
+def test_transit_pendant_execution():
+    """
+    Contrat 08 (§ Décision changée pendant une exécution) : le script ignore un
+    appel reçu pendant qu'il s'exécute. Le transit attend sa fin, puis le relance.
+    """
+    import yaml
+
+    rel = AUTOMATION_TRANSIT.relative_to(ROOT)
+    if not AUTOMATION_TRANSIT.is_file():
+        fail(f"transit : fichier absent : {rel} (contrat 08)")
+        return
+    automations = [a for a in yaml.safe_load(read(AUTOMATION_TRANSIT)) or []
+                   if str(a.get("id")) == AUTOMATION_TRANSIT_ID]
+    if len(automations) != 1:
+        fail(f"transit : ID {AUTOMATION_TRANSIT_ID} attendu une fois. Fichier : {rel}")
+        return
+    ecarts = ecarts_transit(automations[0])
+    for ecart in ecarts:
+        fail(f"transit : {ecart} (contrat 08). Fichier : {rel}")
+    if not ecarts:
+        print("  ✔ transit : une décision changée pendant une exécution est relancée ensuite")
+
+
 TESTS = [
     # Présence
     test_helpers_admissibles_presents,
@@ -1696,6 +1791,8 @@ TESTS = [
     test_coherence_abstention_operandes,
     test_restitution_derivee_abstention,
     test_notification_echec_message_neutre,
+    # Résilience — décision changée pendant une exécution (contrat 08)
+    test_transit_pendant_execution,
     # Résilience — notification d'échec persistant (C13 — D5)
     test_notification_echec_execution_persistant,
     # Documentation

@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — CLIMATISATION
 ## 07 — Exécution — Application idempotente
 
-**Version contrat :** v1.5
+**Version contrat :** v1.7
 
 ---
 
@@ -236,6 +236,39 @@ Conditions de relance :
 - `input_boolean.clim_execution_echec` est `on`
 - `sensor.clim_target_mode` est dans `['cool', 'dry', 'heat', 'off']`
 - `counter.clim_execution_retry_count` ≤ 2
+
+---
+
+## Décision changée pendant une exécution
+
+Une exécution lit la décision une seule fois, à son départ. `script.clim_execution`
+est en `mode: single` : un appel reçu pendant qu'il s'exécute est ignoré. Sans relais,
+la nouvelle décision est perdue : l'exécution conclut au succès sur l'ancienne cible.
+Si l'incohérence était déjà active, le watchdog ne voit aucun front.
+
+| Entité | Rôle |
+|---|---|
+| `automation.clim_application_automatique` | Relaie tout changement de `sensor.clim_mode_commande` vers `script.clim_execution` |
+
+Règles (v1.7) :
+
+- Le relais **attend la fin** de l'exécution en cours, puis relance le script. Celui-ci
+  relit la décision courante. Hors exécution, la relance est immédiate.
+- L'exécution en cours n'est **jamais interrompue** : le relais l'appelle par
+  `script.turn_on`, et non directement. Son `mode: restart` ne coupe que l'attente.
+- Plusieurs changements pendant une même exécution donnent **une seule** relance. La
+  dernière décision l'emporte.
+- Pendant une exécution, un changement d'attribut sans changement de décision est
+  ignoré. Il ajouterait une commande face à une unité qui refuse.
+- L'attente est bornée à 5 min. Au-delà, l'appel est ignoré par le script, comme avant.
+
+La relance répond à une **décision nouvelle** : ce n'est pas un retry de la commande
+précédente. En cas d'échec, elle consomme le même budget de reprise.
+
+Limite connue : si Home Assistant s'arrête avant cette relance, moins d'une minute
+après le changement, l'incohérence n'est pas encore établie. Au redémarrage, elle ne
+l'est pas non plus si l'unité a répondu avant la fin du démarrage. L'ancien mode reste
+alors en place jusqu'au prochain changement.
 
 ---
 
