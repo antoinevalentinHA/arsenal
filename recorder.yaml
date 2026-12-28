@@ -585,6 +585,54 @@ include:
     - binary_sensor.presence_famille_securite
     - binary_sensor.presence_confort_thermique_stabilisee
 
+    # ⏳ MICROSCOPE — instrumentation temporaire de chantier
+    # Chantier   : C58 — Fiabilisation de la présence sécurité et du cycle
+    #              désarmement / réarmement, lot L9 (mesure)
+    # Autorité   : audits/04_chantiers/transverses/c58_fiabilisation_presence_securite.md §3 (L9), §6 ·
+    #              audits/03_plans_action/alarme/plan_sortie_mode_test_alarme.md §3 (indicateurs I1–I10)
+    # Objet      : rendre mesurables, par téléphone et par source, les retours
+    #              maison vide et le cycle d'armement : zone sécurité et
+    #              approche par parent, Wi-Fi domestique, haute précision
+    #              effective, projections confirmées, délai d'entrée, fenêtre
+    #              de haute précision, cohérence de la couche téléphones.
+    # Ajouté     : 2026-12-28, PR « historisation de mesure C58 » — activation
+    #              effective au rechargement du recorder / redémarrage HA
+    # Preuve     : sur une fenêtre d'au moins 40 retours maison vide (dont 15 du
+    #              téléphone de Parent 2 seul, 10 après absence longue, 10 retours
+    #              courts) : (a) délai commande haute précision → capteur
+    #              haute précision `on` → première entrée en zone sécurité,
+    #              médiane et p90, avant / après L8 ; (b) part des retours
+    #              désarmés avant la porte et part des délais expirés, par parent
+    #              (référence 45 % / 17 % pour Parent 2) ; (c) aucune absence non
+    #              reconnue > 30 min hors babysitting / visiteur. Contre-preuve :
+    #              (a) inchangé après L8, ou (b) sans progression.
+    # Fenêtre    : enregistrement continu dès activation ; relecture hors ligne
+    #              sur sauvegarde (analyse L4).
+    # Échéance   : 2027-03-31 — opposable ; aucune reconduction tacite au-delà.
+    # Sortie     : RETRAIT des entités de mesure pure (haute précision, timers,
+    #              projections) ; REQUALIFICATION PERMANENTE possible pour
+    #              zone sécurité / approche par parent et Wi-Fi domestique si la
+    #              relecture d'une décision active l'exige, avec motif écrit.
+    # Dépassement : réévaluation propriétaire obligatoire ; reconduction interdite
+    #              sans nouvelle échéance datée.
+    # Cardinalité : binaire (on/off) pour tous les capteurs ; idle/active/paused
+    #              pour les timers. Aucune position, aucun attribut variable :
+    #              les entités person.* et device_tracker.* ne sont PAS historisées.
+    # Fréquence  : quelques transitions par retour (< 5/h), timers compris.
+    - binary_sensor.zone_securite_parent_1
+    - binary_sensor.zone_securite_parent_2
+    - binary_sensor.approche_securite_parent_1
+    - binary_sensor.approche_securite_parent_2
+    - binary_sensor.presence_wifi_maison
+    - binary_sensor.haute_precision_parent_1
+    - binary_sensor.haute_precision_parent_2
+    - binary_sensor.presence_famille_securite_confirmee_alarme
+    - binary_sensor.presence_famille_securite_absence_confirmee_alarme
+    - binary_sensor.telephone_incoherent_parent_1
+    - binary_sensor.telephone_incoherent_parent_2
+    - timer.delai_entree
+    - timer.high_accuracy_securite
+
     # =====================================================
     # ==== ❄️ CLIMATISATION ====
     # =====================================================
