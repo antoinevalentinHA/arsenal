@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Corriger l'orchestrateur de retry de la consigne ECS (`dhw_setpoint`) pour qu'un timeout de confirmation pendant un cycle soit rattrapé **sans jamais** produire une consigne fausse, obsolète ou hors cycle. |
 | **Domaine** | ECS (exécution transactionnelle via l'écrivain souverain). Contrat générique impliqué : `contrats/boiler/retry_transactionnel.md`. |
-| **Statut** | **Ouvert (2026-11-04) — cadrage livré : constats, architecture cible A + B + C validée dans son principe par l'opérateur, arbitrages AR-1 à AR-7 rendus (§5.1 ; AR-2 sous condition), amendements contractuels proposés et en attente de relecture.** Implémentation de l'architecture cible **non autorisée** à ce stade (§11). **Seule exception : correctif ciblé D10 (Lot 0-bis, 2026-11-22, §13), demandé par l'opérateur après l'incident du jour — contrat `application_consigne.md` V1.3, script bridge, checker T17 ; fusionné et déployé le 2026-11-22, chemin nominal validé en L4.** |
+| **Statut** | **Ouvert (2026-11-04) — cadrage livré : constats, architecture cible A + B + C validée dans son principe par l'opérateur, arbitrages AR-1 à AR-7 rendus (§5.1 ; AR-2 sous condition), amendements contractuels proposés et en attente de relecture.** Implémentation de l'architecture cible **non autorisée** à ce stade (§11). **Seule exception : correctif ciblé D10 (Lot 0-bis, 2026-11-22, §13), demandé par l'opérateur après l'incident du jour — contrat `application_consigne.md` V1.3, script bridge, checker T17 ; fusionné et déployé le 2026-11-22, chemin nominal validé en L4.** **Le 2026-12-28, le propriétaire a accepté de réparer le retry existant, par trois modifications seulement (§14) ; les Lots 1 et 2 restent soumis à son accord.** |
 | **Priorité** | P1 — un cycle ECS peut échouer sans rattrapage (constaté) ; le mécanisme actuel peut, par lecture du code, appliquer une valeur fausse (boost) ou une consigne haute hors cycle (chemin watchdog). |
 | **Ouvert le** | 2026-11-04, sur décision de l'opérateur, à la suite de l'incident du jour (§1). |
 | **Registre** | Ligne **C59**, ① Actifs, [`REGISTRE_CHANTIERS.md`](../../REGISTRE_CHANTIERS.md). Ce document est la source faisant foi. |
@@ -338,7 +338,7 @@ Les textes ci-dessous sont **soumis à validation**. Aucun fichier de contrat n'
 l'ouverture de C59. Après validation, ils sont reportés tels quels (Lot 1, §7) dans les contrats
 propriétaires, chacun sous un bloc d'amendement daté, selon l'usage du dépôt.
 
-### 6.1 `contrats/boiler/retry_transactionnel.md` → v1.2
+### 6.1 `contrats/boiler/retry_transactionnel.md` → v1.3 (la v1.2 est celle du §14)
 
 - **A-RT-1 — ajout d'un §14 « Déclinaison ECS (C59) »**, sans modifier les §1–§13 applicables au chauffage :
 
@@ -583,6 +583,8 @@ Checkers existants à exécuter et garder verts :
   (publication non bloquante du bridge). Fusionné (#884), déployé le 2026-11-22, chemin nominal
   validé en L4 ; chemin d'erreur non établi (réserve opportuniste). D7 et le reste de l'architecture cible restent soumis au
   GO des Lots 1 et 2.
+- **Réparation du retry existant (2026-12-28, §14)** : trois modifications acceptées par le
+  propriétaire. Correctif livré, non déployé. Les Lots 1 et 2 restent soumis à son accord.
 - **Hors périmètre, signalé** :
   - AR-4 et AR-5 ;
   - la durée maximale des cycles face au watchdog : **instruite au §12.4** (EX-D1).
@@ -666,7 +668,7 @@ retour basse bénéficie d'une seconde tentative avant l'échec.
 |---|---|---|
 | **AR-8** | **Fermer W7 dans la cible** : le script d'attente ne rend `succes` que si `ecs_cycle_en_cours` est toujours à `on` ; sinon `annule` / `cycle_ferme`, et le cycle ferme sa session sans poursuivre. Le déclenchement revérifie aussi V2 **après** le retour de T2, et journalise une T2 conclue après la libération du verrou. Effet : C59 n'étend pas ECS-WD-2. | C59, sans toucher aux gardiens ni au watchdog |
 | **AR-9** | **Réduire W2 après un échec de cycle** : sur les trois sorties en échec postérieures à une émission haute (l. 264, 370, 399), armer aussi le gardien post-prélèvement via le script existant `ecs_armer_gardien_post_prelevement`. Cela donne un second correcteur, différé, qui alerte en cas de double échec. Aucun gardien n'est modifié ; seul `cycle.yaml` l'est, et il fait déjà partie du Lot 2. | C59 (recommandé) |
-| **AR-10** | W2 en régime général (réenclenchement du gardien hors cycle tant que l'incohérence persiste, alerte après échec), W3 (fraîcheur de la télémétrie dans le capteur d'incohérence), W5 et W6 (`ecs_pipeline_en_cours` non libéré par le watchdog). Tous touchent un gardien ou le watchdog, en dehors du périmètre arbitré pour C59 (EX-G ; arbitrage watchdog). | **Hors C59** : à ouvrir comme chantier distinct si l'opérateur le décide |
+| **AR-10** | W2 en régime général (réenclenchement du gardien hors cycle tant que l'incohérence persiste, alerte après échec), W3 (fraîcheur de la télémétrie dans le capteur d'incohérence), W5 et W6 (`ecs_pipeline_en_cours` non libéré par le watchdog). Tous touchent un gardien ou le watchdog, en dehors du périmètre arbitré pour C59 (EX-G ; arbitrage watchdog). | **Hors C59** : à ouvrir comme chantier distinct si l'opérateur le décide. La reprise de W2 est ouverte le 2026-12-28 sous [**C61**](c61_reprise_gardien_consigne_hors_cycle.md), dont relève la modification de `10250000000006` : le critère 4 (§10) s'apprécie sur les seules PR de C59 |
 
 ### 12.2 EX-N1 à EX-N3 — Le no-op local du bridge
 
@@ -907,3 +909,68 @@ non observée sur le correctif.
 | Validation, chemin nominal | **L4**. 22:17:06 : appel manuel du bridge à 11 °C (sous la température du ballon, sans effet thermique). Trace `finished` jusqu'à l'étape 9, ACK `applied` corrélé (même `request_id`), helper vide, `getTempWWsoll` = 11 sur la chaudière. 22:18:16 et 22:18:32 : le gardien hors cycle (`10250000000006`) ramène la consigne à 10 °C par deux transactions `finished` ; dernier ACK `applied` corrélé ; `getTempWWsoll` = 10 sur la chaudière. |
 | Validation, chemin d'erreur | **Non établie.** Une publication refusée qui conclut *timeout local HA* et laisse le helper vide n'est pas provoquée (même logique que AR-6). Elle reste une **réserve opportuniste**. |
 
+---
+
+## 14. Réparation du retry existant (2026-12-28)
+
+**Décision du propriétaire (2026-12-28).** Accord pour réparer le retry existant, limité à trois
+modifications : « retirer l'exclusion comme dans #915, renvoyer 10 °C et non la consigne haute quand
+c'est le retour qui est perdu, et ne renvoyer que pendant un cycle ». Cet accord **ne vaut pas** GO
+des Lots 1 et 2 : les textes du §6 restent non appliqués.
+
+**Constat.** Quand le pont ne répond pas, les capteurs gardent l'accusé de la transaction
+précédente, le plus souvent `applied`. L'armement en concluait qu'il n'y avait rien à renvoyer. Le
+retry restait donc inactif dans le cas pour lequel il existe. Même défaut que celui corrigé pour le
+chauffage par #915 (rapport d'audit du 2026-12-24, ARB-11).
+
+**Aucun cas réel connu.** Le dépôt ne contient aucun cas de commande perdue dont le renvoi aurait été
+bloqué par cette exclusion. Le 2026-11-04, l'accusé affiché était `accepted` ; le 2026-11-22, le
+bridge s'arrêtait en erreur avant de conclure.
+
+**Modifications.**
+
+| Fichier | Changement |
+|---|---|
+| `retry_transactionnel/armement.yaml` | L'accusé d'une **autre** transaction ne conclut plus rien : exclusion retirée. |
+| `retry_transactionnel/declenchement.yaml` | Le renvoi exige `input_boolean.ecs_cycle_en_cours` à `on`. |
+| `10_scripts/ecs/cycle.yaml` | Étape 8 : la cible de session passe à 10 °C avant l'envoi du retour. |
+| `contrats/boiler/retry_transactionnel.md` | v1.1 → **v1.2**, §3 et §6.1. Chauffage inchangé. |
+| `contrats/ecs/ecs_pipeline_global_cycle.md` | §4.6 : une phrase. |
+| `check_boiler_transactionnel_contracts.py` | **T18** étendu à l'ECS : qualification du timeout, cycle exigé, cible de session écrite avant la consigne haute et avant le retour. |
+
+**Effet sur les constats** (simulation, automatisations et scripts réels) :
+
+| Réf | Après correctif |
+|---|---|
+| **D1** | **Partiel.** Consigne haute renvoyée 30 s après l'échec quand le cycle continue, c'est-à-dire quand l'accusé affiché est `applied` (D7). S'il vaut autre chose, le cycle ferme la session avant le renvoi, comme le 2026-11-04 : **inchangé**. |
+| **D2** | **Corrigé** quand le cycle continue : 10 °C est renvoyé, avant la fin du cycle. Sinon le gardien hors cycle s'en charge, comme avant. |
+| **D3** | **Ouvert, et plus facile à atteindre.** Le renvoi d'un boost porte la consigne haute. Boost perdu : sans effet, elle est déjà en place. Boost appliqué dont l'accusé s'est perdu : le renvoi l'annule. |
+| **D4** | **Corrigé.** Après le watchdog, la consigne haute ne repart plus. |
+| **D5** | **Ouvert.** Un renvoi abandonné laisse `retry_pending` à `on` jusqu'à la commande suivante, qui l'efface. |
+| **D6** | **Ouvert, et plus facile à atteindre.** Un renvoi sans transaction laisse le compteur à 1 ; la commande suivante, si elle se perd, n'est pas renvoyée. Elle ne l'était pas non plus avant. |
+| **D7** | **Ouvert.** Non touché. Le bridge corrèle bien l'accusé à sa commande ; seule la relecture de `confirmee` ne le fait pas. Le renvoi en dépend : c'est elle qui laisse le cycle continuer. |
+| **D8** | **Ouvert.** Non touché. |
+| **D9** | **Ouvert, un peu plus de bruit.** Une commande de gardien restée sans réponse journalise « ECS retry bloque » même quand l'accusé affiché est `applied`. |
+| **D10** | Déjà traité (§13). Une publication refusée au compte qui lance le cycle est maintenant renvoyée par l'automatisation, qui n'agit pas au nom de ce compte. |
+
+**Deux cas moins bons qu'avant**, trouvés en simulation :
+
+- **Boost appliqué, accusé perdu.** Le renvoi ramène 54 °C à 49 °C. Le ballon finit entre 49,0 et
+  49,8 °C au lieu de 50 °C, et le cycle s'arrête au watchdog (30 min) au lieu de 25 min environ. Si
+  le pont a répondu `accepted`, rien ne change : l'ancien retry faisait déjà ce renvoi.
+- **Retour demandé pendant un renvoi resté sans réponse.** Le bridge ne traite qu'un appel à la fois
+  (`mode: single`) : le retour est ignoré, le cycle se ferme, et le gardien hors cycle remet 10 °C
+  environ 2 min plus tard, dont 20 s hors cycle. Il faut un boost sans accusé, un renvoi perdu et la
+  cible atteinte dans les mêmes 15 s.
+
+**Reste ouvert**, à traiter par les Lots 1 et 2 s'ils sont acceptés : D7 ; l'incident du 2026-11-04,
+où le cycle ferme la session avant le renvoi ; le boost perdu (D3) ; le compteur figé (D6).
+
+**Déploiement et preuves.**
+
+| Preuve | Niveau | Qualification |
+|---|---|---|
+| CI verte, T18 comprise ; essais simulés `tools/banc_ha/tests/test_retry_ecs.py` | — | Acquise à la fusion |
+| Après rechargement, la configuration chargée des automatisations `10250000000028` et `…030` et de `script.chauffage_ecs_cycle` porte les trois modifications | L3 | **Verrou actif solvable** |
+| Sept jours de cycles sans renvoi parasite : `last_triggered` de `10250000000030` ne change pas sans « ECS timeout » au journal | L3 | **Verrou actif solvable** |
+| Un renvoi réel qui aboutit pendant un cycle | L3 | **Réserve opportuniste** : aucune perte n'est provoquée (AR-6) |

@@ -61,7 +61,6 @@ clim_execution:
         target: "{{ states('sensor.clim_mode_commande') }}"
         hvac: "{{ states('climate.clim') }}"
         power: "{{ states('switch.clim_power') }}"
-        retry_next: "{{ (states('counter.clim_execution_retry_count') | int(0)) + 1 }}"
         target_valid: "{{ target in ['cool', 'dry', 'heat', 'off'] }}"
         entities_available: >
           {{ hvac not in ['unknown', 'unavailable']
@@ -197,6 +196,12 @@ clim_execution:
           target:
             entity_id: counter.clim_execution_retry_count
 
+        # Compteur relu ici, pas au départ : le réarmement (10030000000111)
+        # peut le remettre à zéro pendant l'exécution. Sa relance est alors
+        # ignorée (mode single) ; seule cette conclusion arme la reprise.
+        - variables:
+            tentative: "{{ states('counter.clim_execution_retry_count') | int(0) }}"
+
         - choose:
 
             # ----------------------------------------------
@@ -204,7 +209,7 @@ clim_execution:
             # ----------------------------------------------
             - conditions:
                 - condition: template
-                  value_template: "{{ retry_next == 1 }}"
+                  value_template: "{{ tentative == 1 }}"
               sequence:
                 - service: timer.start
                   target:
@@ -217,7 +222,7 @@ clim_execution:
             # ----------------------------------------------
             - conditions:
                 - condition: template
-                  value_template: "{{ retry_next == 2 }}"
+                  value_template: "{{ tentative == 2 }}"
               sequence:
                 - service: timer.start
                   target:
