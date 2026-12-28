@@ -55,8 +55,8 @@
 
     # Le déclencheur part aussi sur un changement d'attribut (icône, mode
     # théorique). Pendant une exécution, il n'apporte aucune décision nouvelle :
-    # l'écouter ajouterait une commande face à une unité qui refuse, et
-    # interromprait l'attente d'une vraie décision.
+    # l'écouter ajouterait une commande après la dernière tentative, face à une
+    # unité qui refuse.
     - condition: template
       value_template: >
         {{ is_state('script.clim_execution', 'off')
@@ -68,10 +68,22 @@
   # Le script est en `mode: single` : appelé pendant qu'il s'exécute, il ignore
   # la demande, et la nouvelle décision serait perdue. On attend donc sa fin.
   # Il relit alors la décision courante : la dernière l'emporte.
+  #
+  # Si cette exécution a échoué, elle a armé `timer.clim_retry` avant de finir.
+  # La reprise relira elle aussi la décision. La devancer épuiserait en une
+  # minute un budget prévu pour deux minutes et demie.
   # ======================================================
   action:
+    - variables:
+        en_cours: "{{ is_state('script.clim_execution', 'on') }}"
+
     - wait_template: "{{ is_state('script.clim_execution', 'off') }}"
       timeout: "00:05:00"
+
+    - condition: template
+      value_template: >
+        {{ not en_cours or not is_state('timer.clim_retry', 'active') }}
+
     - service: script.turn_on
       target:
         entity_id: script.clim_execution

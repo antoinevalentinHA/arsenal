@@ -18,13 +18,14 @@ MODELES = ["climatisation/coherence/incoherence_decision.yaml",
 CLIM, PRISE = "climate.clim", "switch.clim_power"
 ECHEC, COMPTEUR = "input_boolean.clim_execution_echec", "counter.clim_execution_retry_count"
 INCOHERENCE, SCRIPT = "binary_sensor.clim_incoherence_decision_reel", "script.clim_execution"
+TENTATIVES = [10, 55, 160]  # secondes : la première commande, puis les deux reprises
 
 
 class Unite:
     """Unité simulée. `refuse` : les commandes de mode restent sans effet."""
 
     def __init__(self, b):
-        self.b, self.mode, self.refuse = b, "off", False
+        self.b, self.mode, self.refuse, self.instants = b, "off", False, []
         b.simuler("switch.turn_on", lambda a: b.etat(PRISE, "on"))
         b.simuler("switch.turn_off", lambda a: self.passer("off"))
         b.simuler("climate.turn_off", lambda a: self.passer("off"))
@@ -36,6 +37,7 @@ class Unite:
         self.b.etat(PRISE, "off" if mode == "off" else "on")
 
     def commander(self, appel):
+        self.instants.append(self.b.maintenant)
         if not self.refuse:
             self.passer(appel.data["hvac_mode"])
 
@@ -141,7 +143,50 @@ async def test_rechargement_des_modeles_pendant_une_execution(banc):
     assert _bilan(b, unite) == ("heat", "off", "off", "0")
 
 
+@pytest.mark.parametrize("obeit", [True, False])
+async def test_geste_pendant_la_derniere_tentative(banc, obeit):
+    """Plus aucune reprise n'est armée : seul le relais peut appliquer la décision."""
+    b, unite = await _monter(banc)
+    unite.refuse = True
+    await _manuel(b, "cool")
+    await b.avancer(seconds=165)
+    assert (b.lire(SCRIPT), unite.commandes()) == ("on", ["cool"] * 3)
+    unite.refuse = not obeit
+    await _manuel(b, "heat")
+    await b.avancer(hours=24)
+    assert unite.commandes() == ["cool"] * 3 + ["heat"], "une seule commande de plus"
+    assert (unite.mode, b.lire(ECHEC)) == (("heat", "off") if obeit else ("off", "on"))
+
+
 # -- ce qui ne change pas ------------------------------------------------------
+
+@pytest.mark.parametrize("duree", [50, 90, 150])
+@pytest.mark.parametrize("forme", ["geste", "aller_retour", "modeles"])
+async def test_refus_passager(banc, forme, duree):
+    """L'unité refuse `duree` secondes, puis obéit. La décision a changé dès 11 s.
+
+    La reprise armée l'applique à son heure : aucune tentative n'est avancée.
+    """
+    b, unite = await _monter(banc)
+    unite.refuse, depart = True, b.maintenant
+    await _manuel(b, "cool")
+    await b.avancer(seconds=11)
+    assert b.lire(SCRIPT) == "on"
+    if forme == "modeles":
+        await b.recharger("template")
+    else:
+        await _manuel(b, "heat")
+    if forme == "aller_retour":
+        await b.avancer(seconds=2)
+        await _manuel(b, "cool")
+    await b.avancer(seconds=duree - (b.maintenant - depart).total_seconds())
+    unite.refuse = False
+    await b.avancer(hours=6)
+    attendu = "heat" if forme == "geste" else "cool"
+    assert _bilan(b, unite) == (attendu, "off", "off", "0")
+    instants = [(i - depart).total_seconds() for i in unite.instants]
+    assert instants == pytest.approx(TENTATIVES[:2 if duree == 50 else 3], abs=2)
+
 
 async def test_plusieurs_gestes_une_seule_relance(banc):
     """Seule la dernière décision est appliquée, l'exécution en cours va à son terme."""
@@ -194,13 +239,14 @@ async def test_attribut_seul_pendant_une_execution(banc):
 
 
 async def test_attribut_seul_face_a_un_refus(banc):
+    """Un changement pendant chacune des trois tentatives, la dernière comprise."""
     b, unite = await _monter(banc)
     unite.refuse = True
     await _manuel(b, "cool")
-    for etat in ("on", "off", "on"):
-        await b.avancer(seconds=5)
+    for etat, attente in (("on", 5), ("off", 55), ("on", 105)):
+        await b.avancer(seconds=attente)
+        assert b.lire(SCRIPT) == "on"
         await _besoin(b, "cool", etat)
-    assert b.lire(SCRIPT) == "on"
     await b.avancer(hours=24)
     assert unite.commandes() == ["cool"] * 3
 

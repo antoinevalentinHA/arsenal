@@ -254,16 +254,26 @@ Règles (v1.7) :
 
 - Le relais **attend la fin** de l'exécution en cours, puis relance le script. Celui-ci
   relit la décision courante. Hors exécution, la relance est immédiate.
+- Si l'exécution en cours a **échoué**, la nouvelle décision **attend la reprise déjà
+  armée** (`timer.clim_retry` actif). Cette reprise relit elle aussi la décision. Le
+  relais ne l'avance jamais : il consommerait en une minute les tentatives prévues pour
+  un refus passager.
+- Après la **dernière** tentative, plus aucune reprise n'est armée. Le relais relance
+  alors une fois, pour la décision courante.
 - L'exécution en cours n'est **jamais interrompue** : le relais l'appelle par
   `script.turn_on`, et non directement. Son `mode: restart` ne coupe que l'attente.
 - Plusieurs changements pendant une même exécution donnent **une seule** relance. La
   dernière décision l'emporte.
 - Pendant une exécution, un changement d'attribut sans changement de décision est
-  ignoré. Il ajouterait une commande face à une unité qui refuse.
+  ignoré. Il ajouterait une commande après la dernière tentative.
+- Le Guard ([`09_securite.md`](09_securite.md)) ne passe pas par ce relais : quand la
+  décision devient `off`, il coupe toujours aussitôt.
 - L'attente est bornée à 5 min. Au-delà, l'appel est ignoré par le script, comme avant.
 
-La relance répond à une **décision nouvelle** : ce n'est pas un retry de la commande
-précédente. En cas d'échec, elle consomme le même budget de reprise.
+La relance répond à un **changement de décision**, comme hors exécution. Elle n'est pas
+un retry de la commande précédente. Une exception, limitée à une commande : si la
+décision change puis revient à la même valeur pendant la dernière tentative, ou si les
+modèles sont rechargés à cet instant, la même commande est émise une fois de plus.
 
 Limite connue : si Home Assistant s'arrête avant cette relance, moins d'une minute
 après le changement, l'incohérence n'est pas encore établie. Au redémarrage, elle ne
