@@ -113,3 +113,10 @@ def test_l_ordre_des_dossiers_ne_vient_pas_du_disque(inverse):
     dossiers = list(dict.fromkeys(c.parts[0] for c in chemins if len(c.parts) > 1))
     assert len(dossiers) > 10
     assert dossiers == sorted(dossiers, reverse=inverse)
+
+
+async def test_rien_n_est_copie_dans_le_dossier_commun(banc, hass, tmp_path):
+    """Les processus d'essai partagent la configuration de HA : aucun ne doit y écrire."""
+    hass.config.config_dir = str(tmp_path)
+    await banc()
+    assert list(tmp_path.iterdir()) == []

@@ -4,6 +4,7 @@ import os
 import pathlib
 import sys
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -31,6 +32,18 @@ def _journal_sobre():
 @pytest.fixture(name="mock_bluetooth_adapters")
 def _bluetooth_neutralise():
     yield
+
+
+# Au premier démarrage, HA copie ses blueprints d'exemple dans un dossier commun à
+# tous les processus d'essai : sur une machine neuve, deux copies simultanées
+# échouaient. Arsenal n'utilise aucun blueprint : le banc ne copie rien.
+@pytest.fixture(autouse=True)
+def _sans_blueprints_d_exemple():
+    async def _rien(_blueprints):
+        return None
+
+    with patch("homeassistant.components.blueprint.models.DomainBlueprints.async_populate", _rien):
+        yield
 
 
 # Les automatisations réelles laissent des échéances en cours : c'est voulu.
