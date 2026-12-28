@@ -510,7 +510,7 @@ def pont_sante_no_rssi_gate():
 
 # ──────────────────────────────────────────────────────────────
 # R20 — action canon : rechargement par entry_id, exclusivité, couches
-# (contrat §12.5.3, R-ANCRAGE-10..12, R-RECOV-4..7 ; chantier C55)
+# (contrat §12.5.3, R-ANCRAGE-10..12, R-RECOV-4..8 ; chantiers C55, C56)
 # ──────────────────────────────────────────────────────────────
 
 RELOAD_SVC = "homeassistant.reload_config_entry"
@@ -568,8 +568,88 @@ def violations_rechargement(doc):
     return problemes
 
 
+# Gardes d'inhibition du script canon : nom → fragment de leur condition.
+GARDES_INHIBITION = {"panne secteur": "binary_sensor.panne_secteur_en_cours",
+                     "contexte WAN": "wan_entity"}
+
+
+def _conditions(node):
+    """Texte des conditions portées par un nœud de séquence (`conditions`, `if`, nu)."""
+    if not isinstance(node, dict):
+        return ""
+    if "conditions" in node:
+        return str(node["conditions"])
+    if "if" in node:
+        return str(node["if"])
+    if "condition" in node:
+        return str(node.get("value_template", ""))
+    return ""
+
+
+def _arrete(node):
+    """Le nœud contient un `stop`."""
+    return any("stop" in n for n, _anc in _noeuds(node))
+
+
+def violations_report(seq):
+    """R20-k (R-RECOV-8, C56) : une tentative inhibée par une garde est reportée
+    sous bail — timer armé avant l'arrêt, sans action, compteur ni notification —
+    et seulement si elle aurait eu lieu : après le plafond, après la confirmation
+    de l'incident, avant tout effet de la tentative.
+    """
+    problemes = []
+    seq = seq if isinstance(seq, list) else []
+    rangs = {"plafond": None, "incident": None}
+    for i, etape in enumerate(seq):
+        if not isinstance(etape, dict):
+            continue
+        cond = _conditions(etape)
+        if "if" in etape and re.search(r"\bplafond\b", cond) and _arrete(etape):
+            rangs["plafond"] = i if rangs["plafond"] is None else rangs["plafond"]
+        if etape.get("condition") == "template" and "unavail" in cond and "fail" in cond:
+            rangs["incident"] = i if rangs["incident"] is None else rangs["incident"]
+
+    for nom, motif in GARDES_INHIBITION.items():
+        # Branche = le plus petit nœud portant la condition de garde ET un arrêt.
+        branches = [(i, n) for i, etape in enumerate(seq) for n, _anc in _noeuds(etape)
+                    if motif in _conditions(n) and _arrete(n)]
+        if not branches:
+            problemes.append(f"garde {nom} absente du script canon")
+            continue
+        for rang, branche in branches:
+            suite = branche.get("sequence", branche.get("then")) or []
+            avant_stop = []
+            for e in suite if isinstance(suite, list) else []:
+                if isinstance(e, dict) and "stop" in e:
+                    break
+                avant_stop.append(e)
+            services = [(n, anc) for n, anc in _noeuds(avant_stop) if _service(n)]
+            armements = [(n, anc) for n, anc in services
+                         if _service(n) == "timer.start" and "backoff_timer" in str(n)]
+            if not armements:
+                problemes.append(f"garde {nom} : arrêt sans report sous bail "
+                                 "(timer de backoff non armé, R-RECOV-8)")
+            for _n, anc in armements:
+                if not any(re.search(r"not\s+is_state\(\s*backoff_timer\s*,\s*'active'\s*\)",
+                                     _conditions(a)) for a in anc):
+                    problemes.append(f"garde {nom} : report qui prolonge un timer déjà actif")
+            autres = sorted({_service(n) for n, _anc in services
+                             if _service(n) != "timer.start"})
+            if autres:
+                problemes.append(f"garde {nom} : effet autre que le report ({', '.join(autres)})")
+            for repere, r in rangs.items():
+                if r is None or r > rang:
+                    problemes.append(f"garde {nom} évaluée avant le contrôle « {repere} » : "
+                                     "report possible d'une tentative qui n'aurait pas eu lieu")
+            for j, etape in enumerate(seq[:rang]):
+                effets = {_service(n) for n, _anc in _noeuds(etape) if _service(n)}
+                if RELOAD_SVC in effets or "input_number.increment" in effets:
+                    problemes.append(f"garde {nom} évaluée après un effet de la tentative")
+    return problemes
+
+
 def violations_canon(doc):
-    """R20-b/c/g/h/i/j : structure du script canon. Retourne (problèmes, max)."""
+    """R20-b/c/g/h/i/j/k : structure du script canon. Retourne (problèmes, max)."""
     problemes = []
     if not isinstance(doc, dict) or "resilience_integration_recover" not in doc:
         return (["script canon introuvable ou illisible"], None)
@@ -635,6 +715,9 @@ def violations_canon(doc):
     if "'reprise'" not in str(seq):
         problemes.append("opération reprise non traitée")
 
+    # k — tentative inhibée reportée sous bail (R-RECOV-8)
+    problemes.extend(violations_report(seq))
+
     return (problemes, script.get("max"))
 
 
@@ -690,6 +773,130 @@ def violations_champs(doc, appels, texte_source=""):
                         f"champ « {champ} » non transmis par {manquants} appel(s), "
                         f"lu sans | default( (ligne {ligne if ligne else '?'})")
     return sorted(set(problemes))
+
+
+# R20-reset — un retour constaté referme toujours l'épisode (R-RECOV-2). Le
+# script de production est REJOUÉ avec les données réelles de chaque appel
+# `op: reset` : un contrôle textuel ne verrait pas qu'une garde destinée aux
+# tentatives arrête aussi le reset des chaînes qui ne transmettent pas ses champs.
+MONDES_RESET = ("on", "off", "unavailable")
+
+
+class _EtatsHA:
+    """`states` d'un template HA : toute entité vaut `valeur`, contexte de l'appelant."""
+
+    def __init__(self, valeur, contexte):
+        self.valeur = valeur
+        self.objet = type("Etat", (), {"state": valeur, "context": contexte})()
+
+    def __call__(self, _entite, *_a):
+        return self.valeur
+
+    def __getitem__(self, _entite):
+        return self.objet
+
+
+def _rejouer_canon(sequence, donnees, valeur):
+    """Exécute la séquence jusqu'au premier arrêt. Retourne (services appelés, motif d'arrêt)."""
+    contexte = type("Contexte", (), {"id": "ctx"})()
+    env = _environnement_jinja()
+    ctx = dict(donnees, context=contexte, states=_EtatsHA(valeur, contexte),
+               is_state=lambda _e, v: v == valeur)
+    effets = []
+
+    def rendre(g):
+        return _natif(env.from_string(g).render(**ctx)) if isinstance(g, str) else g
+
+    def vrai(cond):
+        if isinstance(cond, list):
+            return all(vrai(c) for c in cond)
+        if isinstance(cond, dict):
+            if cond.get("condition") != "template":
+                raise ValueError(f"condition non rejouable : {cond.get('condition')}")
+            cond = cond.get("value_template")
+        return rendre(cond) is True
+
+    def jouer(etapes):
+        for e in etapes or []:
+            if "stop" in e:
+                return str(e["stop"])
+            motif = None
+            if "variables" in e:
+                for nom, g in e["variables"].items():
+                    ctx[nom] = rendre(g)
+            elif "if" in e:
+                motif = jouer(e.get("then") if vrai(e["if"]) else e.get("else"))
+            elif "choose" in e:
+                branche = next((b.get("sequence") for b in e["choose"] if vrai(b["conditions"])),
+                               e.get("default"))
+                motif = jouer(branche)
+            elif "condition" in e:
+                motif = None if vrai(e) else "condition non remplie"
+            elif _service(e):
+                cible = dict(e.get("target") or {}, **(e.get("data") or {}))
+                effets.append((_service(e), rendre(cible.get("entity_id")), rendre(cible.get("value"))))
+            else:
+                motif = "étape hors reset atteinte"
+            if motif is not None:
+                return motif
+        return None
+
+    return effets, jouer(sequence)
+
+
+def violations_reset(doc, appels):
+    """R20-reset : chaque appel `op: reset` remet le compteur à zéro et arrête le timer."""
+    script = (doc or {}).get("resilience_integration_recover") if isinstance(doc, dict) else None
+    if not isinstance(script, dict):
+        return ["script canon introuvable ou illisible"]
+    resets = [a for a in appels if a.get("op") == "reset"]
+    if not resets:
+        return ["aucun appel op: reset"]
+    problemes = set()
+    for donnees in resets:
+        attendus = {("input_number.set_value", donnees.get("attempts_entity"), 0),
+                    ("timer.cancel", donnees.get("backoff_timer"), None)}
+        for valeur in MONDES_RESET:
+            try:
+                effets, motif = _rejouer_canon(script.get("sequence", []), donnees, valeur)
+            except ValueError as err:
+                effets, motif = [], str(err)
+            if not attendus <= set(effets):
+                problemes.add(f"{donnees.get('notify_title_prefix')} : op reset sans remise à zéro "
+                              f"du compteur ni arrêt du timer (« {motif} »)")
+    return sorted(problemes)
+
+
+# R22-retour — sur une chaîne sans axe fraîcheur, le retour OK lit les membres du
+# groupe (R-RECOV-2). Le binaire d'indisponibilité ne repasse à `on` qu'après sa
+# propre temporisation : seul, il laisse un retour d'une seconde refermer
+# l'épisode. Le gabarit réel est rendu, un contrôle textuel ne suffirait pas.
+def violations_retour(doc, retour_ok, recovery, groupe, membres):
+    """R22-retour : sans membre qui répond, jamais de retour ; un seul membre suffit."""
+    entite, _bloc = _entite_par_id(doc, "binary_sensor", retour_ok)
+    if entite is None:
+        return [f"{retour_ok} introuvable"]
+    if len(membres) < 2:
+        return [f"{groupe} : groupe source illisible ou trop court"]
+    problemes = []
+    if not entite.get("delay_on"):
+        problemes.append("aucune temporisation (`delay_on`)")
+
+    def retour(etats):
+        def lire(e):
+            return "on" if e == recovery else etats.get(e, "off")
+        env = _environnement_jinja()
+        env.globals.update(
+            states=lire, is_state=lambda e, v: lire(e) == v,
+            expand=lambda g: [type("Etat", (), {"state": v})() for v in etats.values()] if g == groupe else [])
+        return _natif(env.from_string(str(entite.get("state", ""))).render()) is True
+
+    for absent in ("unavailable", "unknown"):
+        if retour(dict.fromkeys(membres, absent)):
+            problemes.append(f"prononcé alors que tous les membres sont `{absent}`")
+    if not retour({**dict.fromkeys(membres, "unavailable"), membres[-1]: "1"}):
+        problemes.append("refusé alors qu'un membre répond et que les axes sont au vert")
+    return problemes
 
 
 def domaines_attendus_ancrage():
@@ -1024,6 +1231,23 @@ def evaluate(integ, ctx):
     else:
         record(nom, "R10", PASS, "aucune référence morte")
 
+    # ---------- R22-presence : le retour OK lit les membres (invariant 5) ----------
+    # Chaînes à axe fraîcheur seulement : c'est l'âge figé bas qui y fait croire au
+    # retour. Les chaînes à `axe_fraicheur: false` ne lisent pas l'âge (R-AXE1-3).
+    if autom_obj is not None and all(
+            maillon(f).get("statut") == "present" for f in ("binaire_retour_ok", "binaire_indisponibilite")
+    ) and not any(a.get("axe_fraicheur") is False for a in recover_calls(autom_obj)):
+        groupe = str(maillon("groupe_source").get("entity_id"))
+        viol = violations_presence(
+            load_yaml(FILE_ETAT), maillon("binaire_retour_ok").get("entity_id"),
+            maillon("binaire_recovery").get("entity_id"), maillon("capteur_age").get("entity_id"),
+            groupe, membres_groupe(short_id(groupe)))
+        if viol:
+            record(nom, "R22-presence", FAIL,
+                   f"{maillon('binaire_retour_ok').get('entity_id')} : " + " ; ".join(viol))
+        else:
+            record(nom, "R22-presence", PASS, "retour OK exigeant un membre qui répond")
+
     # ---------- R22 : retour_ok lit l'axe disponibilité (§3, invariant 3) ----------
     # L'âge ne prouve pas la disponibilité : quand la chaîne câble les deux
     # maillons, un retour constaté sur le seul âge peut clore un épisode alors
@@ -1036,6 +1260,18 @@ def evaluate(integ, ctx):
         else:
             record(nom, "R22", FAIL,
                    f"{m_ok.get('entity_id')} ne vérifie pas {m_indispo.get('entity_id')} == off (§3)")
+
+    # ---------- R22-retour : retour constaté à l'instant, chaînes sans fraîcheur ----------
+    if autom_obj is not None and any(a.get("axe_fraicheur") is False for a in recover_calls(autom_obj)):
+        groupe = str(maillon("groupe_source").get("entity_id"))
+        viol = violations_retour(load_yaml(FILE_ETAT), m_ok.get("entity_id"),
+                                 maillon("binaire_recovery").get("entity_id"),
+                                 groupe, membres_groupe(short_id(groupe)))
+        if viol:
+            record(nom, "R22-retour", FAIL, f"{m_ok.get('entity_id')} : " + " ; ".join(viol))
+        else:
+            record(nom, "R22-retour", PASS,
+                   "retour OK exigeant un membre qui répond pendant toute la temporisation")
 
     # ---------- R15 : aucune entite derivee dans le perimetre ----------
     # R-ANCRAGE-2 (contrat §12.3). Volet STATIQUEMENT decidable : une entite
@@ -1345,6 +1581,37 @@ def _entite_par_id(doc, domaine, entity_id):
         if cible == entity_id:
             return e, bloc
     return None, None
+
+
+# R22-presence — le retour OK lit les membres du groupe (invariant 5). Le binaire
+# d'indisponibilité ne repasse à `on` qu'après sa propre temporisation, et l'âge se
+# fige bas quand tout a disparu : à eux deux, ils laissent un retour d'une seconde
+# refermer l'épisode. Le gabarit réel est rendu, âge bas et axes au vert.
+def violations_presence(doc, retour_ok, recovery, age, groupe, membres):
+    """R22-presence : aucun membre qui répond, aucun retour ; un seul membre suffit."""
+    entite, _bloc = _entite_par_id(doc, "binary_sensor", retour_ok)
+    if entite is None:
+        return [f"{retour_ok} introuvable"]
+    if len(membres) < 2:
+        return [f"{groupe} illisible ou trop court"]
+    problemes = [] if entite.get("delay_on") else ["aucune temporisation (`delay_on`)"]
+
+    def retour(*etats):
+        def lire(e):
+            return {recovery: "on", age: "0"}.get(e, "off")
+        env = _environnement_jinja()
+        env.globals.update(
+            states=lire, is_state=lambda e, v: lire(e) == v,
+            expand=lambda g: [{"state": v} for v in etats] if g == groupe else [])
+        return _natif(env.from_string(str(entite.get("state", ""))).render()) is True
+
+    n = len(membres) - 1
+    for absent in ("unavailable", "unknown"):
+        if retour(absent, *[absent] * n):
+            problemes.append(f"prononcé alors que tous les membres sont `{absent}`")
+        if not retour("1", *[absent] * n):
+            problemes.append(f"refusé alors qu'un membre répond, les autres étant `{absent}`")
+    return problemes
 
 
 def _declencheurs(bloc):
@@ -1956,7 +2223,8 @@ def main():
     else:
         record("Action canon", "R20-canon", PASS,
                f"boucle entry_id, mode parallel (max {max_runs} >= {len(chaines)} chaînes), "
-               f"garde d'appelant, décision sur les axes seuls, reprise")
+               f"garde d'appelant, décision sur les axes seuls, reprise, "
+               f"tentative inhibée reportée sous bail")
 
     appels_chaines = []
     for i in chaines:
@@ -1972,6 +2240,14 @@ def main():
         record("Action canon", "R20-champs", PASS,
                f"champs non transmis par tous les {len(appels_chaines)} appels "
                f"toujours lus sous | default(")
+
+    viol_reset = violations_reset(load_yaml(FILE_SCRIPT_CANON), appels_chaines)
+    if viol_reset:
+        record("Action canon", "R20-reset", FAIL, " ; ".join(viol_reset))
+    else:
+        record("Action canon", "R20-reset", PASS,
+               f"{sum(1 for a in appels_chaines if a.get('op') == 'reset')} appels op: reset rejoués : "
+               f"compteur remis à zéro et timer arrêté, quel que soit l'état des gardes (R-RECOV-2)")
 
     autorises = {FILE_SCRIPT_CANON.relative_to(ROOT).as_posix()}
     autorises |= {i["automation"]["fichier"] for i in chaines}
@@ -2179,6 +2455,12 @@ def selftest():
     assert violations_rechargement([{"action": RELOAD_SVC, "data": {"entity_id": "sensor.x"}}]), \
         "selftest R20-a: cible dans data non détectée"
 
+    bail = {"service": "timer.start", "target": {"entity_id": "{{ backoff_timer }}"},
+            "data": {"duration": "00:10:00"}}
+    report = {"if": [{"condition": "template",
+                      "value_template": "{{ not is_state(backoff_timer, 'active') }}"}],
+              "then": [bail]}
+
     def canon(**mut):
         boucle = {"repeat": {"for_each": "{{ a_recharger }}", "sequence": [
             dict({"service": RELOAD_SVC, "continue_on_error": True,
@@ -2189,6 +2471,14 @@ def selftest():
              "then": [{"stop": "refus"}]},
             {"if": [{"condition": "template", "value_template": "{{ op == 'reprise' }}"}],
              "then": [{"stop": "x"}]},
+            {"if": [{"condition": "template", "value_template": "{{ plafond }}"}],
+             "then": [{"stop": "bloquée"}]},
+            {"condition": "template", "value_template": "{{ gel or unavail or fail }}"},
+            {"choose": [
+                {"conditions": [{"condition": "template", "value_template": c}],
+                 "sequence": mut.get("report", [report]) + [{"stop": "reporté"}]}
+                for c in ("{{ is_state('binary_sensor.panne_secteur_en_cours', 'on') }}",
+                          "{{ is_state(wan_entity | default(''), 'on') }}")]},
             boucle,
             {"wait_template": mut.get("wait", "{{ is_state('binary_sensor.u', 'off') }}")},
             {"variables": {"verdict_axes": "{{ is_state('binary_sensor.u', 'off') }}"}},
@@ -2209,7 +2499,26 @@ def selftest():
         "décision lisant l'observation": canon(wait="{{ etats_apres | count > 0 }}"),
         "journal avec entity_id": canon(journal={"entity_id": "sensor.x"}),
         "garde d'appelant absente": canon(sans_garde=True),
+        "inhibition sans report (C56)": canon(report=[]),
+        "report prolongeant un timer actif": canon(report=[bail]),
+        "report comptant une tentative": canon(report=[report, {
+            "service": "input_number.increment",
+            "target": {"entity_id": "{{ attempts_entity }}"}}]),
     }
+    # Place des gardes : jamais avant le plafond ni la confirmation d'incident,
+    # jamais après un effet, jamais absentes.
+    reference = canon()["resilience_integration_recover"]["sequence"]
+    gardes = next(i for i, e in enumerate(reference) if "choose" in e)
+    for nom, position in (("gardes en tête de script (C56)", 1),
+                          ("gardes avant la confirmation d'incident", gardes - 1),
+                          ("gardes après le rechargement", gardes + 1),
+                          ("gardes supprimées", None)):
+        doc = canon()
+        etapes = doc["resilience_integration_recover"]["sequence"]
+        bloc_gardes = etapes.pop(gardes)
+        if position is not None:
+            etapes.insert(position, bloc_gardes)
+        mutations[nom] = doc
     for nom, doc in mutations.items():
         assert violations_canon(doc)[0], f"selftest R20-canon: mutation « {nom} » non détectée"
     hors_boucle = canon()
@@ -2232,6 +2541,47 @@ def selftest():
         "selftest R20-champs: faux positif hors expression ou dans un littéral"
     assert violations_champs(script_x("{{ x | float(1) }}"), [{"op": "a", "x": 1}]) == [], \
         "selftest R20-champs: faux positif sur champ transmis par tous les appels"
+
+    # ── R20-reset — une garde de tentative ne doit jamais arrêter un reset ──
+    def script_reset(garde, compteur="{{ attempts_entity }}"):
+        return {"resilience_integration_recover": {"sequence": [
+            {"variables": {"fraicheur": "{{ (axe_fraicheur | default(true)) | bool }}"}},
+            {"choose": [{"conditions": [{"condition": "template", "value_template": garde}],
+                         "sequence": [{"stop": "garde"}]}]},
+            {"choose": [{"conditions": "{{ op == 'reset' }}", "sequence": [
+                {"service": "timer.cancel", "target": {"entity_id": "{{ backoff_timer }}"}},
+                {"service": "input_number.set_value", "target": {"entity_id": compteur},
+                 "data": {"value": 0}},
+                {"stop": "reset"}]}]}]}}
+    appel_reset = [{"op": "reset", "axe_fraicheur": False, "notify_title_prefix": "X",
+                    "attempts_entity": "input_number.x", "backoff_timer": "timer.x"}]
+    assert violations_reset(script_reset("{{ op in ['attempt', 'reprise'] and not fraicheur }}"),
+                            appel_reset) == [], "selftest R20-reset: faux positif"
+    for nom, doc in {
+        "garde d'axes arrêtant le reset": script_reset("{{ not fraicheur }}"),
+        "garde secteur arrêtant le reset": script_reset("{{ is_state('binary_sensor.p', 'on') }}"),
+        "autre compteur remis à zéro": script_reset("{{ false }}", compteur="input_number.autre"),
+    }.items():
+        assert violations_reset(doc, appel_reset), f"selftest R20-reset: « {nom} » non détecté"
+
+    # ── R22-retour — un binaire temporisé ne prouve pas la présence à l'instant ──
+    def retour_x(lecture, delai="00:02:00"):
+        return [{"binary_sensor": [{"unique_id": "ok_x", "delay_on": delai, "state":
+                 "{{ is_state('binary_sensor.rec_x', 'on')" + lecture
+                 + " and is_state('binary_sensor.indispo_x', 'off') }}"}]}]
+    presents = " and expand('group.x') | rejectattr('state', 'in', {}) | list | count {}"
+    cible_x = ("binary_sensor.ok_x", "binary_sensor.rec_x", "group.x", ["sensor.a", "sensor.b"])
+    absents = "['unknown', 'unavailable']"
+    assert violations_retour(retour_x(presents.format(absents, "> 0")), *cible_x) == [], \
+        "selftest R22-retour: faux positif"
+    for nom, doc in {
+        "binaire temporisé seul": retour_x(""),
+        "état `unknown` compté présent": retour_x(presents.format("['unavailable']", "> 0")),
+        "tous les membres exigés": retour_x(presents.format(absents, "== 2")),
+        "autre groupe lu": retour_x(presents.format(absents, "> 0").replace("group.x", "group.y")),
+        "temporisation absente": retour_x(presents.format(absents, "> 0"), delai=None),
+    }.items():
+        assert violations_retour(doc, *cible_x), f"selftest R22-retour: « {nom} » non détecté"
 
     # ── R21 — axe N2 : mutations sur les gabarits de production ──
     import copy
@@ -2306,6 +2656,27 @@ def selftest():
     sans_requalif = copy.deepcopy(journal)
     sans_requalif["trigger"] = [t for t in sans_requalif["trigger"] if t.get("attribute") != "essai"]
     assert violations_journal(sans_requalif, axe),         "selftest R21-g: suivi de la requalification retiré non détecté"
+
+    # ── R22-presence — ni un binaire temporisé ni un âge bas ne prouvent la présence ──
+    def presence_x(lecture, delai="00:02:00"):
+        return [{"binary_sensor": [{"unique_id": "ok_x", "delay_on": delai, "state":
+                 "{{ is_state('binary_sensor.rec_x', 'on')" + lecture
+                 + " and (states('sensor.age_x') | int(999)) < 10"
+                 + " and is_state('binary_sensor.indispo_x', 'off') }}"}]}]
+    lus = " and expand('group.x') | rejectattr('state', 'in', {}) | list | count {}"
+    absents = "['unknown', 'unavailable']"
+    cible = ("binary_sensor.ok_x", "binary_sensor.rec_x", "sensor.age_x", "group.x", ["sensor.a", "sensor.b"])
+    assert violations_presence(presence_x(lus.format(absents, "> 0")), *cible) == [], \
+        "selftest R22-presence: faux positif"
+    for cas, doc_x in {
+        "membres non lus": presence_x(""),
+        "`unknown` compté présent": presence_x(lus.format("['unavailable']", "> 0")),
+        "`unavailable` compté présent": presence_x(lus.format("['unknown']", "> 0")),
+        "tous les membres exigés": presence_x(lus.format(absents, "== 2")),
+        "autre groupe lu": presence_x(lus.format(absents, "> 0").replace("group.x", "group.y")),
+        "temporisation absente": presence_x(lus.format(absents, "> 0"), delai=None),
+    }.items():
+        assert violations_presence(doc_x, *cible), f"selftest R22-presence: « {cas} » non détecté"
 
     print("selftest OK")
 
