@@ -86,7 +86,7 @@ Chaque PR part de `main`, en brouillon, avec ses essais et, le plus souvent, sa 
    - **#960** après #957, dont elle contient les commits ;
    - **#961** après #943, dont elle contient les commits.
    - Cinq d'entre elles modifient les lignes C59, C60 et C61 du registre, voisines : #953, #949, #951, #952 et #955. Garder tous les ajouts ; pour C61, la version de #955. Sur la ligne C60, #953 et #952 ajoutent chacune une phrase.
-10. **#950**, la règle des identifiants, et **#962**, le motif de la garde du pont chaudière : aucun déploiement, à tout moment.
+10. **#950**, la règle des identifiants, **#962**, le motif de la garde du pont chaudière, et **#963**, trois textes sur l'onduleur et la sonde Zigbee2MQTT : aucun déploiement, à tout moment.
 
 **Déployer par petits lots, un jour ou deux entre chaque**, pour savoir à quelle correction attribuer un changement.
 
@@ -112,13 +112,13 @@ Les préconditions de chaque PR s'appliquent à son lot.
 
 **Avant le lot 1**, lancer l'outil de #935 sur une sauvegarde récente. Ce premier bilan sert de référence ; le refaire après un mois. **Lire d'abord les clôtures à tort** : tant qu'il y en a, une même panne compte pour plusieurs, et la comparaison des autres chiffres trompe.
 
-**Compatibilité.** Les 34 PR (#928 à #962, sauf ce rapport) ont été réunies à l'essai : 841 essais simulés sur 841 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
+**Compatibilité.** Les 34 PR (#928 à #962, sauf ce rapport) ont été réunies à l'essai : 841 essais simulés sur 841 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. #963, écrite ensuite et sans YAML, s'ajoute à ce cumul sans conflit. Ce cumul n'est pas publié.
 
 ---
 
-## 4. Arbitrages demandés
+## 4. Arbitrages
 
-Les quatorze sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
+**Plus aucun arbitrage n'est en attente au 2026-12-28.** Les quatorze sujets du §4.1 sont tranchés et ont leur PR. Au §4.2, tout est tranché, retiré ou laissé en l'état ; seuls des textes y sont corrigés (#963). Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
 
 ### 4.1 Tranchés le 2026-12-28
 
@@ -166,7 +166,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 | **Pont de volets, tir après le plafond** | Si sa prise revient plus de 80 min après le palier, l'épisode est clos sans redémarrage électrique (R-PONT-4). | Garder la règle. À revoir seulement si le cas est observé. |
 | **Prise laissée éteinte par un arrêt** | Arrêt pendant les 8 s de coupure d'une station ou du pont de volets : la prise reste éteinte, puis passe pour une coupure volontaire. | Mémoriser la coupure en cours. Rare : à faire seulement si une mémoire de ce type est créée pour un autre besoin. |
 | **Courbe de chauffe** | Correction décidée pendant que la chaudière n'est pas commandable : elle n'est pas envoyée à son retour. Rejoué le 2026-12-28 : si la maison a encore froid, l'ajustement du lendemain à 10 h envoie la valeur complète et rattrape l'écart. Un redémarrage de Home Assistant le rattrape aussi. | **Proposition retirée le 2026-12-28.** Ne rien changer : Arsenal se rattrape seul, et `retry_transactionnel.md` §2.2 exclut une réapplication automatique. |
-| **Arrêt sur onduleur** (répond à ARB-3) | Fait établi par le propriétaire le 2026-12-28 : l'onduleur est relié au NAS. Si le NAS s'arrête avant les 10 dernières minutes de batterie, Home Assistant perd probablement la lecture de l'onduleur et n'est jamais arrêté proprement (simulé, mesures indisponibles) ; il est coupé net, puis devrait redémarrer seul au retour du courant. S'il s'arrête après, l'arrêt est propre, mais la machine peut rester éteinte si le courant revient avant l'épuisement de l'onduleur. Aucune automatisation du dépôt n'arrête le NAS : son délai est un réglage du NAS, non connu. | **Tranché le 2026-12-28 : ne rien changer dans Arsenal**, vérifier une case sur le NAS (§6). Option écartée : arrêter le NAS en dernier et lui faire couper l'onduleur, qui demande un essai réel. |
+| **Arrêt sur onduleur** (répond à ARB-3) | Fait établi par le propriétaire le 2026-12-28 : l'onduleur est relié au NAS. Si le NAS s'arrête avant les 10 dernières minutes de batterie, Home Assistant perd probablement la lecture de l'onduleur et n'est jamais arrêté proprement (simulé, mesures indisponibles) ; il est coupé net, puis devrait redémarrer seul au retour du courant. S'il s'arrête après, l'arrêt est propre, mais la machine peut rester éteinte si le courant revient avant l'épuisement de l'onduleur. Aucune automatisation du dépôt n'arrête le NAS : son délai est un réglage du NAS, non connu. | **Tranché le 2026-12-28 : ne rien changer dans Arsenal**, vérifier une case sur le NAS (§6). Écrit au contrat `ups_arret_ha.md` §6.1 par #963. Option écartée : arrêter le NAS en dernier et lui faire couper l'onduleur, qui demande un essai réel. |
 | **Panne de Home Assistant lui-même** | Aucun mécanisme du dépôt ne la signale. | **Proposition retirée le 2026-12-28.** Il faudrait un système de plus, hors d'Arsenal, sur le NAS. |
 | **NAS Imprimerie, ordre des états** | **Constat réduit le 2026-12-28.** `synthese_sante.md` se contredit (§7.1 contre §9), mais l'en-tête du capteur tranche : les données incomplètes priment « volontairement » sur les défauts. L'exemple de la batterie faible était théorique : la sonde n'émet pas cet état aujourd'hui (§7.4). | Garder le comportement. Au plus, aligner la phrase du §7.1. |
 | **NAS Imprimerie, messages répétés** | Des coupures longues et répétées du broker notifient à chaque fois. `alerte.md` impose le retour immédiat. | Ne rien changer tant que le cas n'est pas observé. |
@@ -174,7 +174,7 @@ Preuves simulées pour les quatorze. Rien n'est fusionné ni déployé.
 | **Bluetti muette** | Aucune alerte. | Ne rien ajouter : Arsenal reste silencieux. |
 | **Climatisation, admissibilité au démarrage** | Trois évaluations peuvent partir trop tôt : arrêt de 5 min au plus après certains redémarrages, aucun effet durable sur 279 cas simulés. Les contrats imposent la forme actuelle. | Priorité basse : ne rien changer. |
 | **Climatisation, besoin éteint** | `00_admissibilite.md` prévoit l'extinction si le besoin est `off` ; la réconciliation ne le teste pas. Vu seulement à états forcés, jamais avec les vrais modèles. | Aligner le contrat ou le YAML à la prochaine évolution du domaine. |
-| **Texte de C60 §5.2** | « Aucun churn » est vrai pour les états, faux pour les événements : environ 86 000 sur 30 jours, 30 Mo estimés. | Accepter le volume et corriger la phrase. Ne jamais exclure `call_service` : c'est la source du bilan d'autonomie. |
+| **Texte de C60 §5.2** | « Aucun churn » est vrai pour les états, faux pour les événements : environ 86 000 sur 30 jours, 30 Mo estimés. | **Phrase corrigée par #963 le 2026-12-28**, volume laissé tel quel. Ne jamais exclure `call_service` : c'est la source du bilan d'autonomie. |
 
 ---
 

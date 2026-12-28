@@ -1,6 +1,6 @@
 # Campagne d'autoguérison — correctifs soumis à arbitrage
 
-> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B, C, D, E et I ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part ; sauf mention contraire, elles attendent une décision de l'opérateur. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
+> **NAVIGATION — NON NORMATIF, NON DÉCISIONNEL.** Correctifs essayés en simulation. **Les annexes A, B, C, D, E et I ont été acceptées le 2026-12-28** et ont leur PR en brouillon, qui fait foi. Les autres ne sont appliquées nulle part : F attend la fusion de #928, #930 et #932, H relève du chantier C59, G et J sont retirées. Un correctif accepté devra encore recevoir sa mise à jour de contrat, sa règle CI et ses essais dans une PR propre.
 > Rapport : [`campagne_autoguerison_20261227.md`](campagne_autoguerison_20261227.md) · Index audits : [`../../index.md`](../../index.md)
 
 Chaque extrait s'applique avec `git apply` sur l'arbre qui réunit les PR de la campagne (base `94635b0b`).
