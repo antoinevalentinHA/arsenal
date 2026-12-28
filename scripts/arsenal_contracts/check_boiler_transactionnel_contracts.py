@@ -919,6 +919,8 @@ def _selftest() -> int:
     def codes(text: str) -> set:
         return {v.split(" ", 1)[0] for v in verifier_correlation_role(ROLE_T, text)}
 
+    _selftest_retry(expect)
+
     # Cas positif — aucune violation.
     expect(verifier_correlation_role(ROLE_T, _POSITIF) == [], "positif-0-violation")
 
@@ -969,14 +971,12 @@ def _selftest() -> int:
         "strip-commentaires-quotes",
     )
 
-    _selftest_retry(expect)
-
     if failures:
         print("❌ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL EN ÉCHEC")
         for f in failures:
             print(f"  • {f}")
         return 2
-    print("✅ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL OK (T03 — corrélation, T18 — retry)")
+    print("✅ AUTO-TESTS CHECKER BOILER_TRANSACTIONNEL OK (T03 — corrélation)")
     return 0
 
 
@@ -984,19 +984,28 @@ def _selftest() -> int:
 # Exécution
 # ──────────────────────────────────────────────────────────────
 
-def test_retry_qualification_timeout() -> None:
+def _qualification_timeout(domaine: str) -> None:
     """
-    T18 — Qualification du timeout à l'armement du retry, chauffage et ECS.
+    T18 — Qualification du timeout à l'armement du retry d'un domaine.
     Contrat retry §3 et §5.1 : timeout local HA = aucun ACK terminal CORRÉLÉ.
     L'ACK resté affiché d'une transaction précédente ne conclut pas la tentative.
     """
-    for domaine in ("chauffage", "ecs"):
-        path = DIR_AUTOMATIONS / domaine / "retry_transactionnel" / "armement.yaml"
-        ecarts = verifier_qualification_timeout(read(path))
-        for ecart in ecarts:
-            error(f"T18: {path.relative_to(ROOT)} : {ecart}")
-        if not ecarts:
-            ok(f"T18 — Retry {domaine} : timeout qualifié sur le seul ACK corrélé")
+    path = DIR_AUTOMATIONS / domaine / "retry_transactionnel" / "armement.yaml"
+    ecarts = verifier_qualification_timeout(read(path))
+    for ecart in ecarts:
+        error(f"T18: {path.relative_to(ROOT)} : {ecart}")
+    if not ecarts:
+        ok(f"T18 — Retry {domaine} : timeout qualifié sur le seul ACK corrélé")
+
+
+def test_retry_chauffage_qualification_timeout() -> None:
+    """T18 (chauffage)."""
+    _qualification_timeout("chauffage")
+
+
+def test_retry_ecs_qualification_timeout() -> None:
+    """T18 (ECS)."""
+    _qualification_timeout("ecs")
 
 
 def test_retry_ecs_valeur_courante() -> None:
@@ -1030,14 +1039,15 @@ TESTS = [
     test_script_chauffage_writes_helper_before_publish,
     test_retry_automations_declared,
     test_retry_not_in_executive_scripts,
+    test_retry_ecs_qualification_timeout,
+    test_retry_ecs_valeur_courante,
     test_non_retryable_commands_absent_from_retry_automations,
     test_guard_sensors_declared,
     test_guard_stale_declared,
     test_guard_stale_based_on_last_run,
     test_no_guard_data_in_boiler_logic,
     test_retry_helpers_declared,
-    test_retry_qualification_timeout,
-    test_retry_ecs_valeur_courante,
+    test_retry_chauffage_qualification_timeout,
 ]
 
 if __name__ == "__main__":
