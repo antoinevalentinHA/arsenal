@@ -1203,7 +1203,8 @@ corrective :
 
 Elle disparaît avec l'état. Après un démarrage, un état toujours vrai est signalé
 dès la stabilité du système. Un relais **illisible** n'est pas un arrêt (§16.2).
-Deux relais **fermés** ne sont pas couverts par cette alerte.
+Deux relais **fermés** ne sont pas couverts par cette alerte, **par décision du
+propriétaire du 2026-12-28** : Arsenal reste un système silencieux.
 
 
 ---
