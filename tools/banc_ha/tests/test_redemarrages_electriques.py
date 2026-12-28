@@ -7,6 +7,7 @@ volets et sa chaîne de relance sont ceux du dépôt. Seules les prises (ordres 
 from datetime import timedelta
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 ENFANTS, JEUX, PALIER = ("switch.prise_chambre_enfants", "switch.prise_salle_de_jeux",
                          "switch.prise_palier")
@@ -21,8 +22,8 @@ TITRE = {ENFANTS: ("🔧 Netatmo – Redémarrage", "🔧 Netatmo – Redémarra
          PALIER: ("🔌 Pont iDiamant — power-cycle", "🔌 Pont iDiamant — power-cycle non confirmé")}
 
 
-def _prises(b, *, perdu=None):
-    """Prises qui obéissent, sauf à l'ordre `perdu` (`"on"` ou `"off"`)."""
+def _prises(b, *, perdu=None, fois=99):
+    """Prises qui obéissent, sauf aux `fois` premiers ordres `perdu` (`"on"` ou `"off"`)."""
     ordres = []
 
     def _ordre(valeur):
@@ -30,7 +31,7 @@ def _prises(b, *, perdu=None):
             prise = appel.data["entity_id"]
             prise = prise if isinstance(prise, str) else prise[0]
             ordres.append((prise, valeur))
-            if valeur != perdu:
+            if valeur != perdu or ordres.count((prise, valeur)) > fois:
                 b.etat(prise, valeur)
         return _effet
 
@@ -113,17 +114,101 @@ async def test_station_seule_inchangee(banc):
 
 # --- Message selon le cycle constaté ----------------------------------------
 
-@pytest.mark.parametrize("perdu,etat", [("on", "off"), ("off", "on")])
-async def test_ordre_perdu_signale(banc, perdu, etat):
-    """Rallumage ou coupure sans effet : aucun nouvel ordre, message exact."""
+@pytest.mark.parametrize("perdu,etat,rallumages", [("on", "off", 5), ("off", "on", 1)])
+async def test_ordre_perdu_signale(banc, perdu, etat, rallumages):
+    """Cinq rallumages ou une coupure sans effet : plus aucun ordre, message exact."""
     b, ordres = await _stations(banc, perdu=perdu)
     await b.poser(DIAG[ENFANTS], "muet_ping_ko")
     await b.avancer(hours=30)
-    assert ordres == [(ENFANTS, "off"), (ENFANTS, "on")]
+    assert ordres == [(ENFANTS, "off")] + [(ENFANTS, "on")] * rallumages
     assert b.lire(ENFANTS) == etat
     assert b.notifications() == [TITRE[ENFANTS][1]]
     message = b.liste("script.notification_envoyer")[0].data["message"]
     assert f"redémarrage non confirmé, prise à vérifier (état : {etat})" in " ".join(message.split())
+
+
+# --- Rallumage réaffirmé ----------------------------------------------------
+
+@pytest.mark.parametrize("fois", [1, 4])
+async def test_rallumage_perdu_repare_en_silence(banc, fois):
+    """La prise finit rallumée ; un seul message, celui d'un redémarrage normal."""
+    b, ordres = await _stations(banc, perdu="on", fois=fois)
+    await b.poser(DIAG[ENFANTS], "muet_ping_ko")
+    await b.avancer(minutes=2)
+    attendus = [(ENFANTS, "off")] + [(ENFANTS, "on")] * (fois + 1)
+    assert (b.lire(ENFANTS), ordres) == ("on", attendus)
+    await b.avancer(hours=30)
+    assert (b.lire(ENFANTS), ordres) == ("on", attendus)
+    assert b.notifications() == [TITRE[ENFANTS][0]]
+    assert b.compte("system_log.write") == 0
+
+
+async def test_rallumage_en_erreur_repare(banc):
+    """Un service en erreur (courtier injoignable) ne laisse pas la prise éteinte."""
+    b, ordres = await _stations(banc)
+
+    def _erreur_puis_ordre(appel):
+        ordres.append((ENFANTS, "on"))
+        if len(ordres) < 4:
+            raise HomeAssistantError("courtier MQTT injoignable")
+        b.etat(ENFANTS, "on")
+
+    b.simuler("switch.turn_on", _erreur_puis_ordre)
+    await b.poser(DIAG[ENFANTS], "muet_ping_ko")
+    await b.avancer(minutes=2)
+    assert ordres == [(ENFANTS, "off")] + [(ENFANTS, "on")] * 3
+    assert (b.lire(ENFANTS), b.notifications()) == ("on", [TITRE[ENFANTS][0]])
+
+
+async def test_deux_stations_et_rallumage_perdu(banc):
+    """La file attend la fin des rallumages de la première prise."""
+    b, ordres = await _stations(banc, perdu="on", fois=2)
+    for diag in DIAG.values():
+        b.etat(diag, "muet_ping_ko")
+    await b.avancer(minutes=5)
+    premiere, seconde = ordres[0][0], ordres[-1][0]
+    assert {premiere, seconde} == {ENFANTS, JEUX}
+    assert ordres == [(p, v) for p in (premiere, seconde) for v in ("off", "on", "on", "on")]
+    assert b.notifications() == [TITRE[ENFANTS][0]] * 2
+
+
+@pytest.mark.parametrize("secondes", [1, 5, 12, 25, 45])
+async def test_prise_eteinte_a_la_main_dans_la_file(banc, secondes):
+    """La première prise peine à se rallumer ; la seconde, éteinte entre-temps, le reste."""
+    b, ordres = await _stations(banc, perdu="on")
+    for diag in (DIAG[ENFANTS], DIAG[JEUX]):
+        await b.poser(diag, "muet_ping_ko")
+    await b.avancer(seconds=secondes)
+    await b.poser(JEUX, "off")
+    await b.avancer(hours=30)
+    assert (b.lire(JEUX), [o for o in ordres if o[0] == JEUX]) == ("off", [])
+
+
+async def test_pont_prise_deja_eteinte(banc):
+    """Comportement du pont inchangé : une prise trouvée éteinte est rallumée."""
+    b, ordres = await _pont(banc, etats={PALIER: "off"})
+    await _tentatives(b, 2, 3)
+    assert (b.lire(PALIER), _coupures(ordres, PALIER)) == ("on", 1)
+
+
+async def test_prise_eteinte_a_la_main_ensuite(banc):
+    """Une fois la prise vue allumée, Arsenal ne la rallume plus."""
+    b, ordres = await _stations(banc, perdu="on", fois=1)
+    await b.poser(DIAG[ENFANTS], "muet_ping_ko")
+    await b.avancer(minutes=1)
+    assert b.lire(ENFANTS) == "on"
+    avant = list(ordres)
+    await b.poser(ENFANTS, "off")
+    await b.avancer(hours=30)
+    assert (b.lire(ENFANTS), ordres) == ("off", avant)
+
+
+async def test_pont_rallumage_perdu(banc):
+    """Pont de volets : rallumé au troisième ordre, un seul tir dans l'épisode."""
+    b, ordres = await _pont(banc, perdu="on", fois=2)
+    await _tentatives(b, 2, 3, 4, 5)
+    assert ordres == [(PALIER, "off")] + [(PALIER, "on")] * 3
+    assert (b.lire(PALIER), b.notifications()) == ("on", [TITRE[PALIER][0]])
 
 
 # --- Escalade du pont de volets ---------------------------------------------

@@ -24,7 +24,10 @@
 #
 #   - Coupure électrique franche
 #   - Délai fixe volontaire (8 secondes)
-#   - Remise sous tension
+#   - Remise sous tension, réaffirmée tant que la prise n'est
+#     pas vue à ON : 5 ordres au plus, espacés de 10 secondes.
+#     Un ordre perdu laisserait éteint un équipement qu'Arsenal
+#     a lui-même coupé.
 #
 #   - Le paramètre reçu est "matérialisé" (_switch) une fois
 #     en début d'exécution pour garantir une cible stable.
@@ -32,7 +35,10 @@
 #   - Garde-fou : si la prise est `unknown` / `unavailable`,
 #     le script refuse d'agir (sécurité infra).
 #
-#   ➜ Aucun retry
+#   - Prise allumée à l'appel, éteinte quand vient son tour dans la
+#     file : quelqu'un l'a éteinte. Le script n'y touche pas.
+#
+#   ➜ Jamais de seconde coupure
 #   ➜ Aucun contrôle d’état métier
 #   ➜ Aucun appel cloud
 #
@@ -54,8 +60,8 @@
 # ----------------------------------------------------------
 # 🔎 OBSERVABILITÉ MINIMALE
 #
-#   - Si la prise ne revient pas à ON après la remise sous
-#     tension, un WARNING est écrit dans `system_log`.
+#   - Si la prise ne revient pas à ON après ces 5 ordres,
+#     un WARNING est écrit dans `system_log`.
 #
 #   - L'appelant reçoit `cycle_constate` : vrai si la prise a été
 #     vue à OFF en fin de coupure, puis à ON après la remise sous
@@ -69,7 +75,6 @@
 #
 #   - Aucune vérification HomeKit
 #   - Aucune détection de panne
-#   - Aucun retry intelligent
 #   - Aucune notification utilisateur
 #
 #   ➜ Toute intelligence est volontairement EXTERNE
@@ -106,6 +111,8 @@ reboot_netatmo:
 
   variables:
     _switch: "{{ switch_entity | string | trim }}"
+    # Lu à l'appel, avant l'attente dans la file.
+    _allumee_a_l_appel: "{{ is_state(_switch, 'on') }}"
 
   sequence:
 
@@ -114,6 +121,9 @@ reboot_netatmo:
 
     - condition: template
       value_template: "{{ states(_switch) not in ['unknown', 'unavailable'] }}"
+
+    - condition: template
+      value_template: "{{ not (_allumee_a_l_appel and is_state(_switch, 'off')) }}"
 
     - service: switch.turn_off
       target:
@@ -125,13 +135,18 @@ reboot_netatmo:
     - variables:
         _coupee: "{{ is_state(_switch, 'off') }}"
 
-    - service: switch.turn_on
-      target:
-        entity_id: "{{ _switch }}"
+    # Rallumage réaffirmé jusqu'au constat. Jamais de seconde coupure.
+    - repeat:
+        sequence:
+          - service: switch.turn_on
+            continue_on_error: true
+            target:
+              entity_id: "{{ _switch }}"
 
-    - wait_template: "{{ is_state(_switch, 'on') }}"
-      timeout: "00:00:10"
-      continue_on_timeout: true
+          - wait_template: "{{ is_state(_switch, 'on') }}"
+            timeout: "00:00:10"
+            continue_on_timeout: true
+        until: "{{ is_state(_switch, 'on') or repeat.index >= 5 }}"
 
     - if:
         - condition: template
@@ -140,7 +155,7 @@ reboot_netatmo:
         - service: system_log.write
           data:
             level: warning
-            message: "reboot_netatmo: {{ _switch }} n'est pas revenu ON après reboot"
+            message: "reboot_netatmo: {{ _switch }} n'est pas revenu ON après 5 ordres de rallumage"
 
     - variables:
         compte_rendu:

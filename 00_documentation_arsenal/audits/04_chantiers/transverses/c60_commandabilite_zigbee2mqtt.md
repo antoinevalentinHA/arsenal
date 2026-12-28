@@ -376,12 +376,14 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | `switch.prise_lampe_parents` | Simulation de présence | Maintien conditionnel (plage) | Candidat de faible enjeu (A12) |
 | `switch.prise_lampe_chambre_enfants` | Bascule par bouton (`toggle_chambre_enfants`) | Commande utilisateur directe | Jamais rejouée |
 | `switch.prise_sejour_placard` | `10080000000005` (extinction après cycle borné) | Impulsion bornée | Jamais rejouée |
-| `switch.prise_chambre_enfants`, `switch.prise_salle_de_jeux` | Redémarrage des stations Netatmo (`10160000000007` et suivantes) | Impulsion (power-cycle) | Jamais rejouée |
-| `switch.prise_palier` | Escalade power-cycle du pont iDiamant (`10120000000030`) | Impulsion (power-cycle) | Jamais rejouée |
+| `switch.prise_chambre_enfants`, `switch.prise_salle_de_jeux` | Redémarrage des stations Netatmo (`10160000000007` et suivantes) | Impulsion (power-cycle) | Jamais rejouée ; rallumage réaffirmé dans l'impulsion (précision ci-dessous) |
+| `switch.prise_palier` | Escalade power-cycle du pont iDiamant (`10120000000030`) | Impulsion (power-cycle) | Jamais rejouée ; rallumage réaffirmé dans l'impulsion (précision ci-dessous) |
 | `switch.prise_box` | `script.redemarrage_box` | Impulsion (power-cycle) | Jamais rejouée |
 | Sirène (`zigbee2mqtt/sirene/set`) | Scripts sirène (contrat alarme 70) | Impulsion (en l'état du contrat, §5.9.3) | Jamais rejouée ; classement relevant de l'alarme (D-ALM-2) |
 
 Hors inventaire : `switch.deshumidificateur` est un SwitchBot, et non un appareil Zigbee (la prise Zigbee du déshumidificateur ne sert qu'à la mesure). Les prises sans écrivain runtime (réfrigérateur, onduleur, lave-vaisselle, buanderie, cage d'escalier, salle de bain enfants) n'ont aucun écrivain runtime.
+
+**Précision du 2026-12-28, rendue par le propriétaire du dépôt.** Pour ces trois prises, l'ordre de rallumage est répété tant que la prise n'est pas vue à `on`, cinq fois au plus en 50 secondes ([`homekit_diagnostic.md`](../../../contrats/homekit_diagnostic.md) §9.1, v1.7). Cette répétition appartient à l'impulsion en cours. **R-Z2M-9 est inchangée** : au rétablissement de N2, l'impulsion n'est pas rejouée. Une prise restée éteinte après les cinq ordres le reste.
 
 #### 5.11.2 Conclusion du classement
 
