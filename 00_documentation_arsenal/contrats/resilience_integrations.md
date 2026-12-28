@@ -1,7 +1,7 @@
 # ARSENAL — Contrat de résilience des intégrations
 
 **Composant :** `arsenal-ha`
-**Version :** v3.8
+**Version :** v3.12
 **Scope :** Détection et relance automatique des intégrations critiques (gel des données, indisponibilité des entités, échec de configuration d'une entrée) ; pour Zigbee2MQTT, communication effective avec le pont (§7.1).
 **Maille de couverture :** l'**entrée de configuration** (*config entry*) — voir §12.
 **Mode d'application :** report-only — voir §10 et le registre.
@@ -245,7 +245,7 @@ l'épisode, elles ne le referment pas.
 
 Une intégration peut déroger au canon d'âge si elle dispose d'un signal de disponibilité natif et d'une action propre, **à condition d'être inscrite au registre** avec son motif. L'exception ne dispense pas des invariants 6 à 10, ni des invariants 12, 13 et 15.
 
-**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1.
+**Zigbee2MQTT** est une exception documentée légitime : disponibilité native via `binary_sensor.zigbee2mqtt_bridge_connection_state`, action `hassio.addon_restart`, backoff et garde anti-boucle maintenus. Le canon d'âge ne s'applique pas. Cette intégration ne doit pas être normalisée dans le canon d'âge. Depuis la v3.6, cette exception porte un **second axe**, la communication effective avec le pont, défini au §7.1 ; depuis la v3.12, le §7.2 fixe les règles de son axe N1.
 
 ### 7.1 Zigbee2MQTT — communication effective avec le pont (v3.6, amendé en v3.7 et v3.8, chantier C60)
 
@@ -342,6 +342,28 @@ Une intégration peut déroger au canon d'âge si elle dispose d'un signal de di
 > 7. **Fin de la simulation ≠ fin de l'incident.** L'essai s'arrête à son échéance, quel que soit l'état de la communication réelle. Seul le retour de N2 à `verifiee` clôt une perte : la fin de l'essai n'est jamais présentée comme la fin d'un incident, et la fin d'un incident ne se déduit jamais de la fin de l'essai. Une panne réelle survenue pendant ou après un essai est qualifiée de réelle dès sa première sonde sans écho, et l'épisode se poursuit sous les règles d'un épisode réel.
 > 8. **La sûreté ne repose pas sur les seules temporisations.** Elle tient d'abord à trois propriétés indépendantes de la communication réelle : la simulation est bornée (point 3), elle ne se réarme jamais seule (point 4), et les bornes de la chaîne s'appliquent **quelle que soit la cause** des échecs (point 6). La superposition d'un essai et d'une panne réelle ne produit donc jamais plus de redémarrages que ces bornes n'en permettent. S'y ajoute une garantie temporelle, **valable seulement si la communication réelle fonctionne** : une perte n'est qualifiée qu'au moins 70 s après le début de l'essai, et la chaîne n'enchaîne pas deux tentatives à moins d'un backoff minimal de 10 min. N2 est alors rétabli au plus tard 8 min + 70 s après le début de l'essai, avant toute deuxième tentative, possible au plus tôt 70 s + 10 min après ce début : un essai oublié produit au plus **un épisode simulé**. Une modification de la durée d'essai, de la cadence de la sonde ou du backoff qui romprait cette inégalité est **interdite**. L'échelle elle-même (E1, puis E2 si N2 n'est pas rétabli) est dimensionnée au lot 3b de C60 pour qu'un essai provoque au plus un E1 et un E2.
 
+### 7.2 Zigbee2MQTT — pont déclaré hors ligne (N1, v3.12)
+
+L'exception du §7 dispense du canon d'âge et du script canon, pas des bornes ni de la reprise. La chaîne `10120000000010` porte donc elle-même, sur l'axe N1, l'équivalent de R-RECOV-2 à R-RECOV-6.
+
+> **R-Z2M-12 (opposable) — chaîne N1.** Sur `binary_sensor.zigbee2mqtt_bridge_connection_state` :
+> 1. **Détection à l'état.** L'incident est « pont `off` ou `unavailable` **et** `input_boolean.systeme_stable` à `on` », tenu **5 min**. Un pont déjà hors ligne au démarrage est donc détecté 5 min après la stabilisation.
+> 2. **Bail.** Le timer de backoff est armé **avant** `hassio.addon_restart`, pour une durée supérieure à l'attente du retour (3 min). Une erreur de l'appel compte comme un échec et n'interrompt pas la chaîne.
+> 3. **Reprise.** La chaîne se réévalue après la stabilisation (point 1) et sur `automation_reloaded`. Dans les deux cas, l'incident est **reconfirmé pendant 5 min**. Un timer actif n'est **jamais préempté**, ni raccourci, ni doublé.
+> 4. **Retour constaté.** Seul un pont `on` tenu **2 min** clôt l'épisode : timer arrêté, compteur à zéro. Il est notifié une seule fois s'il y a eu au moins une relance, en distinguant la clôture de l'épisode et la levée d'un blocage.
+> 5. **Un retour plus bref ne clôt rien**, y compris juste après une relance : ni le compteur ni le timer ne changent. Si le pont retombe, la série continue à la fin du délai déjà armé (ou 5 min après la perte, si ce délai est passé), jusqu'au plafond.
+> 6. **Blocage.** Après 5 relances sans retour constaté, plus aucune relance. Le blocage est notifié dès que l'attente de la 5ᵉ (3 min) expire, ou à la fin de son délai si le pont est revenu brièvement entre-temps. Chaque réévaluation d'une chaîne bloquée le notifie de nouveau, sans relance.
+>
+> Cette règle ne porte que sur N1. Elle ne modifie ni l'axe N2, ni son échelle, ni ses gardes (R-Z2M-1 à R-Z2M-11).
+
+**Limites connues de la v3.12**
+
+- **Panne secteur.** L'invariant 8 n'est pas encore appliqué par cette chaîne : une coupure pendant une série consomme les relances et peut mener au blocage. Si le pont ne revient pas avec le courant, il n'est plus relancé. À faire au lot 3b de C60 (R-Z2M-7, R-Z2M-8).
+- **Journal et barème de notifications** (invariant 9, R-Z2M-10) : non appliqués à N1, lot 3b.
+- **État `unknown`** : non traité. Un pont durablement `unknown` ne provoque ni relance ni message.
+- **Retour pendant un arrêt de Home Assistant**, ou moins de 2 min avant un arrêt ou un rechargement de l'automatisation : il peut ne pas être constaté, même après une relance réussie. Aucun message ne clôt alors l'épisode. Le compteur garde sa valeur, et l'incident suivant dispose d'autant moins de relances, aucune si la chaîne était bloquée.
+- **Pont instable, chaîne bloquée** : le blocage est notifié à chaque nouvelle perte de 5 min.
+
 ---
 
 ## 8. Chaînes orphelines à arbitrer
@@ -410,6 +432,8 @@ La conformité est vérifiée par `scripts/arsenal_contracts/check_resilience_in
 Le registre type chaque maillon par un statut fermé : `present`, `absent_non_conforme_temporaire` (dette tolérée en report-only via les exceptions du registre), ou `non_applicable` (hors périmètre pour le mode de l'intégration, jamais une dette). Une dérogation légitime n'est pas un statut de maillon mais un bloc `exception_documentee` au niveau de l'intégration. Le checker lit ces statuts tels quels, sans inférence.
 
 La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible dans le runtime ; rechargement par `entry_id` dans une boucle aux erreurs isolées ; pas de `mode: single` ni d'auto-appel ; `max` suffisant pour toutes les chaînes ; garde d'appelant en première étape ; décision sans lecture du plan, du résultat technique ni de l'observation ; journal sans `entity_id` ; reprise câblée ; tout champ du script que l'un au moins des appels ne transmet pas, lu sous `| default(` avant tout autre filtre (R20-champs) ; et, par chaîne, appelant transmis, compteur et timer propres, domaine attendu égal au registre, périmètre plat, script canon cité par les seules chaînes. Son `--selftest` prouve par mutation que chaque contrôle détecte l'écart qu'il vise.
+
+La règle **R23** (v3.12) rejoue l'automatisation Zigbee2MQTT réelle sur l'axe N1, un déclencheur à la fois : détection à l'état, bail armé avant la relance, reprise, timer actif jamais préempté, retour bref sans effet sur le compteur ni le timer, blocage et retour notifiés (R-Z2M-12).
 
 Le contrat s'applique en **mode report-only** : les écarts connus inscrits au registre n'échouent pas la CI ; tout écart **nouveau ou non documenté** échoue dès `STRICT_ON_NEW=1`.  La résorption d'une dette se traduit par la suppression de sa ligne d'exception au registre.
 
@@ -1053,6 +1077,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
+- **v3.12** — **Zigbee2MQTT, pont déclaré hors ligne** (chantier C60, décision du propriétaire du 2026-12-28, par exception à l'ordre des lots). Ajout du **§7.2** et de **R-Z2M-12**. La chaîne `10120000000010` ne relançait pas un pont déjà hors ligne au démarrage, ne reprenait pas une tentative interrompue par un arrêt ou un rechargement, s'arrêtait sans message sur une erreur du superviseur, n'annonçait le blocage que 50 min après le 5ᵉ échec, et n'annonçait pas le retour. Elle prenait aussi un retour bref pour un succès, ce qui remettait le compteur à zéro et contournait le plafond : seul un retour tenu 2 min clôt désormais l'épisode. Règle CI **R23**. Inchangés : R-Z2M-1 à R-Z2M-11, seuils, délais et plafond. L'inhibition pendant une panne secteur reste à faire au lot 3b.
 - **v3.8** — **Observation N2 : précisions et moyen d'essai** (chantier C60, lot 3a). R-Z2M-3 : la notion de **sonde concluante** comble un manque normatif de la v3.6 (aucun état n'était défini après un échec isolé suivant une réponse corrélée) : un échec isolé ne change pas l'état, `indeterminee` n'est atteint que par forçage. **R-Z2M-3 bis** : l'état N2 est enregistré au recorder, avec des attributs à faible fréquence de changement seulement ; les informations écrites à chaque sonde (dernière réponse, horodatage de la dernière réponse corrélée) sont portées par des entités non enregistrées. **R-Z2M-11** (§7.1.7) : moyen d'essai unique (transaction volontairement non corrélée), non persistant, expirant à 8 min, sans réarmement automatique, qualifié dans les journaux, sans aucune dérogation aux gardes et aux bornes ; l'écho de la transaction non corrélée distingue un échec simulé d'un échec réel, si bien que la fin de la simulation n'est jamais confondue avec la fin d'un incident ; la sûreté repose sur la borne, l'absence de réarmement et des bornes indépendantes de la cause, la garantie temporelle (un essai oublié produit au plus un épisode simulé) ne valant que si la communication réelle fonctionne. R-Z2M-10 : les échecs simulés sont journalisés comme tels. Runtime livré avec cette version : couche observation seule (sonde, état N2, journal, moyen d'essai, carte de diagnostic) ; la chaîne `10120000000010` reste conforme à son seul axe N1 jusqu'au lot 3b.
 - **v3.7** — **Cohérence avec les contrats de domaine** (chantier C60, lot 2 ; contrat bouclage v2.4.0). R-Z2M-9 : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee` (N2 étant forcé à `indeterminee` au démarrage, R-Z2M-3, la condition `verifiee` sur `systeme_stable` était inopérante) ; une resynchronisation post-démarrage préexistante et idempotente reste admise sans condition sur N2. Le contrat de domaine peut borner dans le temps le rattrapage sur `automation_reloaded` ; la borne est un compromis, non une garantie de rattrapage exhaustif. Une conformité constatée sans commande émise ne démontre pas la commandabilité (N3). Aucun changement de runtime.
 - **v3.6** — **Communication effective avec le pont Zigbee2MQTT** (chantier C60, lot 1). Ajout du **§7.1** et des règles **R-Z2M-1 à R-Z2M-10**. Les incidents du 2026-11-24→26 et du 2026-12-02→03 ont montré un pont déclaré en ligne qui ne recevait plus aucune requête : les commandes étaient perdues sans erreur, et aucun axe du contrat ne pouvait le voir. Le contrat distingue désormais disponibilité déclarée (N1), communication effective avec le pont (N2) et commandabilité d'un équipement (N3), et ne prend en charge que N1 et N2 ; N3 relève des contrats de domaine. Il définit une sonde `health_check` corrélée toutes les 60 s, seule dérogation motivée à la cadence grossière de R-AXE3-5 ; un état N2 à trois valeurs, jamais prouvé par restauration ; une reprise sur `automation_reloaded` ; une échelle unique (Mosquitto, puis Zigbee2MQTT) qui remédie sans prétendre diagnostiquer ; des gardes de sécurité opposables, distinctes des gardes de convenance reportables au plus 5 min ; la reprise à la levée d'une garde, qui exclut pour cette chaîne le défaut de la dette C56 ; et une convergence des domaines fondée sur l'état N2, l'événement dédié n'étant qu'une trace d'épisode. Il fixe aussi le journal exhaustif et des notifications proportionnées. **Aucun runtime n'est modifié par cette version** : la chaîne actuelle reste conforme à son seul axe N1 jusqu'au lot 3 de C60.
@@ -1078,4 +1103,4 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ---
 
-*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.8*
+*Arsenal — document contractuel · résilience des intégrations · maille entrée de configuration · v3.12*

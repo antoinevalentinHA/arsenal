@@ -1266,6 +1266,14 @@ def evaluate(integ, ctx):
             else:
                 record(nom, "R13", PASS, "local_lan sans garde WAN (correct)")
 
+    # ---------- R23 : chaîne Zigbee2MQTT, axe N1 (R-Z2M-12) ----------
+    if nom == "Zigbee2MQTT":
+        probs = violations_n1(autom_obj, integ)
+        record(nom, "R23", FAIL if probs else PASS,
+               " ; ".join(probs) if probs else
+               f"axe N1 rejoué ({len(CAS_N1)} cas) : détection à l'état, bail avant relance, "
+               f"reprise, blocage et retour annoncés")
+
     # ---------- WARN : a_confirmer_runtime ----------
     if integ.get("a_confirmer_runtime"):
         record(nom, "WARN", WARN, integ["a_confirmer_runtime"])
@@ -1658,6 +1666,194 @@ def violations_sonde(autom, axe):
             probs.append(f"essai={etat} échéance={dans} : transaction publiée "
                          f"{'corrélée pendant un essai' if essai_att else 'non corrélée hors essai'}")
     return probs
+
+
+# ──────────────────────────────────────────────────────────────
+# R23 — chaîne Zigbee2MQTT, axe N1 (contrat §7, R-Z2M-12, v3.12)
+# ──────────────────────────────────────────────────────────────
+# L'automatisation de production est REJOUÉE, un déclencheur à la fois : un
+# contrôle textuel ne verrait ni un bail armé trop tard, ni un arrêt qui ne
+# quitte que sa branche, ni un 5e échec sans message.
+N1_CONFIRMATION_S = 5 * 60
+# déclencheur, pont, timer actif, compteur, pont après la relance, superviseur en erreur
+#   → relances, compteur, timer actif, mot attendu dans l'unique message (None : aucun)
+CAS_N1 = [
+    ("1re relance sans effet", ("offline", "off", False, 0, "off", False), (1, 1, True, "hors-ligne")),
+    # Un pont revu en ligne ne clôt rien : seul un retour tenu 2 min le fait.
+    ("retour bref après la relance", ("offline", "off", False, 0, "on", False), (1, 1, True, None)),
+    ("pont retombé, attente finie", ("backoff", "off", False, 1, "on", False), (1, 2, True, None)),
+    ("retour bref après la 5e relance", ("backoff", "off", False, 4, "on", False), (1, 5, True, None)),
+    ("pont retombé après la 5e relance", ("backoff", "off", False, 5, "off", False), (0, 5, False, "blocage")),
+    ("superviseur en erreur", ("backoff", "off", False, 1, "off", True), (1, 2, True, "hors-ligne")),
+    ("5e échec", ("backoff", "off", False, 4, "off", False), (1, 5, False, "blocage")),
+    ("chaîne bloquée", ("offline", "off", False, 5, "off", False), (0, 5, False, "blocage")),
+    ("hors ligne pendant l'attente", ("offline", "off", True, 1, "off", False), (0, 1, True, None)),
+    ("reprise", ("reprise", "off", False, 0, "off", False), (1, 1, True, "hors-ligne")),
+    ("reprise pendant l'attente", ("reprise", "off", True, 2, "off", False), (0, 2, True, None)),
+    ("reprise, pont en ligne", ("reprise", "on", False, 0, "on", False), (0, 0, False, None)),
+    ("attente finie, pont en ligne", ("backoff", "on", False, 2, "on", False), (0, 2, False, None)),
+    ("retour après relance", ("retour_ok", "on", True, 2, "on", False), (0, 0, False, "clos")),
+    ("retour après la 5e relance", ("retour_ok", "on", True, 5, "on", False), (0, 0, False, "clos")),
+    ("retour après blocage", ("retour_ok", "on", False, 5, "on", False), (0, 0, False, "débloquée")),
+    ("retour sans épisode", ("retour_ok", "on", False, 0, "on", False), (0, 0, False, None)),
+]
+
+
+def _secondes(duree):
+    h, m, s = str(duree).split(":")
+    return int(h) * 3600 + int(m) * 60 + int(s)
+
+
+class _ArretN1(Exception):
+    """`stop`, condition fausse ou erreur non rattrapée : fin de l'exécution."""
+
+
+class _RejeuN1:
+    """Rejoue l'automatisation N1. Toute étape inconnue est refusée (ValueError)."""
+
+    def __init__(self, integ, declencheur, pont, timer_actif, compteur, pont_apres, erreur):
+        self.pont_id = integ["binaire_indisponibilite"]["entity_id"]
+        self.timer_id = integ["timer_backoff"]["entity_id"]
+        self.compteur_id = integ["compteur_tentatives"]["entity_id"]
+        self.cible = integ["action_recovery"]["cible"]
+        self.pont, self.pont_apres, self.erreur = pont, pont_apres, erreur
+        self.compteur, self.bail = compteur, 1 if timer_actif else 0
+        self.relances, self.messages, self.attendu = 0, [], 0
+        self.bail_a_la_relance = self.confirmation = 0
+        self.env = _environnement_jinja()
+        self.env.globals.update(states=self.lire, is_state=lambda e, v: self.lire(e) == v)
+        self.ctx = {"trigger": {"id": declencheur}}
+
+    def lire(self, entite):
+        connus = {self.pont_id: self.pont, self.compteur_id: str(float(self.compteur)),
+                  self.timer_id: "active" if self.bail else "idle",
+                  "input_boolean.systeme_stable": "on"}
+        if entite not in connus:
+            raise ValueError(f"entité inattendue : {entite}")
+        return connus[entite]
+
+    def rendre(self, gabarit):
+        return _natif(self.env.from_string(str(gabarit)).render(**self.ctx))
+
+    def vrai(self, cond):
+        if isinstance(cond, list):
+            return all(self.vrai(c) for c in cond)
+        if isinstance(cond, dict):
+            if cond.get("condition") == "trigger":
+                ids = cond.get("id")
+                return self.ctx["trigger"]["id"] in (ids if isinstance(ids, list) else [ids])
+            if cond.get("condition") != "template":
+                raise ValueError(f"condition non rejouable : {cond.get('condition')}")
+            cond = cond.get("value_template")
+        return self.rendre(cond) is True
+
+    def appeler(self, etape):
+        service, data = _service(etape), dict(etape.get("data") or {})
+        cible = (etape.get("target") or {}).get("entity_id", data.get("entity_id"))
+        if service == "timer.start" and cible == self.timer_id:
+            self.bail = _secondes(self.rendre(data.get("duration")))
+        elif service == "timer.cancel" and cible == self.timer_id:
+            self.bail = 0
+        elif service == "input_number.set_value" and cible == self.compteur_id:
+            self.compteur = int(self.rendre(data.get("value")))
+        elif service == "script.notification_envoyer":
+            self.messages.append(str(self.rendre(data.get("titre"))))
+        elif service == "hassio.addon_restart" and data.get("addon") == self.cible:
+            self.relances += 1
+            self.bail_a_la_relance, self.confirmation = self.bail, self.attendu
+            self.attendu = 0
+            if self.erreur and etape.get("continue_on_error") is not True:
+                raise _ArretN1
+            self.pont = self.pont_apres
+        else:
+            raise ValueError(f"appel inattendu : {service} {cible or data}")
+
+    def jouer(self, etapes):
+        for e in etapes or []:
+            if "stop" in e:
+                raise _ArretN1
+            if "variables" in e:
+                for nom, g in e["variables"].items():
+                    self.ctx[nom] = self.rendre(g)
+            elif "if" in e:
+                self.jouer(e.get("then") if self.vrai(e["if"]) else e.get("else"))
+            elif "choose" in e:
+                self.jouer(next((b.get("sequence") for b in e["choose"] if self.vrai(b["conditions"])),
+                                e.get("default")))
+            elif "wait_template" in e:
+                fini = self.vrai(e["wait_template"])
+                self.ctx["wait"] = {"completed": fini}
+                if not fini:
+                    self.attendu += _secondes(e["timeout"])
+                    if e.get("continue_on_timeout") is False:
+                        raise _ArretN1
+            elif "condition" in e:
+                if not self.vrai(e):
+                    raise _ArretN1
+            elif _service(e):
+                self.appeler(e)
+            else:
+                raise ValueError(f"étape non rejouable : {sorted(e)}")
+
+    def executer(self, etapes):
+        try:
+            self.jouer(etapes)
+        except _ArretN1:
+            pass
+        return self
+
+
+def violations_n1(autom, integ):
+    """R23 : détection à l'état, bail, reprise, blocage et retour notifiés (R-Z2M-12)."""
+    from jinja2 import TemplateError
+    if not isinstance(autom, dict):
+        return ["automatisation N1 introuvable"]
+    problemes = []
+    pont, timer = integ["binaire_indisponibilite"]["entity_id"], integ["timer_backoff"]["entity_id"]
+    par_id = {t.get("id"): t for t in _declencheurs(autom) if t.get("enabled", True) is True}
+
+    # Déclencheurs : l'état confirmé ET la stabilité, dans le même gabarit.
+    hors_ligne = par_id.get("offline", {})
+    for etat, stable, attendu in (("off", "on", True), ("unavailable", "on", True),
+                                  ("on", "on", False), ("off", "off", False)):
+        monde = {pont: etat, "input_boolean.systeme_stable": stable}
+        env = _environnement_jinja()
+        env.globals.update(states=lambda e, m=monde: m.get(e, "unknown"),
+                           is_state=lambda e, v, m=monde: m.get(e) == v)
+        rendu = _natif(env.from_string(str(hors_ligne.get("value_template", ""))).render())
+        if rendu is not attendu:
+            problemes.append(f"détection : pont `{etat}`, système stable `{stable}` → {rendu!r}")
+    if hors_ligne.get("platform") != "template" or hors_ligne.get("for") != "00:05:00":
+        problemes.append("détection : confirmation de 5 min sur l'état absente")
+    for tid, forme, sens in (
+        ("reprise", {"platform": "event", "event_type": "automation_reloaded"}, "reprise après rechargement"),
+        ("backoff", {"platform": "event", "event_type": "timer.finished",
+                     "event_data": {"entity_id": timer}}, "fin de l'attente"),
+        ("retour_ok", {"platform": "state", "entity_id": pont, "to": "on", "for": "00:02:00"},
+         "retour tenu 2 min"),
+    ):
+        if {k: v for k, v in par_id.get(tid, {}).items() if k not in ("id", "enabled")} != forme:
+            problemes.append(f"déclencheur absent ou modifié : {sens}")
+    if autom.get("mode") != "single":
+        problemes.append("mode: single requis")
+
+    for nom, monde, (relances, compteur, actif, mot) in CAS_N1:
+        try:
+            r = _RejeuN1(integ, *monde).executer(autom.get("action"))
+        except (ValueError, TypeError, KeyError, TemplateError) as err:
+            problemes.append(f"{nom} : non rejouable ({err})")
+            continue
+        obtenu = (r.relances, r.compteur, bool(r.bail))
+        if obtenu != (relances, compteur, actif):
+            problemes.append(f"{nom} : relances, compteur, timer actif = {obtenu}, "
+                             f"attendu {(relances, compteur, actif)}")
+        if (len(r.messages) != (mot is not None)) or (mot and mot not in "".join(r.messages)):
+            problemes.append(f"{nom} : message attendu « {mot} », obtenu {r.messages}")
+        if r.relances and r.bail_a_la_relance <= r.attendu:
+            problemes.append(f"{nom} : bail non armé avant la relance, ou plus court que l'attente")
+        if r.relances and monde[0] == "reprise" and r.confirmation < N1_CONFIRMATION_S:
+            problemes.append(f"{nom} : incident non confirmé pendant 5 min")
+    return problemes
 
 
 def violations_journal(autom, axe):
@@ -2127,6 +2323,61 @@ def main():
     return 0
 
 
+def selftest_n1():
+    """R23 : l'automatisation de production passe, chaque régression est refusée."""
+    import copy
+    integ = next(i for i in load_yaml(REGISTRE)["integrations"] if i.get("nom") == "Zigbee2MQTT")
+    prod = load_automation(ROOT / integ["automation"]["fichier"])
+    assert violations_n1(prod, integ) == [], f"selftest R23: faux positif ({violations_n1(prod, integ)})"
+
+    def refuse(nom, muter):
+        m = copy.deepcopy(prod)
+        muter(m)
+        assert m != prod, f"selftest R23: mutation « {nom} » sans effet"
+        assert violations_n1(m, integ), f"selftest R23: {nom} non détecté"
+
+    def etape(m, service, rang=0):
+        """Position, dans la séquence principale, du n-ième appel à `service`."""
+        return [k for k, e in enumerate(m["action"]) if _service(e) == service][rang]
+
+    def branche(m, texte):
+        """Séquence de la branche qui contient `texte`."""
+        return next(b["sequence"] for e in m["action"] for b in e.get("choose", [])
+                    if texte in str(b["conditions"]))
+
+    refuse("démarrage pont mort", lambda m: m["trigger"][0].update(
+        value_template="{{ states('binary_sensor.zigbee2mqtt_bridge_connection_state') in ['off','unavailable'] }}"))
+    refuse("confirmation raccourcie", lambda m: m["trigger"][0].update({"for": "00:01:00"}))
+    refuse("reprise retirée", lambda m: m.update(
+        trigger=[t for t in m["trigger"] if t.get("id") != "reprise"]))
+    refuse("déclencheur désactivé", lambda m: m["trigger"][0].update(enabled=False))
+    refuse("bail armé après la relance", lambda m: m["action"].insert(
+        etape(m, "hassio.addon_restart"), m["action"].pop(etape(m, "timer.start"))))
+    refuse("bail trop court", lambda m: m["action"][etape(m, "timer.start")]["data"].update(
+        duration="00:02:00"))
+    refuse("erreur du superviseur fatale", lambda m: m["action"][
+        etape(m, "hassio.addon_restart")].pop("continue_on_error"))
+    refuse("attente en cours écourtée", lambda m: branche(m, "'active'").clear())
+    refuse("arrêt limité à sa branche", lambda m: branche(m, "'active'").__setitem__(
+        0, {"if": [{"condition": "template", "value_template": "{{ false }}"}], "then": [{"stop": ""}]}))
+    refuse("reprise non confirmée", lambda m: branche(m, "'reprise'}").pop(1))
+    def clore_au_premier_retour(m):
+        """Ancien comportement : le pont revu en ligne remet aussitôt le compteur à zéro."""
+        next(b for e in m["action"] for b in e.get("choose", [])
+             if "En ligne" in str(b["sequence"]))["sequence"] = [
+            {"service": "timer.cancel", "target": {"entity_id": integ["timer_backoff"]["entity_id"]}},
+            {"service": "input_number.set_value", "data": {"value": 0},
+             "target": {"entity_id": integ["compteur_tentatives"]["entity_id"]}}]
+    refuse("retour bref valant clôture", clore_au_premier_retour)
+    refuse("retour tenu raccourci", lambda m: next(
+        t for t in m["trigger"] if t.get("id") == "retour_ok").update({"for": "00:00:10"}))
+    refuse("faux déblocage annoncé", lambda m: m["action"][0]["variables"].update(
+        bloquee="{{ plafond }}"))
+    refuse("5e échec muet", lambda m: branche(m, "tentative + 1").pop())
+    refuse("retour muet", lambda m: branche(m, "retour_ok").pop(-2))
+    refuse("retour annoncé sans épisode", lambda m: branche(m, "retour_ok").pop(2))
+
+
 def selftest():
     """
     Auto-test du verrou C18 (pont_sante sans RSSI en état) — mutation-style :
@@ -2313,6 +2564,7 @@ def selftest():
 if __name__ == "__main__":
     try:
         if "--selftest" in sys.argv:
+            selftest_n1()
             selftest()
             sys.exit(0)
         sys.exit(main())
