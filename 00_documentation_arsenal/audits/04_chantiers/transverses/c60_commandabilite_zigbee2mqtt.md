@@ -478,6 +478,8 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 
 Traduction : contrat [`vmc.md`](../../../contrats/vmc.md) v2.10, §8.4 et §13.10. Le signal est le retour de **disponibilité** des relais, pas le rétablissement de N2 : aucun consommateur de N2 n'est ajouté. Une perte silencieuse comme celle des deux incidents, relais toujours disponibles, n'est donc **pas** rattrapée ; la non-conformité la signale, comme avant. A12 reste entier pour les autres domaines et pour une réévaluation de la VMC sur N2.
 
+**Preuve terrain** (doctrine de solvabilité, §3) : réserve **opportuniste, non bloquante**. À la prochaine absence naturelle des relais où la décision change, `binary_sensor.vmc_conformite_decision` revient à `on` dans la minute qui suit leur retour, ou au terme de la durée minimale pour une descente. Ce délai n'était relisible nulle part (L2 absent) : l'entité est historisée jusqu'au **2027-06-30**, avec retrait à cette date ou dès la preuve acquise (`recorder.yaml`). Aucune absence n'est provoquée.
+
 ### 7.5 Rendus par l'opérateur le 2026-12-03 (cinquième tour, préparation du lot 3)
 
 | # | Décision |
