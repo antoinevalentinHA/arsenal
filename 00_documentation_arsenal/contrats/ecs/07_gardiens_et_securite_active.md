@@ -182,11 +182,14 @@ sans autre message.
 
 | Alerte | Elle part quand | Elle prend fin quand |
 |---|---|---|
-| **Chauffe sans effet** (`10250000000034`) | une chauffe se termine sans qu'une consigne supérieure à 10 °C ait été lue sur la chaudière | la chaudière prend une consigne haute |
+| **Chauffe sans effet** (`10250000000034`) | une chauffe se termine sans que la chaudière ait gardé 2 minutes une consigne supérieure à 10 °C | la chaudière garde 2 minutes une consigne haute |
 | **Consigne restée haute** (`10250000000035`) | la consigne n'est pas revenue à 10 °C depuis 30 minutes, hors chauffe | la consigne est relue à 10 °C |
 
 - **Fin de chauffe** : verrou `ecs_cycle_en_cours` levé **et** script de cycle arrêté.
   Après le watchdog, le script tourne encore et son boost peut réussir.
+- **Deux minutes** : une consigne prise après la fermeture du cycle est rabaissée par le
+  gardien dans la minute, sans rien chauffer (incident C59 du 2026-11-04). Une chauffe
+  normale la garde au moins 4 minutes, le temps de la signature thermique.
 - Une chauffe refusée avant toute commande (ballon illisible) compte aussi : l'eau
   chaude n'a pas été refaite.
 - Les chauffes suivantes de la **même** panne n'ajoutent aucun message.
@@ -198,9 +201,11 @@ sans autre message.
 | Situation | Conduite |
 |---|---|
 | Panne secteur en cours | aucune alerte |
-| Chaudière non commandable depuis 30 minutes | aucune alerte ici : l'alerte « commande impossible » (`10120000000036`) a prévenu |
-| Pont revenu | la consigne haute n'est signalée que si elle dure encore 5 minutes après : le gardien réessaie au bout d'une minute (§3.3) |
-| Consigne illisible | aucune conclusion tant qu'elle n'est pas relue |
+| Chaudière non commandable depuis 30 minutes, comptées depuis la perte du pont | aucune alerte ici : l'alerte « commande impossible » (`10120000000036`) prévient. Le suivi s'arrête dès la 29ᵉ minute |
+| Pont revenu pendant une autre chauffe | on juge à la fin de cette chauffe |
+| Ballon déjà à la consigne de confort | aucune alerte « chauffe sans effet » : l'eau chaude est là |
+| Pont ou consigne revenus | la consigne haute n'est signalée que si elle dure encore 5 minutes après : le gardien réessaie au bout d'une minute (§3.3) |
+| Consigne illisible | consigne haute : aucune conclusion tant qu'elle n'est pas relue ; fin de chauffe : aucune conclusion pour cette chauffe |
 | Chauffe en cours | aucune alerte |
 
 ### 8.3 Notifications
@@ -216,7 +221,15 @@ téléphone absent ou bloqué n'interrompt pas le suivi.
 - Redémarrage pendant une chauffe : cette chauffe n'est pas évaluée.
 - Automatisation modifiée puis rechargée pendant une panne : le suivi est perdu et la
   persistante reste affichée jusqu'au prochain redémarrage ou retrait manuel.
-- Une consigne haute lue puis perdue compte comme une chauffe : une panne de brûleur
+- Une consigne gardée 2 minutes compte comme une chauffe : une panne de brûleur
   n'est pas signalée ici.
+- Désinfection manquée sur un ballon déjà chaud : elle n'est pas signalée ici.
+- Pont absent entre 29 et 30 minutes : ni cette alerte, ni celle du pont. La chauffe
+  suivante est évaluée normalement.
+- Consigne montée hors chauffe : « Chauffe non demandée détectée » (`10250000000018`)
+  part tout de suite. « Consigne restée haute » ne la suit que si le gardien échoue
+  pendant 30 minutes.
+- Verrou de cycle resté à `on` après un redémarrage : les deux alertes se taisent tant
+  qu'il n'est pas levé. C'est #936 qui le lève.
 
 Contrôle : `check_ecs_securite.py`, règle T18.

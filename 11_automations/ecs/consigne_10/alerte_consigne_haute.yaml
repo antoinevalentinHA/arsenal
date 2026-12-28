@@ -29,6 +29,7 @@
 #   - Panne secteur : silence. La consigne de secours est voulue.
 #   - Pont non commandable : l'alerte 10120000000036 prévient. On
 #     attend son retour, puis 5 min : le gardien réessaie après 1 min.
+#     Même délai s'il vient de revenir quand les 30 min s'achèvent.
 #   - Une consigne illisible n'est pas une consigne haute : on attend
 #     de la lire avant de conclure.
 #   - `ecs_pipeline_en_cours` n'est pas lu : resté à `on`, il fait
@@ -60,14 +61,17 @@
 
   action:
     # ======================================================
-    # 1. Pont non commandable ou consigne illisible : attendre le
-    #    retour, puis laisser le gardien réessayer
+    # 1. Pont non commandable ou consigne illisible, maintenant ou il y
+    #    a moins de 5 min : attendre le retour, puis laisser le gardien
+    #    réessayer
     # ======================================================
     - if:
         - condition: template
           value_template: >
-            {{ not (is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')
-                    and is_number(states('sensor.boiler_dhw_setpoint'))) }}
+            {% set p = states.binary_sensor.boiler_commandable_dhw_setpoint %}
+            {% set c = states.sensor.boiler_dhw_setpoint %}
+            {{ p is none or c is none or p.state != 'on' or not is_number(c.state)
+               or (now() - [p.last_changed, c.last_changed] | max).total_seconds() < 300 }}
       then:
         - wait_template: >
             {{ is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')

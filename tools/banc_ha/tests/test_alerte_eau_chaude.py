@@ -75,6 +75,11 @@ class Chaudiere:
                 await self.b.poser(BALLON, self.ballon, {"provenance": "mesure"})
 
 
+    async def refroidir(self, a=35.0):
+        self.ballon = a
+        await self.b.poser(BALLON, a, {"provenance": "mesure"})
+
+
 async def _maison(banc, **etats):
     b = await banc(automatisations=AUTOS, scripts="*", etats={**SOURCES, **etats},
                    templates=["ecs/consigne_incoherente.yaml", "ecs/signature_thermique_chauffe.yaml"])
@@ -130,6 +135,7 @@ async def test_chauffe_sans_effet(banc):
     await c.passer(60)
     assert (b.lire(CONSIGNE), _mobiles(b), _affichees(b)) == ("10", [FROID], [])
     c.sourde = lambda _valeur: True
+    await c.refroidir()
     await _chauffer(b)
     await c.passer(60)
     assert _mobiles(b) == [FROID, FROID], "une nouvelle panne est de nouveau signalée"
@@ -190,6 +196,97 @@ async def test_pont_revenu_apres_la_chauffe(banc):
     assert _mobiles(b) == [FROID]
 
 
+@pytest.mark.parametrize("retour", [29, 35, 45, 55, 100])
+async def test_pont_perdu_avant_la_chauffe(banc, retour):
+    """Absent 31 min ou plus : l'alerte du pont a prévenu, même s'il revient avant la fin."""
+    b, c = await _maison(banc)
+    await b.poser(PONT, "off")
+    await b.avancer(minutes=2)
+    await _chauffer(b)
+    await c.passer(retour)
+    await b.poser(PONT, "on")
+    await c.passer(60)
+    assert (b.lire(CYCLE), c.recues, _mobiles(b)) == ("off", [], [])
+
+
+@pytest.mark.parametrize("sourde", [False, True])
+async def test_pont_revenu_pendant_la_chauffe_suivante(banc, sourde):
+    """On juge à la fin de la chauffe en cours, pas au retour du pont."""
+    b, c = await _maison(banc, **{f"{ACK}_status": "timeout"})
+    await b.poser(PONT, "off")
+    await _chauffer(b)  # se ferme aussitôt : aucune commande possible
+    await c.passer(5)
+    b.etat(f"{ACK}_status", "applied")
+    await _chauffer(b)
+    await c.passer(5)
+    c.sourde = lambda _valeur: sourde
+    await b.poser(PONT, "on")
+    await c.passer(5)
+    assert _mobiles(b) == []
+    await c.passer(80)
+    assert (b.lire(CYCLE), _mobiles(b)) == ("off", [FROID] if sourde else [])
+
+
+# -- la chaudière prend la consigne trop tard, ou le ballon est déjà chaud ------
+
+@pytest.mark.parametrize("retard, statut", [
+    (52, "accepted"),  # incident C59 du 2026-11-04 : prise après la fermeture du cycle
+    (5, "timeout"), (12, "timeout"), (5, None), (12, None)])
+async def test_consigne_prise_trop_tard(banc, retard, statut):
+    """Prise, puis rabaissée dans la minute : un seul message, affiché tant que l'eau est froide."""
+    b, c = await _maison(banc)
+
+    def recevoir(appel):
+        if appel.data["topic"] != "boilerack/command":
+            return
+        charge = appel.data["payload"]
+        charge = json.loads(charge) if isinstance(charge, str) else charge
+        valeur = int(charge["value"])
+        c.recues.append(valeur)
+
+        def repondre(etat):
+            b.etat(f"{ACK}_request_id", charge["request_id"])
+            b.etat(f"{ACK}_status", etat)
+
+        if valeur == 10:
+            c.regler(valeur)
+            repondre("applied")
+            return
+        b.hass.loop.call_later(retard, c.regler, valeur)
+        if statut == "accepted":
+            repondre(statut)
+        elif statut:
+            b.hass.loop.call_later(10, repondre, statut)
+
+    b.simuler("mqtt.publish", recevoir)
+    b.etat(f"{ACK}_status", "timeout")
+    for _ in range(3):
+        await _chauffer(b)
+        await c.passer(60)
+        await b.avancer(hours=7)
+        assert (b.lire(CYCLE), b.lire(CONSIGNE)) == ("off", "10")
+        assert (_mobiles(b), _affichees(b)) == ([FROID], [FROID] if c.ballon < 45 else [])
+
+
+@pytest.mark.parametrize("sourde", [False, True])
+@pytest.mark.parametrize("ballon", [50, 58, 62])
+async def test_ballon_deja_chaud(banc, ballon, sourde):
+    """Rien à refaire : une chauffe sans commande, ou perdue, n'est pas une eau froide."""
+    b, c = await _maison(banc, **{BALLON: (ballon, {"provenance": "mesure"})})
+    c.ballon, c.sourde = float(ballon), lambda _valeur: sourde
+    await _chauffer(b)
+    await c.passer(60)
+    assert (b.lire(CYCLE), _mobiles(b)) == ("off", [])
+
+
+async def test_consigne_illisible_pendant_une_chauffe_reussie(banc):
+    b, c = await _maison(banc, **{CONSIGNE: "unavailable"})
+    c.regler = lambda valeur: b.etat(SECURISEE, valeur)
+    await _chauffer(b)
+    await c.passer(120)
+    assert (b.lire(CYCLE), _mobiles(b)) == ("off", [])
+
+
 # -- consigne restée haute -----------------------------------------------------
 
 async def test_consigne_restee_haute(banc):
@@ -228,6 +325,20 @@ async def test_pont_revenu_gardien_efficace(banc, absence):
     await b.poser(PONT, "on")
     await b.avancer(hours=2)
     assert (b.lire(CONSIGNE), c.recues, _mobiles(b), _affichees(b)) == ("10", [10], [], [])
+
+
+@pytest.mark.parametrize("panne", [PONT, CONSIGNE])
+@pytest.mark.parametrize("secondes", [1735, 1750, 1770, 1790, 1810])
+async def test_retour_juste_avant_30_minutes(banc, panne, secondes):
+    """Le gardien a 5 minutes, même si le pont ou la consigne revient à la dernière seconde."""
+    b, c = await _maison(banc, **{PONT: "off"} if panne == PONT else {})
+    c.regler(55)
+    if panne == CONSIGNE:
+        await b.poser(CONSIGNE, "unavailable")
+    await b.avancer(seconds=secondes)
+    await b.poser(panne, "on" if panne == PONT else 55)
+    await b.avancer(hours=1)
+    assert (b.lire(CONSIGNE), _mobiles(b)) == ("10", [])
 
 
 async def test_pont_revenu_mais_sourd(banc):
@@ -344,7 +455,7 @@ async def test_envoi_mobile_impossible(banc, cas, telephone):
         await b.avancer(minutes=31)
         assert _affichees(b) == [CHAUD]
         c.regler(10)
-    await c.passer(2)
+    await c.passer(4)  # une consigne haute compte si elle tient 2 minutes
     assert _affichees(b) == []
 
 
