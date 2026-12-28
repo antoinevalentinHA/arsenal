@@ -14,7 +14,7 @@
 
 ## 1. Question posée
 
-L'alarme est tenue en mode test parce que l'opérateur ne lui fait pas confiance : désarmements tardifs au retour, soupçon de déclenchements intempestifs. Le soupçon porte sur le téléphone de Parent 2 (Pixel 6a, géolocalisation jugée lente). L'audit doit établir, sur les faits, ce qui échoue, à quelle étape (phénomène physique, détection par le téléphone, traitement par Arsenal), et ce qui est imputable au téléphone.
+Question de l'opérateur : le désarmement automatique est-il assez fiable (désarmements tardifs au retour, soupçon de déclenchements intempestifs) pour que l'alarme fonctionne durablement en mode réel ? Le soupçon porte sur le téléphone de Parent 2 (Pixel 6a, géolocalisation jugée lente). L'audit doit établir, sur les faits, ce qui échoue, à quelle étape (phénomène physique, détection par le téléphone, traitement par Arsenal), et ce qui est imputable au téléphone.
 
 ## 2. Méthode et vocabulaire
 
@@ -37,7 +37,7 @@ Ce que les données **ne contiennent pas** : positions brutes, états `device_tr
 
 - **Traitement Arsenal** : brut `on` → désarmé = 15 s en médiane, stable (projection `delay_on`). Aucune latence imputable à la décision. Aucun désarmement ni armement induit par un redémarrage depuis octobre.
 - **L1 (Wi-Fi) n'a pas changé la reconnaissance des arrivées** : sur 105 arrivées de B avec preuve téléphone, le brut passe `on` avant toute preuve GPS dans 4 cas seulement, tous avec un téléphone déjà au domicile. Le Wi-Fi ne précède pas le GPS à la porte : l'association Wi-Fi d'un téléphone qui arrive est plus lente que sa géofence.
-- **Armement** : fiable. 100 % par automatisme depuis L1, médiane 7 à 8 min après la dernière porte ; aucune absence non armée hors motif explicite (babysitting, fenêtre visiteur, mode non automatique).
+- **Armement** : fiable. 100 % par automatisme depuis L1, conforme à la temporisation contractuelle d'absence confirmée ; aucune absence non armée hors motif explicite (babysitting, fenêtre visiteur, mode non automatique).
 - **Désarmements sans aucune porte** (42 sur douze mois) : tous expliqués — activation du mode babysitting, fenêtre visiteur programmée, ou passage transitoire d'un téléphone (accepté par l'orientation opérateur). **Aucun désarmement inexpliqué** en B, C, D.
 - **Absences non reconnues** (deux `person.*` absents et brut `on` plus de 30 min) : toutes couvertes par babysitting ou visiteur, **sauf en C** : les jours de l'incident du changement de téléphone (chantier §3.7), la maison est restée désarmée plusieurs heures. C'est le seul état incohérent durable de la période.
 - **Incident C, sans téléphone identifié** : deux délais d'entrée expirés coup sur coup lors d'une même arrivée, compatibles avec le nouveau téléphone de Parent 1 encore invisible d'Arsenal. En mode réel : deux déclenchements.
@@ -63,18 +63,18 @@ Depuis L1 : P1 seul 93 % anticipées, 0 expirée (n=27) ; **P2 seul 45 % anticip
 
 ### 4.1 Effet de l'accès emprunté, contrôlé par le trajet
 
-| P2 seule | anticipées | expirées | fix − T0 (méd.) | distance au centre au fix (méd.) |
+| P2 seul | anticipées | expirées | fix − T0 (méd.) | distance au centre au fix (méd.) |
 |---|---|---|---|---|
 | garage ouvert en premier (n=162) | 34 % | 20 % | +8 s | 7 m |
 | entrée ouverte en premier (n=109) | 68 % | 3 % | −98 s | 31 m |
 
-L'écart **résiste** au contrôle par la nature du trajet précédent (absence longue > 2 h, retour court < 2 h après une première arrivée, autres) et par la tranche horaire : dans chaque strate, l'accès garage reste moins bien reconnu (par exemple, absence longue : 27 % contre 71 % ; retour court : 43 % contre 63 %). Mais accès et trajet sont **confondus** : les arrivées par le garage suivent des trajets différents (plus tardifs dans la journée, franchissant plus souvent la zone d'approche de 400 m). Les données ne séparent pas l'accès de ce qui le précède.
+L'écart **résiste** au contrôle par la nature du trajet précédent (absence longue > 2 h, retour court < 2 h après une première arrivée, autres) et par la tranche horaire : dans chaque strate, l'accès garage reste moins bien reconnu (par exemple, absence longue : 27 % contre 71 % ; retour court : 43 % contre 63 %). Mais accès et trajet sont **confondus** : les arrivées par le garage suivent des trajets différents (franchissant plus souvent la zone d'approche de 400 m). Les données ne séparent pas l'accès de ce qui le précède.
 
-Ce qui est **certain** : quand le garage s'ouvre en premier, le téléphone n'a produit **aucune position pendant l'approche** (fix à 6–8 m du centre, après la porte) ; quand l'entrée s'ouvre en premier, une position existe à 50–70 m du centre, avant la porte. La **cause** est indéterminée (chemin d'approche, position du téléphone sur la personne, écran, attente devant la porte) : hypothèses à valider par l'opérateur, listées dans le chantier.
+Ce qui est **certain** : quand le garage s'ouvre en premier, le téléphone n'a produit **aucune position pendant l'approche** (fix à 6–8 m du centre, après la porte) ; quand l'entrée s'ouvre en premier, une position existe avant la porte, à plusieurs dizaines de mètres du centre (31 m en médiane sur l'ensemble, 54 à 69 m selon la strate de trajet). La **cause** est indéterminée (chemin d'approche, position du téléphone sur la personne, écran, attente devant la porte) : hypothèses à valider par l'opérateur, listées dans le chantier.
 
 ### 4.2 Retours successifs (absence longue puis retour court)
 
-| P2 seule | n | anticipées | expirées | fix − T0 (méd.) | sortie 40 m vue | approche 400 m franchie | zone `home` (824 m) franchie |
+| P2 seul | n | anticipées | expirées | fix − T0 (méd.) | sortie 40 m vue | approche 400 m franchie | zone `home` (824 m) franchie |
 |---|---|---|---|---|---|---|---|
 | après absence > 2 h | 104 | 40 % | 17 % | −31 s | — | 85 % | 98 % |
 | retour court (< 2 h après une 1re arrivée) | 47 | 51 % | 11 % | −42 s | 91 % | 47 % | **9 %** |
@@ -85,7 +85,7 @@ Ce qui est **certain** : quand le garage s'ouvre en premier, le téléphone n'a 
 - **Un retour court ne franchit ni la zone `home` ni, une fois sur deux, la zone d'approche** : toute stratégie fondée sur les géofences larges (haute précision déclenchée à 824 m ou à 400 m) est **structurellement inopérante** pour ce type de retour. Seule la géofence de 40 m, ou une preuve locale, peut le servir.
 - Au départ, la sortie des 40 m est vue 3 min après la porte (médiane), le brut retombe en 2,4 min, l'armement suit 5 min plus tard. Dans quelques absences de 9 à 16 min, Android n'a signalé aucune sortie ; le brut est quand même retombé (mise à jour de position hors rayon sans événement de géofence).
 - Séjour intermédiaire court (< 10 min) : 27 % anticipées, fix à +9 s ; séjour de 30 à 60 min : 73 %, fix à −57 s. Le séjour court est confondu avec l'accès garage ; l'effet propre n'est pas isolable.
-- Lecture quantitative : à pied, les 60 derniers mètres se parcourent en 45 à 60 s ; un geofencing réseau évalué « toutes les deux minutes environ » (documentation Android, §5) donne de l'ordre d'une chance sur deux d'avoir une position avant la porte. C'est la proportion observée pour P2.
+- Lecture quantitative : à vitesse de marche, les 60 derniers mètres se parcourent en 45 à 60 s ; un geofencing réseau évalué « toutes les deux minutes environ » (documentation Android, §5) donne de l'ordre d'une chance sur deux d'avoir une position avant la porte. C'est la proportion observée pour P2.
 
 ### 4.3 Haute précision (HP) commandée par Arsenal
 
@@ -106,7 +106,7 @@ Ce qui est **certain** : quand le garage s'ouvre en premier, le téléphone n'a 
 - **Établi** : le téléphone de Parent 2 est l'arrivant dans 11 des 13 délais expirés attribuables depuis L1 ; son défaut est une **absence de position pendant l'approche**, pas une transmission lente ni une imprécision.
 - **Établi** : ce comportement est celui qu'Android documente pour un geofencing réseau évalué toutes les deux minutes, avec un rayon sous le minimum spécifié, sur un téléphone en arrière-plan, écran éteint. Il est **architectural** (plateforme + rayon + mode de localisation), et Arsenal le subit tel quel.
 - **Non établi** : un défaut propre au Pixel 6a. Rien dans les sources ne le singularise ; le téléphone de Parent 1 fait mieux surtout parce qu'il produit des positions **en chemin**, ce qui peut tenir à l'usage (écran, navigation, charge), aux réglages (économiseur, optimisation de batterie, autorisation de position) ou à l'appareil — **non départageable** avec les données, en l'absence des capteurs Companion dans l'historique.
-- **Réfuté** : « remplacer le téléphone résoudrait le problème ». Le téléphone de Parent 1, plus récent, perd aussi 28 % d'anticipation sur les trajets courts, et ses propres géofences ont cessé d'arriver après son remplacement (suivi par zones à vérifier sur l'appareil, chantier).
+- **Réfuté** : « remplacer le téléphone résoudrait le problème ». Le téléphone de Parent 1, plus récent, perd aussi 26 points d'anticipation sur les trajets courts, et ses propres géofences ont cessé d'arriver après son remplacement (suivi par zones à vérifier sur l'appareil, chantier).
 - Conclusion : **le Pixel 6a n'est pas la cause ; il est le révélateur** d'une détection d'arrivée qui repose sur une seule chaîne (géofence réseau de 40 m, en arrière-plan) dont Android ne garantit pas la latence. La correction est du côté d'Arsenal : commandes mobiles livrées sans délai, réglages du téléphone vérifiés, et surtout une preuve d'arrivée qui ne dépende pas de la cadence de localisation Android.
 
 ## 7. Lacunes de mesure à combler avant tout déploiement

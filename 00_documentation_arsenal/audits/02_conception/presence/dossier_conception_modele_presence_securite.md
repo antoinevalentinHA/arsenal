@@ -43,9 +43,9 @@ Le modèle distingue, **par source** puis **globalement**, quatre notions que le
 Règles :
 
 - **Inconnu ≠ absence.** L'incertitude n'arme jamais à elle seule (aujourd'hui garanti par `systeme_stable` au démarrage et par l'absence d'expiration GPS ; à écrire dans `presence.md`).
-- **Périmé ≠ présent.** Une présence qui n'est plus fraîche ne *désarme* jamais (sans objet aujourd'hui, un désarmement exige un front) et ne doit plus être restituée comme « présence » mais comme « incertitude ». Son effet sur le *maintien* du désarmement est un arbitrage (A1, chantier §6) : l'orientation D10 (aucune expiration) le maintient indéfiniment ; le brief du 2026-12-28 demande que l'incertitude ne réduise pas mécaniquement la protection. Le dossier propose : maintien **borné** (fenêtre de grâce longue, de l'ordre de quelques heures), au-delà de laquelle l'état devient « incertain » et **une notification** est émise, sans armement automatique.
+- **Périmé ≠ présent.** Une présence qui n'est plus fraîche ne *désarme* jamais (sans objet aujourd'hui, un désarmement exige un front) et ne doit plus être restituée comme « présence » mais comme « incertitude ». Son effet sur le *maintien* du désarmement est un arbitrage (A1, chantier §6) : l'orientation D10 (aucune expiration) le maintient indéfiniment ; l'orientation opérateur du 2026-12-28 (chantier §6) demande que l'incertitude ne réduise pas mécaniquement la protection. Le dossier propose : maintien **borné** (fenêtre de grâce longue, de l'ordre de quelques heures), au-delà de laquelle l'état devient « incertain » et **une notification** est émise, sans armement automatique.
 - **Preuves anonymes** (ouverture, mouvement, présence non attribuée) : **jamais** suffisantes pour désarmer. Elles peuvent seulement *moduler le délai d'entrée* dans un contexte où une approche d'un téléphone suivi a été vue (§4, S1), et nourrir la présence confort.
-- **Présence sécurité ≠ présence confort.** La confort (`presence_famille_unifiee`) peut consommer la sécurité ; l'inverse est interdit (déjà le cas, à verrouiller en contrat).
+- **Présence sécurité ≠ présence confort.** La présence confort (`presence_famille_unifiee`) peut consommer la sécurité ; l'inverse est interdit (déjà le cas, à verrouiller en contrat).
 
 ## 4. Séparation des décisions
 
@@ -59,7 +59,7 @@ Règles :
 
 Ces décisions existent déjà dans la décision centrale (`alarme_decision_centrale`) ; le dossier ne la remplace pas, il nomme ses entrées et ferme celles qui n'y ont pas leur place.
 
-## 5. Stratégies comparées (marges mesurées, P2 seule depuis L1, n=66)
+## 5. Stratégies comparées (marges mesurées, P2 seul depuis L1, n=66 ; sous-ensemble détaillé hors dépôt)
 
 | Id | Stratégie | Ce que les mesures disent | Coût / risque | Verdict |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ Ces décisions existent déjà dans la décision centrale (`alarme_decision_cent
 ## 6. Recommandation
 
 1. **Immédiat, sans changement de décision** : L8 (priorité FCM) et L9 (historisation de mesure, microscope daté) ; L2 sur les deux téléphones, avec vérification du suivi par zones du nouveau téléphone de Parent 1.
-2. **Pilote mesuré** : L10, balise BLE du téléphone de Parent 2 vue par les proxies existants, historisée sans effet sur la présence pendant au moins un mois de retours ; critère : première détection BLE **avant** la porte dans plus de 80 % des retours à pied, aucune détection sans retour.
+2. **Pilote mesuré** : L10, balise BLE du téléphone de Parent 2 vue par les proxies existants, historisée sans effet sur la présence pendant au moins un mois de retours ; critère : première détection BLE **avant** la porte dans plus de 80 % des retours, aucune détection sans retour.
 3. **Contrat** : L11, `presence.md` formalise présence établie / absence établie / incertitude, l'interdiction des preuves anonymes pour désarmer, l'ordre confort ← sécurité, et tranche D4.
 4. **Arbitrages** (chantier §6) : A1 (durée de grâce d'une présence périmée), A2 (délai d'entrée contextuel), A3 (réarmement après désarmement manuel, D8).
 5. **Sortie durable du mode test** : selon le protocole [`plan_sortie_mode_test_alarme.md`](../../03_plans_action/alarme/plan_sortie_mode_test_alarme.md), après L8 + L9 + L2, avec un taux de délais expirés mesuré et accepté, jamais sur l'absence d'incident observé.
