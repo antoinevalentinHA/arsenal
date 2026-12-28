@@ -1,7 +1,9 @@
-"""Cumulus de la Petite Maison : la fin de séjour est appliquée même si HA était arrêté.
+"""Cumulus de la Petite Maison : la fin de séjour est appliquée même si HA était
+arrêté, ou le chauffe-eau absent, à l'échéance.
 
 Script d'absence et capteur local réels ; seuls le chauffe-eau et la notification
-sont simulés.
+sont simulés. Comme Home Assistant, le chauffe-eau simulé ignore sans erreur une
+commande reçue pendant qu'il est indisponible.
 """
 from datetime import timedelta
 
@@ -19,33 +21,45 @@ def _present(absence=False):
 
 
 def _simuler(b):
+    def _recevoir(appel):
+        if b.lire(CHAUFFE_EAU) != "unavailable":
+            absence = appel.data["away_mode"] in (True, "on")
+            b.recues.append(absence)
+            b.etat(CHAUFFE_EAU, *_present(absence)[CHAUFFE_EAU])
+
     b.simuler("script.notification_envoyer")
     b.simuler("water_heater.set_operation_mode")
-    b.simuler("water_heater.set_away_mode", lambda a: b.etat(
-        CHAUFFE_EAU, *_present(a.data["away_mode"] in (True, "on"))[CHAUFFE_EAU]))
+    b.simuler("water_heater.set_away_mode", _recevoir)
 
 
 def _absences(b):
-    return sum(a.data["away_mode"] in (True, "on") for a in b.liste("water_heater.set_away_mode"))
+    """Demandes d'absence réellement reçues par le chauffe-eau."""
+    return b.recues.count(True)
 
 
 async def _sejour(banc, *, debut=-3, fin=0, heure=23, minute=50, active=True):
     """Séjour borné en jours relatifs, observé à `heure:minute` du jour courant."""
     b = await banc(automatisations=AUTOMATISATIONS, scripts=["ecs_petite_maison_arret_absence"],
                    templates=["cumulus/cumulus_petite_maison.yaml"], etats=_present())
+    b.recues = []
     _simuler(b)
     await b.appeler("input_boolean.turn_on", {"entity_id": STABLE})
     cible = b.maintenant.replace(hour=heure, minute=minute, second=0, microsecond=0)
     if cible <= b.maintenant:
         cible += timedelta(days=1)
     await b.avancer(cible - b.maintenant)
-    for borne, jours in (("debut", debut), ("fin", fin)):
-        await b.appeler("input_datetime.set_datetime", {
-            "entity_id": f"input_datetime.{borne}_ecs_petite_maison_programmee",
-            "date": (cible + timedelta(days=jours)).strftime("%Y-%m-%d")})
+    await _dates(b, debut=debut, fin=fin)
     await b.appeler(f"input_boolean.turn_{'on' if active else 'off'}",
                     {"entity_id": PROGRAMMATION})
     return b
+
+
+async def _dates(b, **bornes):
+    """Bornes en jours relatifs au jour courant."""
+    for borne, jours in bornes.items():
+        await b.appeler("input_datetime.set_datetime", {
+            "entity_id": f"input_datetime.{borne}_ecs_petite_maison_programmee",
+            "date": (b.maintenant + timedelta(days=jours)).strftime("%Y-%m-%d")})
 
 
 async def _redemarrer(b, arret, etats=None):
@@ -80,15 +94,72 @@ async def test_arret_pendant_l_echeance(banc, arret):
     assert _bilan(b) == (1, "off", 1), "un second démarrage ne rejoue rien"
 
 
-async def test_chauffe_eau_tardif_au_demarrage(banc):
-    """Aucune commande tant que le chauffe-eau n'a pas été relu après le démarrage."""
+@pytest.mark.parametrize("retour", [timedelta(seconds=20), timedelta(minutes=4)])
+async def test_chauffe_eau_tardif_au_demarrage(banc, retour):
+    """Clôture une fois le système stable ET le chauffe-eau joignable, pas avant."""
     b = await _sejour(banc)
     await _redemarrer(b, timedelta(minutes=10), ABSENT)
-    await b.avancer(minutes=4)
+    await b.avancer(retour)
+    assert _bilan(b) == (0, "on", 0)
+    await b.poser(CHAUFFE_EAU, _present()[CHAUFFE_EAU])
+    assert (_absences(b) > 0) == (b.lire(STABLE) == "on")
+    await b.avancer(minutes=1)
+    assert _bilan(b) == (1, "off", 1)
+
+
+@pytest.mark.parametrize("redemarrage", [False, True])
+async def test_chauffe_eau_absent_plus_longtemps_que_l_attente(banc, redemarrage):
+    """Rien n'est annoncé ni désactivé tant que la demande ne peut pas être reçue."""
+    b = await _sejour(banc)
+    if redemarrage:
+        await _redemarrer(b, timedelta(minutes=10), ABSENT)
+        await b.avancer(minutes=12)
+    else:
+        await b.poser(CHAUFFE_EAU, *ABSENT[CHAUFFE_EAU])
+        await b.avancer(minutes=15)  # 23:55 + 10 min
     assert _bilan(b) == (0, "on", 0)
     await b.poser(CHAUFFE_EAU, _present()[CHAUFFE_EAU])
     await b.avancer(minutes=1)
     assert _bilan(b) == (1, "off", 1)
+
+
+async def test_chauffe_eau_qui_clignote(banc):
+    """Trois pertes avant la clôture, trois après : une seule clôture, un seul message."""
+    b = await _sejour(banc)
+    await b.poser(CHAUFFE_EAU, *ABSENT[CHAUFFE_EAU])
+    await b.avancer(minutes=15)
+    for _ in range(6):
+        await b.poser(CHAUFFE_EAU, _present(_absences(b) > 0)[CHAUFFE_EAU])
+        await b.avancer(seconds=20)
+        await b.poser(CHAUFFE_EAU, *ABSENT[CHAUFFE_EAU])
+        await b.avancer(seconds=20)
+    await b.poser(CHAUFFE_EAU, _present(True)[CHAUFFE_EAU])
+    await b.avancer(hours=49)
+    assert _bilan(b) == (1, "off", 1)
+
+
+@pytest.mark.parametrize("bornes, redemarrage", [
+    ({"fin": 3}, False), ({"fin": 3}, True),  # séjour prolongé
+    ({"debut": 1, "fin": 5}, False), ({"debut": 1, "fin": 5}, True),  # nouveau séjour
+    ({"debut": 1}, True),  # nouveau séjour, fin pas encore saisie
+    (None, False), (None, True),  # programmation coupée à la main
+])
+async def test_saisie_pendant_l_attente(banc, bornes, redemarrage):
+    """Une saisie faite pendant l'attente du chauffe-eau prime sur l'échéance."""
+    b = await _sejour(banc)
+    if redemarrage:
+        await _redemarrer(b, timedelta(minutes=6), ABSENT)
+        await b.avancer(seconds=90)
+    else:
+        await b.poser(CHAUFFE_EAU, *ABSENT[CHAUFFE_EAU])
+        await b.avancer(minutes=6)
+    if bornes:
+        await _dates(b, **bornes)
+    else:
+        await b.appeler("input_boolean.turn_off", {"entity_id": PROGRAMMATION})
+    await b.poser(CHAUFFE_EAU, _present()[CHAUFFE_EAU])
+    await b.avancer(minutes=30)
+    assert _bilan(b)[:2] == (0, "on" if bornes else "off")
 
 
 async def test_trois_redemarrages_de_suite(banc):

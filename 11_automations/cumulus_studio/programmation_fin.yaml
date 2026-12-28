@@ -22,9 +22,13 @@
 #     - Vérification du cadre de validité :
 #         • programmation ECS toujours active
 #         • date du jour = date de fin programmée
-#     - Rattrapage au démarrage de Home Assistant : une échéance passée
-#       pendant un arrêt clôt le séjour dès la stabilisation. La
-#       programmation encore active prouve que la clôture n'a pas eu lieu.
+#     - Rattrapage d'une échéance passée : après la stabilisation d'un
+#       démarrage, ou au retour du chauffe-eau. La programmation encore
+#       active prouve que la clôture n'a pas eu lieu.
+#     - Attente du chauffe-eau (5 min), puis nouvel examen : rien n'est
+#       clos si le chauffe-eau est toujours absent (une commande serait
+#       perdue sans erreur), ou si les dates ou la programmation ont
+#       changé pendant l'attente. La programmation reste alors active.
 #     - Délégation intégrale de l’action
 #       au script métier fiabilisé
 #     - Désactivation automatique de la programmation
@@ -72,7 +76,8 @@
     Passe le chauffe-eau en OFF et réactive le mode absence
     à 23:55 le jour de fin programmé, en déclenchant le
     script fiabilisé `ecs_petite_maison_arret_absence`.
-    Rattrape l'échéance au démarrage si elle a été manquée.
+    Rattrape une échéance manquée au démarrage ou au retour du
+    chauffe-eau.
 
   trigger:
     - platform: time
@@ -85,7 +90,25 @@
       to: "on"
       id: rattrapage
 
+    # Chauffe-eau de nouveau joignable après une attente épuisée.
+    - platform: state
+      entity_id: water_heater.petite_maison
+      from: ["unavailable", "unknown"]
+      not_to: ["unavailable", "unknown"]
+      id: rattrapage
+
   condition:
+    ########################################################
+    # ✅ Rattrapage : seulement une fois le système stable
+    ########################################################
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: echeance
+        - condition: state
+          entity_id: input_boolean.systeme_stable
+          state: "on"
+
     ########################################################
     # ✅ Programmation toujours active
     ########################################################
@@ -113,12 +136,28 @@
 
   action:
     ########################################################
-    # 🕒 Attente : chauffe-eau prêt (local)
+    # 🕒 Attente : chauffe-eau joignable
+    #    L'entité elle-même : le capteur local garde sa dernière valeur
+    #    quand le chauffe-eau est absent.
     ########################################################
     - wait_template: >
-        {{ states('sensor.ecs_petite_maison_mode_fonctionnement_local') not in ['unknown','unavailable','','none'] }}
+        {{ states('water_heater.petite_maison') not in ['unknown', 'unavailable'] }}
       timeout: "00:05:00"
       continue_on_timeout: true
+
+    ########################################################
+    # ✅ La clôture est-elle toujours possible et toujours due ?
+    ########################################################
+    - condition: template
+      value_template: >
+        {% set debut = states('input_datetime.debut_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set fin = states('input_datetime.fin_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {{ wait.completed
+           and is_state('input_boolean.ecs_petite_maison_programmation', 'on')
+           and fin is not none
+           and now().strftime('%Y-%m-%d %H:%M') >= fin.strftime('%Y-%m-%d') ~ ' 23:55'
+           and (trigger.id == 'echeance'
+                or (debut is not none and debut.date() <= fin.date())) }}
 
     ########################################################
     # ▶️ Lancement du script local (fiabilisé)
