@@ -35,6 +35,15 @@
 # 📊 Type : Trigger Template Sensors  
 # 🌡️ Unité : °C  
 # 💧 Icône : mdi:thermometer-water  
+#
+# 🧷 Amorçage (robustesse) :
+#   La source est lue depuis l'attribut `*_source` (traçabilité). En REPLI —
+#   attribut absent : entité neuve, ou entité sans état restauré — la source est
+#   dérivée de `this.entity_id` (`sensor.temperature_<zone>` /
+#   `sensor.humidite_relative_<zone>`). Sans ce repli, l'entité reste
+#   `unavailable` indéfiniment (état jamais calculé → attributs jamais écrits).
+#   Même forme que backup_zigbee.yaml, humidex/base.yaml et
+#   humidite_absolue/base.yaml.
 # ==========================================================
 
 - trigger:
@@ -51,8 +60,12 @@
       unit_of_measurement: "°C"
       icon: mdi:thermometer-water
       state: &dewpoint_logic >
-        {% set T = states(this.attributes.temperature_source) | float(none) %}
-        {% set RH_temp = states(this.attributes.humidite_source) | float(none) %}
+        {# Source via attribut ; repli sur l'entity_id — voir en-tête « Amorçage ». #}
+        {% set zone = this.entity_id | replace('sensor.point_de_rosee_', '') %}
+        {% set temp_src = this.attributes.temperature_source | default('sensor.temperature_' ~ zone, true) %}
+        {% set hum_src  = this.attributes.humidite_source  | default('sensor.humidite_relative_' ~ zone, true) %}
+        {% set T = states(temp_src) | float(none) %}
+        {% set RH_temp = states(hum_src) | float(none) %}
         {% if T is not none and RH_temp is not none and 0 < RH_temp <= 100 %}
           {% set a, b = 17.62, 243.12 %}
           {% set gamma = (a * T / (b + T)) + log(RH_temp / 100) %}
