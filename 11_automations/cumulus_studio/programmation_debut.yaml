@@ -96,6 +96,8 @@
     # ✅ Date actuelle = date de début programmée
     #    Rattrapage : séjour en cours, entre 00:05 le jour de début et 23:55
     #    le jour de fin. Hors de cette fenêtre, aucune chauffe.
+    #    À 00:05 le jour de début, une fin oubliée à une date antérieure
+    #    n'empêche pas la chauffe : le message montre les deux dates.
     ########################################################
     - condition: template
       value_template: >
@@ -105,7 +107,8 @@
         {% if debut is none or fin is none %}
           false
         {% else %}
-          {{ debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t < fin.strftime('%Y-%m-%d') ~ ' 23:55'
+          {{ debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t
+             and (t < fin.strftime('%Y-%m-%d') ~ ' 23:55' or (trigger.id == 'echeance' and fin < debut))
              and (trigger.id == 'rattrapage' or now().date() == debut.date()) }}
         {% endif %}
 
@@ -133,7 +136,8 @@
           false
         {% else %}
           {{ is_state('input_boolean.ecs_petite_maison_programmation', 'on')
-             and debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t < fin.strftime('%Y-%m-%d') ~ ' 23:55'
+             and debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t
+             and (t < fin.strftime('%Y-%m-%d') ~ ' 23:55' or (trigger.id == 'echeance' and fin < debut))
              and (trigger.id == 'echeance'
                   or (is_state_attr('water_heater.petite_maison', 'away_mode', 'on')
                       and is_state('script.ecs_petite_maison_mode_eco', 'off'))) }}

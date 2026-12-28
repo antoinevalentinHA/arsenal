@@ -28,6 +28,7 @@ class ChauffeEau:
         self.absence, self.joignable = absence, True
         self.ordres = []  # ordres de haut niveau reçus
         self.perdus = 0  # prochaines commandes d'absence acceptées, sans effet
+        self.poses_ratees = 0  # prochaines mises en absence acceptées, sans effet
         self.erreurs = 0  # prochains appels refusés par le service en ligne
         self.delai = 0  # secondes entre l'effet réel et sa publication
         self.b = None
@@ -78,7 +79,10 @@ class ChauffeEau:
         def _away(appel):
             voulue = appel.data["away_mode"] in (True, "on")
             if self._recevoir("absence" if voulue else "présence"):
-                self._absence(voulue)
+                if voulue and self.poses_ratees:
+                    self.poses_ratees -= 1
+                else:
+                    self._absence(voulue)
 
         b.simuler("script.notification_envoyer")
         b.simuler("water_heater.set_operation_mode", _mode)
@@ -141,6 +145,20 @@ async def test_arrivee_ordinaire_inchangee(banc):
     assert ordres == ["présence", "eco"]
     await b.avancer(hours=48)
     assert (c.ordres, _titres(b)) == (ordres, [DEBUT])
+
+
+@pytest.mark.parametrize("fin", [-1, -6])
+@pytest.mark.parametrize("absent", [False, True])
+async def test_date_de_fin_oubliee(banc, fin, absent):
+    """Fin restée au séjour précédent : la chauffe de 00:05 part quand même."""
+    b, c = await _arrivee(banc, fin=fin)
+    if absent:
+        await c.publier(joignable=False)
+        await b.avancer(hours=3)
+        assert not c.ordres
+        await c.publier(joignable=True)
+    await b.avancer(hours=1)
+    assert not c.absence and _titres(b) == [DEBUT]
 
 
 @pytest.mark.parametrize("arret", [timedelta(minutes=20), timedelta(days=2)])
@@ -210,6 +228,7 @@ async def test_redemarrages_pendant_un_sejour_chauffe(banc):
     {"debut": 1, "fin": 5},                    # séjour à venir
     {"debut": -9, "fin": -5, "active": False},  # séjour passé
     {"debut": 5, "fin": -2, "active": False},  # saisie en cours
+    {"debut": -1, "fin": -5},                  # fin oubliée : aucun rattrapage
 ])
 async def test_redemarrage_hors_sejour_ne_chauffe_pas(banc, cas):
     b, c = await _installer(banc, absence=True, heure=12, **cas)
@@ -277,6 +296,19 @@ async def test_absence_demandee_deja_en_absence(banc):
     b, c = await _depart(banc, absence=True)
     await b.avancer(hours=1)
     assert c.absence and c.ordres == ["présence", "eco", "absence"] and _titres(b) == [FIN]
+
+
+@pytest.mark.parametrize("delai", [0, 5, 45])
+@pytest.mark.parametrize("ratees", [1, 99])
+async def test_absence_reposee_ordre_perdu(banc, delai, ratees):
+    """L'ancien état, encore affiché quelques secondes, ne vaut pas constat."""
+    b, c = await _depart(banc, absence=True)
+    c.delai, c.poses_ratees = delai, ratees
+    await b.avancer(hours=2)
+    if ratees == 1:
+        assert c.absence and _titres(b) == [FIN]
+    else:
+        assert not c.absence and _titres(b) == [FIN, ECHEC_ABSENCE]
 
 
 # --- Demandes contraires ----------------------------------------------------------

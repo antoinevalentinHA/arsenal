@@ -98,6 +98,9 @@ Aucun autre état ECS n’est reconnu contractuellement.
   seulement si le chauffe-eau est encore en absence. Conséquence acceptée : une
   absence mise à la main pendant un séjour programmé est levée au redémarrage
   suivant de Home Assistant. Pour l'éviter, désactiver la programmation.
+- À 00:05 le jour de début, une date de fin restée antérieure au début n'empêche
+  pas la chauffe : la date de début fait foi et la notification « Début séjour »
+  montre les deux dates. Sans fin corrigée, rien ne clôt ce séjour.
 - Les paramètres de planification :
   - **n’agissent jamais directement** sur le chauffe-eau,
   - **ne déclenchent aucune action immédiate**.
@@ -135,6 +138,8 @@ Aucun autre état ECS n’est reconnu contractuellement.
   absence, ce chauffe-eau publie `off`, et non `eco` ;
 - sans constat après 2 minutes, la séquence est rejouée : **trois essais au
   plus**, puis une notification d'échec. Un ordre en erreur compte pour un essai ;
+- une absence déjà posée est d'abord levée, puis reposée : la levée doit être
+  constatée (2 minutes au plus), pour qu'un ancien état ne vaille pas constat ;
 - la **dernière demande gagne** : demander un état arrête les essais de l'autre.
 
 L’action :
