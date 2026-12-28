@@ -1,6 +1,6 @@
 # Contrat — Pont iDiamant (volets) : supervision et remédiation
 
-**Arsenal** · Couche domaine · v1.4 — 2026-12-27
+**Arsenal** · Couche domaine · v1.5 — 2026-12-28
 
 ---
 
@@ -116,8 +116,10 @@ L'escalade comporte **deux échelons et un seul palier de franchissement**.
 > être créé.
 >
 > Le script s'exécute en file, et un power-cycle n'est annoncé que s'il est
-> constaté. Règles communes : [`homekit_diagnostic.md`](homekit_diagnostic.md)
-> §9.1 (v1.6).
+> constaté. Le seul ordre de **rallumage** est répété tant que la prise n'est pas
+> vue à `on`, cinq fois au plus : ce n'est pas un second tir, la prise n'est jamais
+> recoupée (R-PONT-4). Règles communes :
+> [`homekit_diagnostic.md`](homekit_diagnostic.md) §9.1 (v1.7).
 
 ---
 
@@ -385,7 +387,10 @@ configuration — qui sont exactement les deux qui ont détecté l'incident du
   10 minutes d'attente après le retour de la prise. R-PONT-5 complétée :
   file d'attente, annonce selon le constat. Palier, tir unique et autres gardes
   inchangés.
+- **v1.5** — 2026-12-28. R-PONT-5 complétée, sur décision du propriétaire : le
+  rallumage est réaffirmé, cinq ordres au plus. Palier, tir unique et gardes
+  inchangés.
 
 ---
 
-*Arsenal — document contractuel · couche domaine · pont iDiamant · v1.4*
+*Arsenal — document contractuel · couche domaine · pont iDiamant · v1.5*

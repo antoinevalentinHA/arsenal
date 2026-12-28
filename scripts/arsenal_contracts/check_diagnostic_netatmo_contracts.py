@@ -10,7 +10,7 @@ résiduel C14 Lot 1A — plus, depuis la v1.5, deux invariants de la politique d
 remédiation externe §9.1 portés par les automatisations de station : T10 rattrapage
 sur état borné à 24 h, T11 garde « prise allumée » — et, depuis la v1.6, le script
 de power-cycle partagé et ses appelants : T12 file d'attente, T13 message selon le
-cycle constaté.)
+cycle constaté ; depuis la v1.7, T15 rallumage réaffirmé, coupure unique.)
 
 Le script est partagé avec le pont de volets : T14 vérifie le différé de tir de
 son escalade, contrats/pont_idiamant.md §5.2 (R-PONT-11), R-PONT-4 et R-PONT-6.
@@ -20,7 +20,7 @@ v1.1, en se restreignant au fichier canonique pour les invariants
 structurels, et au repo entier (hors documentation) pour l'invariant
 de non-regression du renommage v1.0 -> v1.1.
 
-Aucune dependance externe.
+Dépendance externe : PyYAML (T15).
 """
 
 from __future__ import annotations
@@ -28,6 +28,8 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+
+import yaml
 
 # ---------------------------------------------------------------------------
 # Racine du repo Arsenal
@@ -595,6 +597,50 @@ def test_message_selon_cycle_constate() -> None:
         print("✔ T13 - Messages selon le cycle constaté (3 appelants)")
 
 
+def _etapes(noeud, dans_boucle: bool = False):
+    """Étapes d'une séquence, à toute profondeur, avec leur appartenance à une boucle."""
+    if isinstance(noeud, list):
+        for x in noeud:
+            yield from _etapes(x, dans_boucle)
+    elif isinstance(noeud, dict):
+        yield noeud, dans_boucle
+        for cle, valeur in noeud.items():
+            yield from _etapes(valeur, dans_boucle or cle == "repeat")
+
+
+def test_rallumage_reaffirme() -> None:
+    """T15 - §9.1 v1.7 : rallumage répété jusqu'au constat, coupure unique.
+
+    Un ordre de rallumage perdu laisserait éteint un équipement qu'Arsenal a
+    lui-même coupé. Seul le rallumage se répète, cinq fois au plus.
+    """
+    script = (yaml.safe_load(_read(REBOOT_SCRIPT)) or {}).get("reboot_netatmo") or {}
+    etapes = list(_etapes(script.get("sequence") or []))
+
+    def ordres(service: str) -> list:
+        return [(e, b) for e, b in etapes if service in (e.get("service"), e.get("action"))]
+
+    ecarts = []
+    coupures, rallumages = ordres("switch.turn_off"), ordres("switch.turn_on")
+    if [b for _, b in coupures] != [False]:
+        ecarts.append("une coupure et une seule, hors de toute boucle")
+    if [b for _, b in rallumages] != [True]:
+        ecarts.append("un seul ordre de rallumage, dans la boucle")
+    elif rallumages[0][0].get("continue_on_error") is not True:
+        ecarts.append("un rallumage en erreur doit être répété (`continue_on_error: true`)")
+    boucles = [e["repeat"] for e, _ in etapes if isinstance(e.get("repeat"), dict)]
+    fin = "{{ is_state(_switch, 'on') or repeat.index >= 5 }}"
+    if len(boucles) != 1 or boucles[0].get("until") != fin:
+        ecarts.append(f"boucle unique, terminée par `{fin}`")
+    elif not any("wait_template" in e and e.get("timeout") == "00:00:10"
+                 for e in boucles[0].get("sequence") or []):
+        ecarts.append("attente du constat (10 s) absente de la boucle")
+    if ecarts:
+        ERRORS.append(f"T15 - {REBOOT_SCRIPT.name} : {ecarts}")
+    else:
+        print("✔ T15 - Rallumage réaffirmé, 5 ordres au plus, coupure unique")
+
+
 def test_escalade_pont_differee() -> None:
     """T14 - pont_idiamant.md §5.2 : une garde fausse diffère le tir unique.
 
@@ -658,11 +704,12 @@ TESTS = (
     test_script_partage_en_file,
     test_message_selon_cycle_constate,
     test_escalade_pont_differee,
+    test_rallumage_reaffirme,
 )
 
 
 def main() -> int:
-    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.6)")
+    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.7)")
     print(f"ROOT = {ROOT}")
     print()
     for test in TESTS:
