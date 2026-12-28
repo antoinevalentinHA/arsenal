@@ -68,12 +68,25 @@ SERVICES_SIMULES = (
 _SOMMEIL_REEL = time.sleep  # référence prise avant tout gel de l'horloge
 
 
-def _fils_occupes(boucle) -> bool:
-    executeur = getattr(boucle, "_default_executor", None)
-    if executeur is None:
-        return False
-    return (not executeur._work_queue.empty()
-            or executeur._idle_semaphore._value < len(executeur._threads))
+def _suivre_les_fils(boucle) -> set:
+    """Travaux confiés à un fil et pas encore rendus à la boucle.
+
+    Compte tenu ici, et non lu dans `ThreadPoolExecutor` : son compteur de fils
+    libres en compte parfois un de trop quand la machine est chargée. Le banc
+    rendait alors la main avant la fin d'un rechargement.
+    """
+    if not hasattr(boucle, "_arsenal_en_vol"):
+        en_vol = boucle._arsenal_en_vol = set()
+        confier = boucle.run_in_executor
+
+        def _confier(executeur, fonction, *args):
+            futur = confier(executeur, fonction, *args)
+            en_vol.add(futur)
+            futur.add_done_callback(en_vol.discard)
+            return futur
+
+        boucle.run_in_executor = _confier
+    return boucle._arsenal_en_vol
 
 
 class _SecretsFactices(yaml_loader.Secrets):
@@ -109,6 +122,7 @@ class Banc:
         self._effets: dict[str, Callable] = {}
         self._pile = contextlib.AsyncExitStack()
         self.config = self._composer()
+        self._en_vol = _suivre_les_fils(hass.loop)
 
     # -- montage ---------------------------------------------------------
     @classmethod
@@ -288,7 +302,7 @@ class Banc:
             if boucle._ready:
                 calmes = 0
                 continue
-            if _fils_occupes(boucle):
+            if self._en_vol:
                 _SOMMEIL_REEL(0.0005)
                 calmes = 0
                 continue

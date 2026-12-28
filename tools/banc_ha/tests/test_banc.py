@@ -5,6 +5,8 @@ import pytest
 from homeassistant.const import EVENT_HOMEASSISTANT_START
 from homeassistant.core import callback
 
+from banc_ha import _SOMMEIL_REEL
+
 Z2M = "10120000000010"
 NETATMO = "10120000000008"
 PONT = "binary_sensor.zigbee2mqtt_bridge_connection_state"
@@ -60,6 +62,16 @@ async def test_condition_for_vraie_sur_un_declencheur_for_identique(banc):
     await b.avancer(minutes=5)
     await b.avancer(seconds=1)
     assert sorted(b.journal()) == ["0", "1", "2"]
+
+
+async def test_stabiliser_attend_un_fil_encore_occupe(banc):
+    """Même si `ThreadPoolExecutor` compte un fil libre de trop, ce qui lui arrive."""
+    b, faits = await banc(), []
+    await b.hass.async_add_executor_job(int)
+    b.hass.loop._default_executor._idle_semaphore.release()
+    b.hass.async_add_executor_job(lambda: faits.append(_SOMMEIL_REEL(0.05)))
+    await b.stabiliser()
+    assert faits == [None]
 
 
 async def test_avancer_ne_s_arrete_jamais_avant_l_instant_vise(banc):
