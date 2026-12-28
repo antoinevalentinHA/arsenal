@@ -90,11 +90,11 @@ async def _monter(banc, marche=False):
     return b, appareil
 
 
-async def _redemarrer(b, appareil, besoin, *, stabilisation="derniere"):
+async def _redemarrer(b, appareil, besoin, *, stabilisation="derniere", arret=30):
     """L'ordre de chargement des automatisations dépend du système de fichiers."""
     blocs = b.config["automation"]
     blocs.sort(key=lambda a: (str(a["id"]) == STABILISATION) == (stabilisation == "derniere"))
-    await b.redemarrer(arret=timedelta(minutes=30), etats={**_besoin(besoin), **appareil.etats()})
+    await b.redemarrer(arret=timedelta(minutes=arret), etats={**_besoin(besoin), **appareil.etats()})
     b.simuler("script.notification_envoyer")
 
 
@@ -148,6 +148,49 @@ async def test_demarrage_besoin_revise(banc, bot_absent):
     assert (appareil.marche, appareil.commandes) == (False, [])
 
 
+@pytest.mark.parametrize("stabilisation", ["premiere", "derniere"])
+@pytest.mark.parametrize("arret", [1, 40])
+async def test_demarrage_pendant_le_gel(banc, arret, stabilisation):
+    """Le gel de 30 min survit à l'arrêt ; échu pendant l'arrêt, il ne bloque rien."""
+    b, appareil = await _monter(banc, marche=True)
+    await appareil.changer(marche=False)
+    await b.avancer(minutes=2)
+    await _redemarrer(b, appareil, "on", stabilisation=stabilisation, arret=arret)
+    if arret == 1:
+        await b.avancer(minutes=20)
+        assert (b.lire(GEL), appareil.commandes) == ("active", [])
+        await b.avancer(minutes=15)
+    else:
+        await b.avancer(minutes=9)
+    assert (appareil.marche, appareil.commandes) == (True, ["on"])
+
+
+@pytest.mark.parametrize("retour", [2, 4, 5, 6, 20])
+@pytest.mark.parametrize("marche", [False, True])
+async def test_demarrage_sans_mesure(banc, marche, retour):
+    """Aucune commande avant le retour de la prise, qui prend le relais à tout moment."""
+    b, appareil = await _monter(banc, marche)
+    appareil.prise = False
+    await _redemarrer(b, appareil, "on")
+    await b.avancer(minutes=retour)
+    assert appareil.commandes == []
+    await appareil.changer(prise=True)
+    await b.avancer(minutes=8)
+    assert (appareil.marche, appareil.commandes) == (True, [] if marche else ["on"])
+
+
+async def test_rechargement_des_timers_pendant_le_gel(banc):
+    """`timer.reload` ne libère pas le gel en cours et ne le prolonge pas."""
+    b, appareil = await _monter(banc, marche=True)
+    await appareil.changer(marche=False)
+    await b.avancer(minutes=10)
+    await b.recharger("timer")
+    await b.avancer(minutes=19)
+    assert (b.lire(GEL), appareil.commandes) == ("active", [])
+    await b.avancer(minutes=2)
+    assert (appareil.marche, appareil.commandes) == (True, ["on"])
+
+
 # -- retour du SwitchBot ------------------------------------------------------
 
 @pytest.mark.parametrize("decision", ["on", "off"])
@@ -192,13 +235,38 @@ async def test_switchbot_revenu_avant_la_mesure(banc):
     assert (appareil.marche, appareil.commandes) == (True, ["on"])
 
 
-async def test_switchbot_absent_au_demarrage(banc):
+async def test_mesure_perimee_au_retour(banc):
+    """La prise revient en republiant 1 min 250 W, l'appareil est arrêté, le besoin a disparu."""
+    b, appareil = await _monter(banc, marche=True)
+    await appareil.changer(bot=False)
+    await b.poser(CRITERE, "off")
+    await b.avancer(minutes=10)
+    await appareil.changer(prise=False, marche=False)
+    await b.avancer(minutes=40)
+    appareil.bot = appareil.prise = True
+    b.etat(BOT, "off")
+    await b.poser(MESURE, 250)
+    await b.avancer(minutes=1)
+    await appareil.changer()
+    await b.avancer(hours=1)
+    await b.recharger("template")  # republie la décision : une valeur fausse partirait ici
+    await b.avancer(minutes=5)
+    assert (appareil.marche, appareil.commandes) == (False, [])
+
+
+@pytest.mark.parametrize("retour", [1, 20])
+async def test_switchbot_absent_au_demarrage(banc, retour):
+    """Décision de marche en attente ; un retour pendant les 5 min ne les écourte pas."""
     b, appareil = await _monter(banc)
-    appareil.bot = False
+    await appareil.changer(bot=False)
+    await b.poser(CRITERE, "on")
+    await b.avancer(minutes=10)
     await _redemarrer(b, appareil, "on")
-    await b.avancer(minutes=20)
-    assert appareil.commandes == []
+    await b.avancer(minutes=retour)
     await appareil.changer(bot=True)
+    if retour == 1:
+        await b.avancer(minutes=4)
+    assert appareil.commandes == []
     await b.avancer(minutes=3)
     assert (appareil.marche, appareil.commandes) == (True, ["on"])
 
@@ -219,7 +287,7 @@ async def test_deux_corrections_au_plus(banc):
     assert b.lire(CONFORME) == "off"
 
 
-async def _clignoter(b, appareil, fois=3, absence=20, presence=20):
+async def _clignoter(b, appareil, fois=3, absence=20, presence=125):
     for _ in range(fois):
         await appareil.changer(bot=False)
         await b.avancer(seconds=absence)
@@ -229,11 +297,12 @@ async def _clignoter(b, appareil, fois=3, absence=20, presence=20):
 
 @pytest.mark.parametrize("erreur", [False, True])
 async def test_trois_pertes_pendant_une_tentative(banc, erreur):
-    """Le verdict n'est écrit qu'après 2 min : un retour avant lui ne compte pas."""
+    """Le verdict n'est écrit qu'après 2 min : un retour confirmé avant lui ne compte pas."""
     b, appareil = await _monter(banc)
     appareil.obeit, appareil.erreur = False, erreur
     await b.poser(CRITERE, "on")
-    await b.avancer(minutes=5, seconds=5)
+    await b.avancer(minutes=3)
+    await _clignoter(b, appareil, fois=1)  # tenu 2 min à 5 min 20 s, pendant la tentative
     assert appareil.commandes == ["on"]
     await _clignoter(b, appareil)
     await b.avancer(minutes=10)
@@ -243,7 +312,7 @@ async def test_trois_pertes_pendant_une_tentative(banc, erreur):
     assert b.lire(CONFORME) == "off", "l'échec reste visible"
 
 
-@pytest.mark.parametrize("ecart", [2, 40])
+@pytest.mark.parametrize("ecart", [3, 40])
 @pytest.mark.parametrize("obeit", [True, False])
 async def test_trois_microcoupures(banc, ecart, obeit):
     """Chaque coupure arrête l'appareil et fait disparaître SwitchBot et prise 1 min."""
@@ -256,7 +325,7 @@ async def test_trois_microcoupures(banc, ecart, obeit):
         await b.avancer(minutes=ecart)
     await b.avancer(hours=6)
     if obeit:  # une relance par arrêt suivi d'un gel complet, jamais plus
-        assert (appareil.marche, len(appareil.commandes)) == (True, 1 if ecart == 2 else 3)
+        assert (appareil.marche, len(appareil.commandes)) == (True, 1 if ecart == 3 else 3)
     else:
         assert appareil.commandes == ["on", "on"]
 
@@ -304,11 +373,11 @@ async def test_decision_ordinaire_inchangee(banc):
     """Un clignotement du SwitchBot n'écourte pas les 5 min de stabilité du besoin."""
     b, appareil = await _monter(banc)
     await b.poser(CRITERE, "on")
-    await b.avancer(minutes=2)
+    await b.avancer(minutes=1)
     await appareil.changer(bot=False)
     await b.avancer(seconds=30)
     await appareil.changer(bot=True)
-    await b.avancer(minutes=2)
+    await b.avancer(minutes=3)
     assert appareil.commandes == []
     await b.avancer(seconds=40)
     assert (appareil.marche, appareil.commandes) == (True, ["on"])

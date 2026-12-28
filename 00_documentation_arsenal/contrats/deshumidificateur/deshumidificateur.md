@@ -226,7 +226,9 @@ limitation est assumée contractuellement.
 - **Passage à `idle`** : le passage du timer à l'état `idle` après échéance de la
   contrainte temporelle signale que la fenêtre de gel est échue — la contrainte
   temporelle de redémarrage est levée sur cet axe
-- **Continuité au redémarrage** : même politique que le timer de cycle minimal
+- **Continuité au redémarrage** : même politique que le timer de cycle minimal,
+  assurée par `restore: true`. Si l'échéance tombe pendant l'arrêt, la convergence au
+  démarrage reprend la décision ([`autorite_de_domaine.md`](autorite_de_domaine.md) §4)
 - **Autorité** : aucune — ce timer ne déclenche aucune action directe ; il est
   consulté comme condition par la discipline d'activation différée
 
@@ -432,7 +434,8 @@ Ces deux tentatives sont distinctes et portées par des composants différents.
 Une tentative empêchée par l'absence de l'entité de commande n'émet rien : elle ne
 compte pas. Le retour de disponibilité permet alors la tentative initiale
 ([`autorite_de_domaine.md`](autorite_de_domaine.md) §4). Après un échec qualifié
-(`not_confirmed`), il ne relance rien sur la même cible.
+(`not_confirmed`), il ne relance rien sur la même cible. Un redémarrage de Home
+Assistant, lui, rouvre deux corrections.
 
 Aucun autre composant n'est autorisé à agir sur le bouton physique.
 

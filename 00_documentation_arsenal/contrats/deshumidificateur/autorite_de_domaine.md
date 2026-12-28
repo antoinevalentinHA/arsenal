@@ -99,12 +99,23 @@ boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`. La convergen
 gate (v1.1), durée de stabilité déjà exigée du besoin ([`deshumidificateur.md`](deshumidificateur.md),
 § Activation différée) : un besoin restauré puis démenti par la première mesure ne lance aucun cycle.
 
-**Retour de disponibilité (v1.1).** Une décision prise pendant que la commande ou la mesure est absente
-n'émet aucune commande. Au retour, une convergence relit la situation : en automatique, la décision est
-**réévaluée** par le producteur, durées minimales de marche et d'arrêt comprises ; en manuel, la consigne
-fait foi. Elle n'agit que si la commande **et** la mesure sont disponibles, si un écart est constaté, si
-aucune transaction n'est en cours et si aucun échec n'est déjà qualifié sur la même cible. Elle ne rejoue
-aucune commande passée. **Un clignotement de disponibilité ne rend jamais un budget de corrections.**
+En automatique, la convergence au démarrage recopie l'état réel, sauf besoin non servi, qu'elle publie `on` :
+elle ne reprend donc pas un **arrêt** en attente au moment du redémarrage. Un redémarrage relance
+l'application même après un échec déjà qualifié : le plafond de deux corrections vaut pour **chaque**
+démarrage.
+
+**Retour de disponibilité (v1.1).** Une décision prise pendant que le SwitchBot est absent n'émet aucune
+commande. Au retour du SwitchBot ou de la mesure, tenu 2 min, une convergence relit la situation : en
+automatique, la décision est **réévaluée** par le producteur, durées minimales de marche et d'arrêt
+comprises ; en manuel, la consigne fait foi, même si l'appareil a été arrêté à son propre bouton. Elle
+n'agit que si le SwitchBot **et** la mesure sont disponibles, si aucune transaction n'est en cours, si un
+écart est constaté (ou si un besoin tenu 5 min n'a reçu aucune décision) et si aucun échec n'est déjà
+qualifié sur la même cible, même ancien. Elle ne rejoue aucune commande passée. **Un clignotement de
+disponibilité ne rend jamais un budget de corrections.**
+
+**Mesure absente (v1.1).** La convergence n'agit jamais sans mesure lisible, au démarrage comme au retour.
+Cette garde ne couvre qu'elle : sans mesure, l'état réel vaut `off` (repli retenu, C34 vague 1, § 10.5), et
+une décision ordinaire ou un retry peut encore émettre une commande.
 
 ---
 
@@ -218,8 +229,9 @@ L'invariant I1 « aucun appel direct à `switch.deshumidificateur` » est **migr
   - **convergence au démarrage** `deshumidificateur_convergence_boot` + primitive `converger_auto`
     (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4). Elle part au
     **passage** de `input_boolean.systeme_stable` à `on`, tenu 5 min : cette entité étant restaurée à `on`,
-    une attente lancée au démarrage passerait aussitôt. Elle part aussi 15 s après le retour de
-    `switch.deshumidificateur` ou de `sensor.prise_deshumidificateur_power` ;
+    une attente lancée au démarrage passerait aussitôt. Elle part aussi 2 min après le retour de
+    `switch.deshumidificateur` ou de `sensor.prise_deshumidificateur_power` (la prise peut d'abord
+    republier sa dernière valeur) ;
   - **retry souverain** `retry_on`/`retry_off` (§7) ;
   - **garde CI** `R-CALL-DESHUM` : numerus clausus {application, retry_on, retry_off} + anti-routage
     switchbot (§2/§9).
