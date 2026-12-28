@@ -740,6 +740,8 @@ index 4d655e3b..a8f32137 100644
 
 ## Annexe G — Eau chaude, cycle interrompu exploité comme valide
 
+> **Retirée le 2026-12-28 : ne pas appliquer.** Le tableau suppose que la chaudière s'arrête avec Home Assistant. Rejoué avec une chaudière qui garde sa consigne, le défaut disparaît presque (0,2 à 0,4 °C, comme un cycle normal), et ce correctif déclare en échec des désinfections réussies.
+
 **Décision demandée** : autoriser le gel `10250000000026` à refuser un cycle dont la session n'a jamais été fermée. Le watchdog, figé par `arbitrage_watchdog_ecs.md` §4, n'est pas modifié.
 
 | Cas simulé : redémarrage court pendant un cycle | Aujourd'hui | Avec le correctif |
