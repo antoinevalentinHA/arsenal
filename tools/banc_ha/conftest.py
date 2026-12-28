@@ -2,6 +2,7 @@
 import logging
 import pathlib
 import sys
+from datetime import datetime, timezone
 
 import pytest
 
@@ -38,6 +39,10 @@ async def banc(hass, freezer):
     from banc_ha import Banc
 
     await hass.config.async_set_time_zone("Europe/Paris")
+    # Départ au milieu d'une seconde. Les minuteries expirent sur une seconde
+    # pleine et `avancer` s'arrête 10 ms après chaque échéance : un départ dans
+    # ces 10 ms confondrait deux échéances, et l'essai échouerait au hasard.
+    freezer.move_to(datetime.now(timezone.utc).replace(microsecond=500_000))
     montes = []
 
     async def _monter(**kw):
