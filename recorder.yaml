@@ -958,6 +958,35 @@ include:
     - sensor.vmc_frontiere_liberation_sdb_parents
     - sensor.vmc_frontiere_liberation_sdb_enfants
 
+    # ---- Retour des relais — instrumentation probatoire (C60 §7.4) ----
+    # RECORDER — Population B
+    # Rôle        : conformité entre la vitesse réelle de la VMC et la décision
+    #               exécutoire ; `unavailable` tant que les relais sont illisibles.
+    # Utilité     : dater le retour des relais et le retour à la bonne vitesse.
+    #               Les relais ne sont pas enregistrés, et le reflet
+    #               `input_boolean.vmc_haute_vitesse` garde sa dernière valeur
+    #               pendant leur absence : le délai n'est relisible nulle part.
+    #               Template dérivé, donc absent aussi des événements (R-L2-2).
+    # Logbook     : acceptable — transitions rares ; entité hors liste blanche
+    #               de `logbook.yaml`.
+    # Cardinalité : finie — on, off, unknown, unavailable ; attributs énumérés.
+    # Fréquence   : très faible — deux transitions au plus par changement de
+    #               vitesse, ~20 à 25 changements par mois (mesure L5 de C35).
+    # ⏳ MICROSCOPE
+    # Ajouté     : 2026-12-28, #952
+    # Autorité   : contrats/vmc.md §8.4 ·
+    #              audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md §7.4
+    # Preuve     : après une absence des relais (`unavailable`) pendant laquelle la
+    #              décision a changé, passage à `on` 60 s au plus après leur retour ;
+    #              pour une descente automatique, au terme de la durée minimale
+    #              restante. Contre-preuve : `off` au-delà de ce délai.
+    #              Réserve opportuniste, non bloquante : aucune absence provoquée.
+    # Échéance   : 2027-06-30 — opposable ; aucune reconduction tacite au-delà.
+    # Sortie     : RETRAIT, que la preuve soit acquise ou que l'échéance soit atteinte.
+    # Dépassement : réévaluation propriétaire obligatoire ; reconduction interdite
+    #              sans nouvelle échéance datée.
+    - binary_sensor.vmc_conformite_decision
+
     # =====================================================
     # ==== 🛌 WITHINGS ====
     # =====================================================

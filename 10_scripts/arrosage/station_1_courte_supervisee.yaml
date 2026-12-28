@@ -255,6 +255,14 @@ arrosage_rain_bird_station_1_courte_supervisee:
             # Switch non confirmé 'on' : démarrage NON prouvé →
             # arrêt supervisé par sécurité + notif diagnostique.
             - service: script.arrosage_rain_bird_stop_supervise
+            # 🧾 Observabilité session (Lot B, additif) : session close en
+            # anomalie — démarrage jamais prouvé. Écriture d'état pure,
+            # posée AVANT la notification : un envoi en échec arrête le script.
+            - service: input_text.set_value
+              target:
+                entity_id: input_text.arrosage_session_verdict
+              data:
+                value: "demarrage_non_confirme"
             - service: script.notification_envoyer
               data:
                 cible: input_text.telephone_parent_1_notify
@@ -269,13 +277,6 @@ arrosage_rain_bird_station_1_courte_supervisee:
                   Préconditions runtime : {{ precond_ok }}.
                   Wi-Fi RSSI : {{ states('sensor.rain_bird_bat_bt_2_e9a3_bridge_wifi_rssi') }} dBm.
                   BLE RSSI : {{ states('sensor.rain_bird_bat_bt_2_e9a3_ble_rssi') }} dBm.
-            # 🧾 Observabilité session (Lot B, additif) : session close en
-            # anomalie — démarrage jamais prouvé. Écriture d'état pure.
-            - service: input_text.set_value
-              target:
-                entity_id: input_text.arrosage_session_verdict
-              data:
-                value: "demarrage_non_confirme"
             - stop: "Démarrage station 1 non confirmé (switch non 'on')"
 
 # ==========================================================

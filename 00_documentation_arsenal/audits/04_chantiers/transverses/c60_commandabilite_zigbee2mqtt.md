@@ -3,10 +3,12 @@
 ## 📌 Statut
 
 - **Ouvert (2026-12-03) — cadrage fusionné (#890) ; tous les arbitrages rendus le 2026-12-03 (§7) ; lot 0 fusionné (#891), déployé par l'opérateur et relu sur le runtime le 2026-12-03 (critère de clôture 1 satisfait) ; lot 1 (contrat de résilience v3.6, §7.1) fusionné (#892) ; lot 2 entamé par son préalable, l'analyse alarme (§5.9) : conclusion **défavorable en l'état**, un correctif du domaine ouvertures est requis avant toute activation du runtime ; arbitrages A9 à A11 rendus le 2026-12-03 (§7.3) ; analyse fusionnée (#893) ; lot 2-A (correctif runtime et contrôle CI N8) fusionné (#894), **déployé et relu sur le runtime par l'opérateur le 2026-12-03**, ce qui lève la conclusion défavorable du §5.9 ; reste du lot 2 livré : inventaire et classement (§5.11), contrat bouclage v2.4.0 (RBC-1 à RBC-3), gardes de convenance identifiées ; arbitrages A12 à A15 rendus le 2026-12-03 (§7.4), avec mise en cohérence du contrat de résilience (v3.7, R-Z2M-9) ; reste du lot 2 fusionné (#895) ; lot 3 découpé en 3a (observation), 3b (remédiation) et 3c (bouclage), chacun déployé et validé avant le suivant (arbitrages du 2026-12-03, §7.5) ; **lot 3a en cours** : fusionné (#897) et déployé par l'opérateur le 2026-12-03 ; état N2 d'abord resté `unknown` (§5.2), cause prouvée par le journal HA, correctif fusionné (#898) et déployé le même jour ; **P1 constaté** sur les états (état N2 `verifiee`, erreurs disparues), affichage de la carte non relu ; critères P2 à P7 à constater (§8.3) ; contrat de résilience v3.8 (R-Z2M-3 précisé, R-Z2M-3 bis, R-Z2M-11), contrat bouclage v2.4.1 (limite de RBC-3 au rechargement), couche observation N2.**
+- **Exception du 2026-12-28 (§7.7)** : l'axe N1 de `10120000000010` est corrigé **avant** le lot 3b, sur décision du propriétaire du dépôt (contrat de résilience v3.12, §7.2, R-Z2M-12). Livré dans le dépôt, **non déployé, non constaté sur le runtime**. L'ordre des lots, les critères P2 à P7 et les prérequis du lot 3b sont **inchangés**.
 - **Identifiant global** : **C60**. Attribué selon la règle de gouvernance du registre : plus grand identifiant existant (`C59`) + 1. Unicité contrôlée le 2026-12-03 dans le dépôt, dans le registre et dans l'historique des pull requests GitHub.
 - **Domaine** : transverse. La remédiation relève de la résilience des intégrations (contrat [`resilience_integrations.md`](../../../contrats/resilience_integrations.md) §7, exception Zigbee2MQTT). La réévaluation relève des domaines consommateurs, à commencer par le bouclage (contrat [`bouclage.md`](../../../contrats/bouclage.md)).
 - **Priorité** : **P1**. Deux incidents en neuf jours, chacun ayant privé le foyer d'une fonction de confort quotidienne (bouclage du matin) pendant plus de 24 h, sans aucune alerte.
 - **Origine** : demande opérateur du 2026-12-03, après le second incident.
+- **Exception à A12 du 2026-12-28 (§7.4)** : la VMC réapplique sa décision au retour de ses relais, sans attendre S8, sur décision du propriétaire du dépôt. Livrée dans le dépôt, **non déployée, non constatée sur le runtime**. L'ordre des lots et leurs critères sont **inchangés**.
 
 ---
 
@@ -252,7 +254,7 @@ Ce barème doit être confronté au contrat Notifications et à l'invariant 9 du
 | Défaut | Aucune reprise à la levée de la garde | **Exclu par construction** : reprise à la levée de toute garde et à l'échéance d'un report (R-Z2M-8) |
 | Script canon | Concerné | **Non modifié** |
 
-C60 ne résorbe donc **pas** C56 : la dette reste ouverte pour les chaînes du script canon. Le mécanisme de reprise retenu au lot 3 de C60 pourra servir de précédent si C56 est ordonnancée. Le lot 3 doit vérifier, scénario S4 à l'appui, que la reprise fonctionne pour chaque garde, y compris la retombée de `binary_sensor.panne_secteur_en_cours`.
+C60 ne résorbe donc **pas** C56, ordonnancé séparément le 2026-12-27 : pour les chaînes du script canon, la reprise est portée par **R-RECOV-8** (contrat v3.9, report sous bail). Ce mécanisme peut servir de précédent au lot 3 de C60, sans le préjuger. Le lot 3 doit vérifier, scénario S4 à l'appui, que la reprise fonctionne pour chaque garde, y compris la retombée de `binary_sensor.panne_secteur_en_cours`.
 
 ### 5.9 Analyse alarme — préalable du lot 3 (conclue le 2026-12-03)
 
@@ -366,7 +368,7 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | Actionneur | Écrivains runtime | Classe | Au rétablissement de N2 |
 |---|---|---|---|
 | `switch.prise_bouclage` | `10260000000004` / `…0005` (AUTO), `script.bouclage_ecs_5_minutes` (cycle manuel, appelé aussi par la désinfection ECS), `…0002` (fin de cycle) | **Maintien conditionnel** (AUTO) ; impulsion bornée (cycle manuel) | **Réévalué** (contrat bouclage v2.4.0, RBC-1 à RBC-3) ; cycle manuel jamais rejoué |
-| `switch.vmc_l1` / `switch.vmc_l2` | `10190000000001` (gestion, sur changement de décision, `systeme_stable`), scripts VMC, `10190000000003` (watchdog), `10190000000004` (synchronisation) | **Maintien conditionnel** ; N3 déjà observable (`binary_sensor.vmc_conformite_decision`, notification de non-conformité à 3 min) | Candidat (A12) ; aujourd'hui, réapplication seulement au prochain changement de décision ou au démarrage |
+| `switch.vmc_l1` / `switch.vmc_l2` | `10190000000001` (gestion, sur changement de décision, `systeme_stable`), scripts VMC, `10190000000003` (watchdog), `10190000000004` (synchronisation) | **Maintien conditionnel** ; N3 déjà observable (`binary_sensor.vmc_conformite_decision`, notification de non-conformité à 3 min) | Candidat (A12) ; aujourd'hui, réapplication seulement au prochain changement de décision ou au démarrage. **Exception du 2026-12-28 (§7.4)** : réapplication au retour des relais, et non de N2 |
 | `switch.prise_jardin` | Activation matin et soir (`10070000000001`, `…0003`, sur cycles binaires), extinction (`…0004`, échéances, démarrage, rechargement), bouton cuisine, scripts | Maintien conditionnel (cycle actif) ; commande utilisateur (bouton) | Candidat de faible enjeu (A12) |
 | `switch.prise_lampe_sejour` | Allumage sur mouvement (`10070000000014`), extinctions sur échéance et luminosité (`…0015`, `…0035`, démarrage, rechargement), scénario du soir | Réaction événementielle (allumage) ; maintien conditionnel (extinction échue) | Allumage : jamais rejoué. Extinction : candidat de faible enjeu (A12) |
 | `switch.lumiere_entree`, `switch.lumiere_garage` | Allumage sur mouvement (`10070000000026`), extinction sur échéance (`…0027`, démarrage, rechargement), boutons, simulation de présence (`…0028`) | Réaction événementielle ; maintien conditionnel (extinction, simulation) | Idem |
@@ -374,12 +376,14 @@ Le principe existe donc par fragments, domaine par domaine. Il n'a ni énoncé c
 | `switch.prise_lampe_parents` | Simulation de présence | Maintien conditionnel (plage) | Candidat de faible enjeu (A12) |
 | `switch.prise_lampe_chambre_enfants` | Bascule par bouton (`toggle_chambre_enfants`) | Commande utilisateur directe | Jamais rejouée |
 | `switch.prise_sejour_placard` | `10080000000005` (extinction après cycle borné) | Impulsion bornée | Jamais rejouée |
-| `switch.prise_chambre_enfants`, `switch.prise_salle_de_jeux` | Redémarrage des stations Netatmo (`10160000000007` et suivantes) | Impulsion (power-cycle) | Jamais rejouée |
-| `switch.prise_palier` | Escalade power-cycle du pont iDiamant (`10120000000030`) | Impulsion (power-cycle) | Jamais rejouée |
+| `switch.prise_chambre_enfants`, `switch.prise_salle_de_jeux` | Redémarrage des stations Netatmo (`10160000000007` et suivantes) | Impulsion (power-cycle) | Jamais rejouée ; rallumage réaffirmé dans l'impulsion (précision ci-dessous) |
+| `switch.prise_palier` | Escalade power-cycle du pont iDiamant (`10120000000030`) | Impulsion (power-cycle) | Jamais rejouée ; rallumage réaffirmé dans l'impulsion (précision ci-dessous) |
 | `switch.prise_box` | `script.redemarrage_box` | Impulsion (power-cycle) | Jamais rejouée |
 | Sirène (`zigbee2mqtt/sirene/set`) | Scripts sirène (contrat alarme 70) | Impulsion (en l'état du contrat, §5.9.3) | Jamais rejouée ; classement relevant de l'alarme (D-ALM-2) |
 
 Hors inventaire : `switch.deshumidificateur` est un SwitchBot, et non un appareil Zigbee (la prise Zigbee du déshumidificateur ne sert qu'à la mesure). Les prises sans écrivain runtime (réfrigérateur, onduleur, lave-vaisselle, buanderie, cage d'escalier, salle de bain enfants) n'ont aucun écrivain runtime.
+
+**Précision du 2026-12-28, rendue par le propriétaire du dépôt.** Pour ces trois prises, l'ordre de rallumage est répété tant que la prise n'est pas vue à `on`, cinq fois au plus en 50 secondes ([`homekit_diagnostic.md`](../../../contrats/homekit_diagnostic.md) §9.1, v1.7). Cette répétition appartient à l'impulsion en cours. **R-Z2M-9 est inchangée** : au rétablissement de N2, l'impulsion n'est pas rejouée. Une prise restée éteinte après les cinq ordres le reste.
 
 #### 5.11.2 Conclusion du classement
 
@@ -419,6 +423,10 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 | **3b** | Remédiation : extension de `10120000000010` (axe N2, discrimination, E1, E2, blocage), gardes de sécurité et de convenance (§5.11.3) déclarées au registre, reprise à la levée, suspension de la sonde pendant un redémarrage, événement de clôture, récidive, notifications ; règles CI | 3a déployé et **critères de passage du §8.3 satisfaits** |
 | **3c** | Bouclage : RBC-1 à RBC-3 (contrat bouclage v2.4.1) ; contrôle CI du classement du §5.11 | 3b déployé et validé |
 | **4** | Scénarios du §8.1 restants, clôture (§8.2) | Lots 3a, 3b, 3c |
+
+**Hors ordre — correctif N1 (décision du 2026-12-28, §7.7).** Il porte sur la seule automatisation `10120000000010`, axe N1 : détection à l'état, bail avant la relance, reprise après démarrage et rechargement, épisode clos par un retour tenu 2 min et par lui seul, blocage et retour notifiés (R-Z2M-12). Il n'ajoute aucun consommateur de N2, aucun redémarrage de Mosquitto et aucune garde.
+
+**Conséquences pour le lot 3b** : il part de cette version de l'automatisation (contrat v3.12). L'inhibition pendant une panne secteur (invariant 8, R-Z2M-7) et la reprise à sa levée (R-Z2M-8) **y restent à faire**, comme le journal et le barème de notifications sur N1 (R-Z2M-10). Ses prérequis ne changent pas.
 
 ---
 
@@ -469,6 +477,16 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 | — | RBC-3 : une conformité constatée ne démontre pas la commandabilité si l'actionneur était déjà dans le bon état. Rendu : formulation corrigée au contrat bouclage et à R-Z2M-9 |
 | — | Protection du cycle manuel : couvrir la concurrence entre sa mise en route et la réévaluation AUTO, sans modifier les comportements nominaux. Rendu : garde évaluée au moment de la commande, sur le timer et le flag ; analyse des entrelacements au contrat bouclage ; dette préexistante D-BCL-1 consignée (§5.10) |
 
+**Exception à A12, rendue par le propriétaire du dépôt le 2026-12-28**
+
+| # | Décision |
+|---|---|
+| — | **Accepté**, par exception explicite à A12 et **limité à la VMC** : sa décision courante est réappliquée au retour de ses relais, dans la minute et en respectant la durée minimale, **sans attendre S8**. Aucune alerte nouvelle : Arsenal reste un système silencieux, et la VMC ne justifie pas d'y déroger. Un ordre envoyé au retour et perdu à son tour n'est pas répété ; la notification de non-conformité existante reste alors affichée |
+
+Traduction : contrat [`vmc.md`](../../../contrats/vmc.md) v2.10, §8.4 et §13.10. Le signal est le retour de **disponibilité** des relais, pas le rétablissement de N2 : aucun consommateur de N2 n'est ajouté. Une perte silencieuse comme celle des deux incidents, relais toujours disponibles, n'est donc **pas** rattrapée ; la non-conformité la signale, comme avant. A12 reste entier pour les autres domaines et pour une réévaluation de la VMC sur N2.
+
+**Preuve terrain** (doctrine de solvabilité, §3) : réserve **opportuniste, non bloquante**. À la prochaine absence naturelle des relais où la décision change, `binary_sensor.vmc_conformite_decision` revient à `on` dans la minute qui suit leur retour, ou au terme de la durée minimale pour une descente. Ce délai n'était relisible nulle part (L2 absent) : l'entité est historisée jusqu'au **2027-06-30**, avec retrait à cette date ou dès la preuve acquise (`recorder.yaml`). Aucune absence n'est provoquée.
+
 ### 7.5 Rendus par l'opérateur le 2026-12-03 (cinquième tour, préparation du lot 3)
 
 | # | Décision |
@@ -488,6 +506,12 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 | A22 | **Validé** : un échec isolé ne change pas l'état N2 (R-Z2M-3, v3.8) |
 | A23 | **Validé** : limite connue de RBC-3 au rechargement des automatisations (contrat bouclage v2.4.1) |
 | A24 | Moyen d'essai : sa sûreté ne doit pas reposer exclusivement sur l'articulation des temporisations ; une panne réelle peut survenir pendant un essai, et **la fin de la simulation doit être distinguée de la fin de l'incident**, sans complexifier le dispositif. Rendu : qualification par l'écho de la transaction non corrélée, requalification journalisée, R-Z2M-11.7 et 11.8 ; contrôles R21-b et R21-f |
+
+### 7.7 Rendu par le propriétaire du dépôt le 2026-12-28 (correctif N1)
+
+| # | Décision |
+|---|---|
+| — | **Accepté** : corriger maintenant l'axe N1 de `10120000000010`, **par exception explicite à l'ordre des lots**. Un pont hors ligne est relancé, puis signalé au bout de cinq échecs ; un message clôt chaque épisode qui a demandé au moins une relance. Seul un retour **tenu 2 min** clôt l'épisode : un retour bref ne remet pas le compteur à zéro. L'exception est limitée à N1. Elle n'avance ni N2, ni l'échelle, ni les gardes : le lot 3b attend toujours P2 à P7 (§8.3). Le conflit de fusion avec le lot 3b est accepté |
 
 ---
 
@@ -529,6 +553,8 @@ Le passage à 3b se décide sur preuves, non sur une durée. Une semaine d'obser
 | P5 | **Essai dégradé, non-persistance** : un rechargement des modèles pendant un essai le désarme et force N2 à `indeterminee`, puis `verifiee`. Un démarrage refusé (essai déjà actif, N2 non vérifiée) est journalisé | Journal et historique |
 | P6 | **Sonde réussie sans écriture** : sur 24 h sans incident, l'état N2 n'a aucune ligne d'historique hors transitions et échecs ; les entités volatiles sont absentes de la base | Requête sur l'historique (L1) |
 | P7 | Journal enregistré : au moins une ligne `logbook.log` du journal N2 relue en base | Constat en base (L2 démontré, §13.3 du contrat de résilience) |
+
+**Note pour P2 (2026-12-28).** Un redémarrage de Zigbee2MQTT provoqué par la chaîne N1 (`10120000000010`, §7.7) est une **cause identifiée** d'échec de sonde, au titre du « redémarrage de Zigbee2MQTT » déjà prévu par le critère. Depuis la v3.12, il peut survenir dans des cas jusque-là sans relance, par exemple un pont déjà hors ligne au démarrage. Il se reconnaît à la notification de la chaîne et au compteur `input_number.zigbee_reload_tentatives`. Le critère est inchangé.
 
 Une panne réelle pendant un essai n'est pas provoquée : sa qualification est contrôlée en CI (R21-f rejoue la sonde avec et sans écho, R21-b la requalification de l'état N2), et constatée sur le runtime si elle survient. Un incident réel survenu pendant la fenêtre, détecté et journalisé, vaut preuve supplémentaire de P2. Son absence n'est pas une réserve, car S8 reste le critère de clôture (§8.2). Un redémarrage de Home Assistant pendant un essai n'est pas exigé : la non-persistance au démarrage repose sur le même forçage que P5, contrôlé en CI (R21-d).
 

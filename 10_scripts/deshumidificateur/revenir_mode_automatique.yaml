@@ -9,7 +9,7 @@
 #
 # 🧭 SÉQUENCE (ordre obligatoire — §4)
 #   1. avant = consigne manuelle (exécutoire courant, titulaire encore MANUEL) ;
-#   2. converger_auto(restitution) → publie decision_auto = D (min-on/min-off
+#   2. converger_auto → publie decision_auto = D (min-on/min-off
 #      REDEVENUS opposables en auto) et le RETOURNE ; titulaire encore manuel →
 #      etat_commande = consigne (inchangé) → l'application n'est pas déclenchée
 #      prématurément sur decision_auto ;
@@ -42,8 +42,6 @@ deshumidificateur_revenir_mode_automatique:
 
     # 2. Convergence (producteur pur) : publie decision_auto = D, retourne D.
     - service: script.deshumidificateur_converger_auto
-      data:
-        contexte: restitution
       response_variable: conv
 
     - choose:

@@ -107,6 +107,11 @@ La garde `not in ['unknown','unavailable']` de `forcer_etat`/`reconciliation`/`s
 comme neutralisé** (commentaire « inerte sous branche B — réactivable si retour branche A »), pour
 préserver la **réversibilité** vers la branche A. *À trancher.*
 
+**Décision du propriétaire du 2026-12-28, pour `forcer_etat` seulement** : la garde y redevient effective.
+Elle lit aussi `sensor.prise_deshumidificateur_power` : sans mesure lisible, aucune commande n'est émise. Le
+repli sur `off` (branche B) est inchangé. Contrat : [`autorite_de_domaine.md`](../../../contrats/deshumidificateur/autorite_de_domaine.md)
+§4, v1.2. Le sort des gardes restées inertes n'est pas tranché.
+
 ### Lot 5 — Checker CI (nouveau)
 `scripts/arsenal_contracts/check_source_verite_float_garde.py` : interdire un `| float` **nu** (sans
 `(défaut)`) dans un template déclaré **source de vérité**. Workflow dédié (bloquant). Aligne avec la
