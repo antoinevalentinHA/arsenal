@@ -155,6 +155,215 @@ def test_timer_duration_format_is_valid_when_declared():
     print("✔ test_timer_duration_format_is_valid_when_declared")
 
 
+# --------------------------------------------------------------------------
+# Campagne Internet (contrats pannes/internet 10 et 20) : timer.reboot_box est
+# sa seule cadence. La campagne s'ouvre sur l'état, et une campagne active dont
+# la cadence s'est perdue est reprise sans nouvelle coupure de la box.
+# --------------------------------------------------------------------------
+
+CAMPAGNE_INTERNET = {
+    "10120000000022": ROOT / "11_automations/panne/internet/remediation_ouverture.yaml",
+    "10120000000024": ROOT / "11_automations/panne/internet/remediation_cadence.yaml",
+}
+
+ENTITES = {
+    "campagne": "input_boolean.reboot_box_en_cours",
+    "acces": "binary_sensor.acces_externe",
+    "secteur": "binary_sensor.panne_secteur_en_cours",
+    "stable": "input_boolean.systeme_stable",
+    "cycle": "script.cycle_alimentation_box",
+    "timer": "timer.reboot_box",
+    "prise": "switch.prise_box",
+}
+
+# Campagne figée : panne en cours, campagne ouverte, plus aucune cadence.
+CAMPAGNE_FIGEE = {ENTITES[nom]: etat for nom, etat in (
+    ("campagne", "on"), ("acces", "off"), ("secteur", "off"), ("stable", "on"),
+    ("cycle", "off"), ("timer", "idle"), ("prise", "on"))}
+
+DELAIS_CANONIQUES = {0: "00:02:00", 1: "00:02:00", 2: "01:00:00", 3: "02:00:00",
+                     4: "04:00:00", 5: "24:00:00", 6: "24:00:00"}
+
+
+def _rendre(gabarit, monde, **variables):
+    from jinja2 import Environment
+
+    moteur = Environment()
+    moteur.filters["int"] = lambda valeur, defaut=0: int(valeur or defaut)
+    return moteur.from_string(str(gabarit)).render(
+        **variables,
+        states=lambda e: monde.get(e, "unknown"),
+        is_state=lambda e, v: monde.get(e, "unknown") == v,
+    ).strip()
+
+
+def _jouer(actions, monde, declencheur):
+    """Services appelés par une séquence, dans l'ordre ; le timer avec sa durée."""
+    faits, variables = [], {}
+
+    def vraie(condition):
+        if condition.get("condition") == "trigger":
+            return condition.get("id") == declencheur
+        if condition.get("condition") == "state":
+            return monde.get(condition.get("entity_id")) == condition.get("state")
+        raise ValueError(f"condition non reconnue : {condition}")
+
+    def suite(etapes):
+        """Faux si la séquence s'arrête."""
+        for etape in etapes or []:
+            if "choose" in etape:
+                branche = next((b.get("sequence") for b in etape["choose"]
+                                if all(map(vraie, b["conditions"]))), etape.get("default"))
+                if not suite(branche):
+                    return False
+            elif "if" in etape:
+                if not suite(etape.get("then" if all(map(vraie, etape["if"])) else "else")):
+                    return False
+            elif "stop" in etape:
+                return False
+            elif "condition" in etape:
+                if not vraie(etape):
+                    return False
+            elif "variables" in etape:
+                for nom, valeur in etape["variables"].items():
+                    rendu = _rendre(valeur, monde, **variables)
+                    variables[nom] = int(rendu) if rendu.isdigit() else rendu
+            elif "action" in etape:
+                service = etape["action"]
+                if service == "counter.increment":
+                    compteur = etape["target"]["entity_id"]
+                    monde[compteur] = str(int(monde.get(compteur, 0)) + 1)
+                if service == "timer.start":
+                    service += " " + _rendre(etape["data"]["duration"], monde, **variables)
+                faits.append(service)
+            else:
+                raise ValueError(f"étape non reconnue : {etape}")
+        return True
+
+    monde = dict(monde)
+    suite(actions)
+    return faits
+
+
+def ecarts_campagne_internet(ouverture, cadence):
+    """Écarts des deux automatisations à leurs contrats ; liste vide si conforme."""
+    ecarts = []
+
+    def tenu(automatisation, duree, **ecart):
+        """Un déclencheur sur l'état, tenu `duree`, est-il vrai dans ce monde ?"""
+        monde = {**CAMPAGNE_FIGEE, **{ENTITES[nom]: valeur for nom, valeur in ecart.items()}}
+        return any(t.get("platform") == "template" and str(t.get("for")) == duree
+                   and "enabled" not in t and _rendre(t["value_template"], monde) == "True"
+                   for t in automatisation.get("trigger") or [])
+
+    hors_panne = [{"acces": v} for v in ("on", "unknown", "unavailable")]
+    hors_panne += [{"secteur": v} for v in ("on", "unknown", "unavailable")]
+    hors_panne += [{"stable": "off"}]
+
+    if not all(tenu(ouverture, "00:05:00", campagne="off", prise=v) for v in ("on", "unavailable")):
+        ecarts.append("une panne dont le front a été manqué n'ouvre aucune campagne")
+    if any(tenu(ouverture, "00:05:00", **{"campagne": "off", **ecart})
+           for ecart in hors_panne + [{"campagne": "on"}, {"prise": "off"}]):
+        ecarts.append("ouverture sur l'état hors panne avérée, ou prise coupée volontairement")
+
+    if not all(tenu(cadence, "00:01:00", **ecart)
+               for ecart in ({}, {"prise": "off"}, {"prise": "off", "timer": "active"})):
+        ecarts.append("campagne figée, ou prise restée coupée, jamais reprise")
+    if any(tenu(cadence, "00:01:00", **ecart)
+           for ecart in hors_panne + [{"campagne": "off"}, {"timer": "active"}, {"cycle": "on"}]):
+        ecarts.append("reprise sans campagne figée")
+    if {t.get("platform"): t.get("id") for t in cadence.get("trigger") or []} != {
+            "event": "echeance", "template": "reprise"}:
+        ecarts.append("échéance et reprise non distinguées par leur id")
+    if not any(t.get("event_type") == "timer.finished"
+               and t.get("event_data") == {"entity_id": ENTITES["timer"]}
+               for t in cadence.get("trigger") or [] if t.get("id") == "echeance"):
+        ecarts.append("la cadence n'est plus portée par la fin de timer.reboot_box")
+
+    compteur, prise = "counter.reboot_box_tentatives", ENTITES["prise"]
+    for n in range(6):
+        monde = {**CAMPAGNE_FIGEE, compteur: str(n)}
+        delai = f"timer.start {DELAIS_CANONIQUES[n]}"
+        suivant = f"timer.start {DELAIS_CANONIQUES[n + 1]}"
+        attendus = (
+            ("cycle normal", "echeance", monde, [
+                "script.cycle_alimentation_box", "counter.increment", suivant,
+                "script.notification_envoyer"]),
+            ("reprise, prise alimentée", "reprise", monde, [delai]),
+            ("reprise, prise coupée", "reprise", {**monde, prise: "off"}, [
+                "switch.turn_on", "counter.increment", suivant]),
+            ("prise coupée, cadence en cours", "reprise",
+             {**monde, prise: "off", ENTITES["timer"]: "active"}, ["switch.turn_on"]),
+        )
+        for nom, declencheur, etats, attendu in attendus:
+            faits = _jouer(cadence.get("action"), etats, declencheur)
+            if faits != attendu:
+                ecarts.append(f"{nom}, compteur à {n} : {faits} au lieu de {attendu}")
+    return ecarts
+
+
+# (automatisation, texte, remplacement) : chaque dégradation doit être refusée.
+CAS_NEGATIFS_CAMPAGNE = {
+    "ouverture sur le seul front": ("10120000000022", "platform: template", "platform: autre"),
+    "ouverture pendant une panne secteur": (
+        "10120000000022", "is_state('binary_sensor.panne_secteur_en_cours', 'off')", "true"),
+    "ouverture sur accès inconnu": (
+        "10120000000022", "is_state('binary_sensor.acces_externe', 'off')",
+        "not is_state('binary_sensor.acces_externe', 'on')"),
+    "prise coupée volontairement rallumée": (
+        "10120000000022", "not is_state('switch.prise_box', 'off')", "true"),
+    "aucune reprise": ("10120000000024", "platform: template", "platform: autre"),
+    "reprise confondue avec une échéance": (
+        "10120000000024", '"00:01:00"\n      id: reprise', '"00:01:00"\n      id: echeance'),
+    "reprise qui coupe la box": (
+        "10120000000024", "sequence: []", "sequence: [{action: script.cycle_alimentation_box}]"),
+    "rallumage non compté": ("10120000000024", 'state: "active"', 'state: "idle"'),
+    "reprise pendant un cycle": (
+        "10120000000024", "is_state('script.cycle_alimentation_box', 'off')", "true"),
+    "cadence sourde à la fin du timer": (
+        "10120000000024", "event_type: timer.finished", "event_type: timer.started"),
+    "délai raccourci à la reprise": ("10120000000024", "cycle_en_cours <= 1", "cycle_en_cours <= 2"),
+}
+
+
+def test_internet_campaign_opens_and_resumes_on_state():
+    import yaml
+
+    textes = {}
+    for identifiant, chemin in CAMPAGNE_INTERNET.items():
+        if not chemin.is_file():
+            add_error(f"Automatisation {identifiant} : fichier absent.")
+            return
+        textes[identifiant] = read_text(chemin)
+
+    def ecarts(sources):
+        lues = []
+        for identifiant, texte in sources.items():
+            lues += [a for a in yaml.safe_load(texte) if str(a.get("id")) == identifiant]
+        if len(lues) != 2:
+            return ["automatisation introuvable par son identifiant"]
+        try:
+            return ecarts_campagne_internet(*lues)
+        except (KeyError, TypeError, ValueError) as erreur:
+            return [f"forme non reconnue ({erreur!r})"]
+
+    trouves = ecarts(textes)
+    for ecart in trouves:
+        add_error(f"Campagne Internet : {ecart}.")
+    if trouves:
+        return
+
+    for nom, (identifiant, avant, apres) in CAS_NEGATIFS_CAMPAGNE.items():
+        degrade = textes[identifiant].replace(avant, apres)
+        if degrade == textes[identifiant]:
+            add_error(f"Campagne Internet : cas négatif sans effet, à mettre à jour : {nom}.")
+        elif not ecarts({**textes, identifiant: degrade}):
+            add_error(f"Campagne Internet : dégradation acceptée à tort : {nom}.")
+
+    print("✔ test_internet_campaign_opens_and_resumes_on_state "
+          f"({len(CAS_NEGATIFS_CAMPAGNE)} cas négatifs)")
+
+
 def test_no_local_business_logic_or_templates():
     forbidden_patterns = {
         r"\{\{": "template Jinja",
@@ -265,6 +474,7 @@ TESTS = [
     "test_timers_use_mapping_declarations",
     "test_each_declared_timer_has_required_keys",
     "test_timer_duration_format_is_valid_when_declared",
+    "test_internet_campaign_opens_and_resumes_on_state",
     "test_no_local_business_logic_or_templates",
     "test_no_services_or_actions_in_timer_files",
     "test_allowed_top_level_timer_keys_only",

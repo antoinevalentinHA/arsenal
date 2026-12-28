@@ -35,6 +35,7 @@ au sens de ce contrat.
 |--------------|--------------------------------------|--------------|
 | Ouverture    | Accès Internet indisponible > seuil  | Automation A |
 | Remédiation  | Expiration timer entre tentatives    | Automation C |
+| Reprise      | Campagne active sans cadence, ou prise de la box restée coupée | Automation C |
 | Fermeture    | Retour de l'état nominal             | Automation B |
 
 ---
@@ -49,6 +50,44 @@ au sens de ce contrat.
 
 La cadence de remédiation est définie exclusivement
 par le contrat [`20_execution_remediation_internet.md`](20_execution_remediation_internet.md).
+
+---
+
+## 🚪 Ouverture sur l'état
+
+La campagne s'ouvre parce que l'accès **est** indisponible,
+et non parce qu'on l'a vu tomber.
+
+- Une panne commencée pendant une coupure secteur, ou déjà présente
+  au démarrage de Home Assistant, ouvre aussi une campagne.
+- Le seuil est alors compté à partir du moment où le système est stabilisé
+  et où aucune panne secteur n'est en cours.
+- Un accès inconnu ou illisible n'est pas une panne :
+  seul un accès explicitement indisponible compte.
+- Une prise de la box trouvée coupée sans campagne active
+  est tenue pour une coupure volontaire :
+  l'ouverture sur l'état ne s'applique pas.
+
+Limite : si l'accès tombe alors que Home Assistant fonctionne,
+la campagne s'ouvre au seuil même si la prise a été coupée à la main,
+et le premier cycle la rallume.
+
+---
+
+## 🔁 Reprise d'une campagne
+
+Un arrêt de Home Assistant ou une panne secteur peut faire perdre
+la cadence d'une campagne active. La campagne est alors **reprise** :
+elle n'est ni refermée, ni rouverte, ni comptée une seconde fois.
+
+- La reprise n'a lieu que si la panne persiste,
+  hors panne secteur et système stabilisé.
+- La reprise ne coupe jamais la box.
+- Pendant une campagne active, une prise de la box restée coupée
+  est rallumée : elle est tenue pour coupée par la remédiation.
+
+Les règles de comptage et de délai de la reprise relèvent
+du contrat [`20_execution_remediation_internet.md`](20_execution_remediation_internet.md).
 
 ---
 
