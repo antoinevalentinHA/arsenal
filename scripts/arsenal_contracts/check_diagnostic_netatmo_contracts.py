@@ -8,14 +8,20 @@ Contrat (source normative) : 00_documentation_arsenal/contrats/homekit_diagnosti
 invariants vérifiés ici = socle v1.1 du diagnostic — écart de version noté en
 résiduel C14 Lot 1A — plus, depuis la v1.5, deux invariants de la politique de
 remédiation externe §9.1 portés par les automatisations de station : T10 rattrapage
-sur état borné à 24 h, T11 garde « prise allumée ».)
+sur état borné à 24 h, T11 garde « prise allumée » — et, depuis la v1.6, le script
+de power-cycle partagé et ses appelants : T12 file d'attente, T13 message selon le
+cycle constaté ; depuis la v1.7, T15 rallumage réaffirmé, coupure unique ; depuis la v1.8, T16 une
+coupure par silence.)
+
+Le script est partagé avec le pont de volets : T14 vérifie le différé de tir de
+son escalade, contrats/pont_idiamant.md §5.2 (R-PONT-11), R-PONT-4 et R-PONT-6.
 
 Le script verifie les invariants testables sans ambiguite du contrat
 v1.1, en se restreignant au fichier canonique pour les invariants
 structurels, et au repo entier (hors documentation) pour l'invariant
 de non-regression du renommage v1.0 -> v1.1.
 
-Aucune dependance externe.
+Dépendance externe : PyYAML (T15, T16).
 """
 
 from __future__ import annotations
@@ -23,6 +29,8 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+
+import yaml
 
 # ---------------------------------------------------------------------------
 # Racine du repo Arsenal
@@ -58,6 +66,17 @@ REBOOT_AUTOMATIONS = {
     ),
 }
 DOCUMENTATION_DIR = ROOT / "00_documentation_arsenal"
+
+# Script de power-cycle partagé (R-PONT-5) et escalade du pont de volets.
+REBOOT_SCRIPT = ROOT / "10_scripts" / "meteo" / "reboot_station.yaml"
+AUTOMATIONS_DIR = ROOT / "11_automations"
+ESCALADE_PONT = (
+    AUTOMATIONS_DIR
+    / "system"
+    / "reload_integrations"
+    / "homekit_prise_control_escalade.yaml"
+)
+PRISE_PONT = "switch.prise_palier"
 
 # ---------------------------------------------------------------------------
 # Constantes contractuelles
@@ -513,6 +532,202 @@ def test_reboot_garde_prise_allumee() -> None:
         print("✔ T11 - Garde prise allumee presente (2 stations)")
 
 
+def _code(path: Path) -> str:
+    """Texte YAML sans les lignes de commentaire."""
+    return re.sub(r"(?m)^\s*#.*\n?", "", _read(path)) if path.is_file() else ""
+
+
+def test_script_partage_en_file() -> None:
+    """T12 - §9.1 v1.6 : script partagé en file, une place par appelant.
+
+    En `mode: single`, le second de deux appels simultanés est perdu sans
+    erreur pour l'appelant, qui annonce un redémarrage jamais fait.
+    """
+    code = _code(REBOOT_SCRIPT)
+    appelants = [
+        p for p in sorted(AUTOMATIONS_DIR.rglob("*.yaml"))
+        if "script.reboot_netatmo" in _code(p)
+    ]
+    maximum = re.search(r"(?m)^  max:\s*(\d+)\s*$", code)
+    if not re.search(r"(?m)^  mode:\s*queued\s*$", code):
+        ERRORS.append("T12 - script.reboot_netatmo : `mode: queued` attendu")
+    elif not maximum or int(maximum.group(1)) < len(appelants):
+        ERRORS.append(
+            f"T12 - script.reboot_netatmo : `max` absent ou inférieur au "
+            f"nombre d'appelants ({len(appelants)})"
+        )
+    else:
+        print(f"✔ T12 - Script partagé en file ({len(appelants)} appelants)")
+
+
+def test_message_selon_cycle_constate() -> None:
+    """T13 - §9.1 v1.6 : aucun redémarrage annoncé sans cycle constaté.
+
+    Le script seul peut voir la prise à `off` : il lit ce constat entre la
+    coupure et le rallumage, et le rend à l'appelant.
+    """
+    ko = False
+    script = _code(REBOOT_SCRIPT)
+    if not re.search(
+        r"switch\.turn_off.*_coupee: \"\{\{ is_state\(_switch, 'off'\) \}\}\".*switch\.turn_on"
+        r".*cycle_constate: \"\{\{ _coupee and is_state\(_switch, 'on'\) \}\}\""
+        r".*- stop:.*response_variable: compte_rendu",
+        script,
+        re.DOTALL,
+    ):
+        ko = True
+        ERRORS.append(
+            "T13 - script.reboot_netatmo : `cycle_constate` (prise vue à off avant "
+            "le rallumage, puis à on) doit être rendu à l'appelant"
+        )
+    for path in (*(REBOOT_DIR / n for n in REBOOT_AUTOMATIONS), ESCALADE_PONT):
+        _, _, suite = _code(path).partition("script.reboot_netatmo")
+        textes = re.search(r"titre:(.*?)message:(.*)", suite, re.DOTALL)
+        if (
+            "response_variable: reboot\n" not in suite
+            or 'cycle_constate: "{{ reboot.cycle_constate | default(false) }}"' not in suite
+            or not textes
+            or not all("if cycle_constate" in bloc for bloc in textes.groups())
+        ):
+            ko = True
+            ERRORS.append(
+                f"T13 - {path.name} : titre et message doivent dépendre du cycle "
+                "constaté par le script"
+            )
+    if not ko:
+        print("✔ T13 - Messages selon le cycle constaté (3 appelants)")
+
+
+def _etapes(noeud, dans_boucle: bool = False):
+    """Étapes d'une séquence, à toute profondeur, avec leur appartenance à une boucle."""
+    if isinstance(noeud, list):
+        for x in noeud:
+            yield from _etapes(x, dans_boucle)
+    elif isinstance(noeud, dict):
+        yield noeud, dans_boucle
+        for cle, valeur in noeud.items():
+            yield from _etapes(valeur, dans_boucle or cle == "repeat")
+
+
+def test_rallumage_reaffirme() -> None:
+    """T15 - §9.1 v1.7 : rallumage répété jusqu'au constat, coupure unique.
+
+    Un ordre de rallumage perdu laisserait éteint un équipement qu'Arsenal a
+    lui-même coupé. Seul le rallumage se répète, cinq fois au plus. Une prise
+    éteinte par quelqu'un pendant l'attente dans la file n'est pas touchée.
+    """
+    script = (yaml.safe_load(_read(REBOOT_SCRIPT)) or {}).get("reboot_netatmo") or {}
+    etapes = list(_etapes(script.get("sequence") or []))
+
+    def ordres(service: str) -> list:
+        return [(e, b) for e, b in etapes if service in (e.get("service"), e.get("action"))]
+
+    ecarts = []
+    coupures, rallumages = ordres("switch.turn_off"), ordres("switch.turn_on")
+    if [b for _, b in coupures] != [False]:
+        ecarts.append("une coupure et une seule, hors de toute boucle")
+    if [b for _, b in rallumages] != [True]:
+        ecarts.append("un seul ordre de rallumage, dans la boucle")
+    elif rallumages[0][0].get("continue_on_error") is not True:
+        ecarts.append("un rallumage en erreur doit être répété (`continue_on_error: true`)")
+    boucles = [e["repeat"] for e, _ in etapes if isinstance(e.get("repeat"), dict)]
+    fin = "{{ is_state(_switch, 'on') or repeat.index >= 5 }}"
+    if len(boucles) != 1 or boucles[0].get("until") != fin:
+        ecarts.append(f"boucle unique, terminée par `{fin}`")
+    elif not any("wait_template" in e and e.get("timeout") == "00:00:10"
+                 for e in boucles[0].get("sequence") or []):
+        ecarts.append("attente du constat (10 s) absente de la boucle")
+    refus = {"condition": "template",
+             "value_template": "{{ not (_allumee_a_l_appel and is_state(_switch, 'off')) }}"}
+    avant_coupure = [e for e, _ in etapes[:[e for e, _ in etapes].index(coupures[0][0])]] if coupures else []
+    if (script.get("variables") or {}).get("_allumee_a_l_appel") != "{{ is_state(_switch, 'on') }}" \
+            or refus not in avant_coupure:
+        ecarts.append("une prise éteinte pendant l'attente dans la file ne doit pas être touchée")
+    if ecarts:
+        ERRORS.append(f"T15 - {REBOOT_SCRIPT.name} : {ecarts}")
+    else:
+        print("✔ T15 - Rallumage réaffirmé, 5 ordres au plus, coupure unique")
+
+
+def test_une_coupure_par_silence() -> None:
+    """T16 - §9.1 v1.8 : une seule coupure par silence.
+
+    Après l'impulsion, l'exécution attend, sans limite de durée, 2 min de
+    mesures revenues ; une transition est refusée tant qu'elle attend. Le mode
+    `restart` laisse au seul rattrapage le droit de remplacer cette attente.
+    """
+    for name, (diag, _prise) in REBOOT_AUTOMATIONS.items():
+        ecarts = []
+        automatisation = (yaml.safe_load(_read(REBOOT_DIR / name)) or [{}])[0]
+        if automatisation.get("mode") != "restart":
+            ecarts.append("`mode: restart` attendu")
+        gabarits = [" ".join(str(c.get("value_template", "")).split())
+                    for c in automatisation.get("condition") or [] if "enabled" not in c]
+        if not any(g.startswith(
+                "{% if trigger.id != 'rattrapage' %} "
+                "{{ state_attr(this.entity_id, 'current') | int(0) == 0 }} {% else %}")
+                for g in gabarits):
+            ecarts.append("transition non refusée pendant l'attente du retour")
+        etapes = automatisation.get("action") or [{}]
+        fin = (f"{{{{ is_state('{diag}', 'ok') and now() - states.{diag}.last_changed "
+               ">= timedelta(minutes=2) }}")
+        if set(etapes[-1]) != {"wait_template"} or (
+                " ".join(etapes[-1]["wait_template"].split()) != fin):
+            ecarts.append(f"dernière étape : attente sans limite de `{fin}`")
+        messages = [e for e in etapes if e.get("action") == "script.notification_envoyer"]
+        if not messages or any(e.get("continue_on_error") is not True for e in messages):
+            ecarts.append("une notification en erreur ferait sauter l'attente")
+        if ecarts:
+            ERRORS.append(f"T16 - {name} : {ecarts}")
+    if not any(e.startswith("T16") for e in ERRORS):
+        print("✔ T16 - Une coupure par silence (2 stations)")
+
+
+def test_escalade_pont_differee() -> None:
+    """T14 - pont_idiamant.md §5.2 : une garde fausse diffère le tir unique.
+
+    Les gardes vivent dans une attente bornée, jamais dans un bloc
+    `condition:` d'automatisation : le palier n'est franchi qu'une fois
+    par épisode, un tir écarté y serait perdu.
+    """
+    code = _code(ESCALADE_PONT)
+    ecarts = []
+    if re.search(r"(?m)^  conditions?:", code):
+        ecarts.append("bloc `condition:` de tête interdit (tir perdu)")
+    avant, _, _ = code.partition("script.reboot_netatmo")
+    attente = re.search(
+        r"wait_template:(.*?)timeout:\s*\"(\d+):.*?continue_on_timeout:\s*false(.*)",
+        avant,
+        re.DOTALL,
+    )
+    if not attente:
+        ecarts.append("attente bornée, sans suite à l'expiration, absente avant le tir")
+    else:
+        requis = (
+            "tentatives <= 1",
+            "tentatives >= 5",
+            "is_state('input_boolean.systeme_stable', 'on')",
+            "is_state('binary_sensor.panne_secteur_en_cours', 'off')",
+            f"states('{PRISE_PONT}') not in ['unknown', 'unavailable']",
+            f"now() - states['{PRISE_PONT}'].last_changed >= timedelta(minutes=10)",
+            "is_state('binary_sensor.indisponibilite_franche_homekit_prise_control', 'on')",
+            "is_state('binary_sensor.echec_configuration_homekit_prise_control', 'on')",
+        )
+        ecarts += [f"attente sans « {r} »" for r in requis if r not in attente.group(1)]
+        if not re.search(r"above:\s*1\s*\n\s*below:\s*5\b", attente.group(3)):
+            ecarts.append("épisode non revérifié entre l'attente et le tir")
+    if code.count("script.reboot_netatmo") != 1:
+        ecarts.append("un tir et un seul (R-PONT-4)")
+    if re.search(r"input_number\.(set_value|increment|decrement)", code):
+        ecarts.append("compteur modifié par l'escalade (R-PONT-4)")
+    if "acces_externe" in code:
+        ecarts.append("garde WAN interdite (R-PONT-6)")
+    if ecarts:
+        ERRORS.append(f"T14 - {ESCALADE_PONT.name} : {ecarts}")
+    else:
+        print("✔ T14 - Escalade du pont : tir unique, différé et borné")
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -528,11 +743,16 @@ TESTS = (
     test_ping_in_elif_branch,
     test_reboot_rattrapage_sur_etat,
     test_reboot_garde_prise_allumee,
+    test_script_partage_en_file,
+    test_message_selon_cycle_constate,
+    test_escalade_pont_differee,
+    test_rallumage_reaffirme,
+    test_une_coupure_par_silence,
 )
 
 
 def main() -> int:
-    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.5)")
+    print("Arsenal — Validation contractuelle : Diagnostic Netatmo (v1.8)")
     print(f"ROOT = {ROOT}")
     print()
     for test in TESTS:

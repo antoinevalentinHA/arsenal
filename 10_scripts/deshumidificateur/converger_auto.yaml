@@ -5,10 +5,11 @@
 # 🎯 RÔLE
 #   Recalculer la décision automatique DÉTERMINISTE de la politique courante et
 #   la PUBLIER dans `input_select.deshumidificateur_decision_auto` (contrat
-#   deshumidificateur/autorite_de_domaine.md §8). Utilisé aux deux points de
-#   « recompute from scratch » :
-#     - boot (après systeme_stable) — contexte: boot ;
-#     - retour explicite à l'automatique — contexte: restitution.
+#   deshumidificateur/autorite_de_domaine.md §8). Utilisé aux points de
+#   « recompute from scratch », avec la même politique :
+#     - démarrage (après systeme_stable) ;
+#     - retour du SwitchBot ou de la mesure ;
+#     - retour explicite à l'automatique.
 #
 # 🧱 PRINCIPE — PRODUCTEUR PUR
 #   - PUBLIE `decision_auto` et RETOURNE la valeur publiée ({decision: on|off|none}).
@@ -21,13 +22,10 @@
 # 🧮 VERDICT
 #   R = décision automatique théorique (binary_sensor…demarrage_recommande)
 #   A = état réel observé (binary_sensor.deshumidificateur_actif)
-#   - contexte boot (conservateur, iso reconciliation ; timers non restaurés = idle) :
-#       R==on ∧ A==off ∧ blocage idle → on ; sinon → A (miroir de l'état RÉEL observé,
-#       jamais la valeur restaurée) ; R/A indispo → none.
-#   - contexte restitution (full policy ; min-on/min-off REDEVENUS opposables en auto) :
-#       R==on → on si A==on ou blocage idle, sinon off ;
-#       R==off → off si A==off ou cycle idle, sinon on (maintien min-on) ;
-#       R/A indispo → none.
+#   Politique complète, min-on/min-off opposables ; jamais la valeur restaurée :
+#     - R==on → on si A==on ou blocage idle, sinon off ;
+#     - R==off → off si A==off ou cycle idle, sinon on (maintien min-on) ;
+#     - R/A indispo → none.
 # ==========================================================
 
 deshumidificateur_converger_auto:
@@ -35,25 +33,14 @@ deshumidificateur_converger_auto:
   mode: single
   max_exceeded: silent
 
-  fields:
-    contexte:
-      description: "Contexte de convergence : boot (conservateur) ou restitution (full policy)"
-      example: "restitution"
-      selector:
-        select:
-          options:
-            - "boot"
-            - "restitution"
-
   sequence:
     - variables:
-        ctx: "{{ contexte | default('restitution') }}"
         R: "{{ states('binary_sensor.deshumidificateur_cave_demarrage_recommande') }}"
         A: "{{ states('binary_sensor.deshumidificateur_actif') }}"
         blocage_idle: "{{ is_state('timer.deshumidificateur_blocage_redemarrage', 'idle') }}"
         cycle_idle: "{{ is_state('timer.deshumidificateur_cycle', 'idle') }}"
         decision: >-
-          {% if R not in ['on', 'off'] or A not in ['on', 'off'] %}none{% elif ctx == 'boot' %}{% if R == 'on' and A == 'off' and blocage_idle %}on{% else %}{{ A }}{% endif %}{% else %}{% if R == 'on' %}{% if A == 'on' or blocage_idle %}on{% else %}off{% endif %}{% else %}{% if A == 'off' or cycle_idle %}off{% else %}on{% endif %}{% endif %}{% endif %}
+          {% if R not in ['on', 'off'] or A not in ['on', 'off'] %}none{% elif R == 'on' %}{% if A == 'on' or blocage_idle %}on{% else %}off{% endif %}{% else %}{% if A == 'off' or cycle_idle %}off{% else %}on{% endif %}{% endif %}
 
     # Publication (seulement si la décision est qualifiée). Producteur pur :
     # aucune émission d'événement, aucun appel écrivain.

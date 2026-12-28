@@ -12,7 +12,9 @@
 # 🧩 PRINCIPE
 #   - Surveillance strictement événementielle
 #   - Déclenchement uniquement sur anomalie stabilisée
-#   - Stabilisation portée par le trigger (500 ms)
+#   - Rattrapage à la stabilisation du système : une anomalie déjà
+#     présente au démarrage ne produit aucun passage off → on
+#   - Persistance exigée dans les deux cas : 500 ms
 #   - Consomme un diagnostic structurel dédié
 #   - Corrige de manière minimale et déterministe
 #
@@ -42,6 +44,25 @@
       to: "on"
       for:
         milliseconds: 500
+      id: anomalie
+
+    # Timer de blocage arrivé à échéance pendant un arrêt de HA : son
+    # `timer.finished` est perdu et l'anomalie est vraie dès le démarrage.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      id: systeme_stable
+
+  condition:
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: anomalie
+        - condition: state
+          entity_id: binary_sensor.blocage_armement_incoherent
+          state: "on"
+          for:
+            milliseconds: 500
 
   action:
     - variables:

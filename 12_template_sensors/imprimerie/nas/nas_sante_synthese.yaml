@@ -23,7 +23,7 @@
 #   - aucune correction de donnee source
 #
 # Contrat :
-#   Synthese de sante NAS Imprimerie v1.1
+#   Synthese de sante NAS Imprimerie v1.1.1
 #
 # Dette acceptee v1.1 :
 #   - logique chaine dupliquee dans plusieurs attributs
@@ -35,9 +35,15 @@
 #     y compris ups_low_battery et stockage_critique : la synthese
 #     privilegie l'honnetete de classification avant le danger interprete.
 #   - la priorite 7 est reservee a une future detection de reboot.
-#   - la protection contre une chaine indisponible repose sur
-#     availability: la logique interne suppose les 3 ages chaine
-#     numeriques et binary_sensor.nas_imprimerie_connectivite exploitable.
+#
+# Entree de chaine manquante (v1.1.1) :
+#   - la synthese reste disponible tant qu'une entree est exploitable ;
+#   - un age absent vaut -1 : il ne prouve ni la sante ni la rupture ;
+#   - chaine rompue par une autre entree -> offline ;
+#     sinon -> unknown, jamais ok ni degraded.
+#   - connectivite off sans aucune mesure lisible (broker perdu,
+#     demarrage) : rupture seulement apres 600 s. Une mesure lisible
+#     mais trop ancienne reste une rupture immediate.
 #
 # Invariants :
 #   - state dans enum fermee : ok / degraded / critical / offline / unknown
@@ -51,15 +57,27 @@
       unique_id: nas_imprimerie_sante_synthese
       availability: >-
         {{
-          is_number(states('sensor.nas_imprimerie_sonde_age'))
-          and is_number(states('sensor.nas_imprimerie_transport_age'))
-          and is_number(states('sensor.nas_imprimerie_republisher_age'))
-          and states('binary_sensor.nas_imprimerie_connectivite') in ['on', 'off']
+          [
+            'sensor.nas_imprimerie_sonde_age',
+            'sensor.nas_imprimerie_transport_age',
+            'sensor.nas_imprimerie_republisher_age',
+            'binary_sensor.nas_imprimerie_connectivite',
+            'sensor.nas_imprimerie_vpn',
+            'sensor.nas_imprimerie_ups_status',
+            'sensor.nas_imprimerie_stockage_etat'
+          ] | map('states') | reject('in', ['unknown', 'unavailable']) | list | count > 0
         }}
       state: >-
         {% set sonde_age = states('sensor.nas_imprimerie_sonde_age') | int(-1) %}
         {% set transport_age = states('sensor.nas_imprimerie_transport_age') | int(-1) %}
         {% set republisher_age = states('sensor.nas_imprimerie_republisher_age') | int(-1) %}
+        {% set connectivite_rompue =
+          is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+          and (
+            sonde_age >= 0
+            or (now() - states.binary_sensor.nas_imprimerie_connectivite.last_changed).total_seconds() >= 600
+          )
+        %}
         {% set vpn = states('sensor.nas_imprimerie_vpn') %}
         {% set ups = states('sensor.nas_imprimerie_ups_status') %}
         {% set stockage = states('sensor.nas_imprimerie_stockage_etat') %}
@@ -68,7 +86,7 @@
           sonde_age > 300
           or transport_age > 300
           or republisher_age > 180
-          or is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+          or connectivite_rompue
         %}
         {% set chaine_degraded =
           not chaine_critical
@@ -77,6 +95,12 @@
             or transport_age >= 120
             or republisher_age >= 120
           )
+        %}
+        {% set chaine_unknown =
+          sonde_age < 0
+          or transport_age < 0
+          or republisher_age < 0
+          or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off']
         %}
 
         {% set vpn_unknown = vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] %}
@@ -92,7 +116,7 @@
 
         {% if chaine_critical %}
           offline
-        {% elif vpn_unknown or ups_unknown or stockage_unknown %}
+        {% elif chaine_unknown or vpn_unknown or ups_unknown or stockage_unknown %}
           unknown
         {% elif vpn_critical or ups_critical or stockage_critical %}
           critical
@@ -106,10 +130,17 @@
           {% set sonde_age = states('sensor.nas_imprimerie_sonde_age') | int(-1) %}
           {% set transport_age = states('sensor.nas_imprimerie_transport_age') | int(-1) %}
           {% set republisher_age = states('sensor.nas_imprimerie_republisher_age') | int(-1) %}
-          {% if sonde_age < 0 or transport_age < 0 or republisher_age < 0 or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off'] %}
-            unknown
-          {% elif sonde_age > 300 or transport_age > 300 or republisher_age > 180 or is_state('binary_sensor.nas_imprimerie_connectivite', 'off') %}
+          {% set connectivite_rompue =
+            is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+            and (
+              sonde_age >= 0
+              or (now() - states.binary_sensor.nas_imprimerie_connectivite.last_changed).total_seconds() >= 600
+            )
+          %}
+          {% if sonde_age > 300 or transport_age > 300 or republisher_age > 180 or connectivite_rompue %}
             critical
+          {% elif sonde_age < 0 or transport_age < 0 or republisher_age < 0 or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off'] %}
+            unknown
           {% elif sonde_age >= 120 or transport_age >= 120 or republisher_age >= 120 %}
             degraded
           {% else %}
@@ -153,13 +184,20 @@
           {% set sonde_age = states('sensor.nas_imprimerie_sonde_age') | int(-1) %}
           {% set transport_age = states('sensor.nas_imprimerie_transport_age') | int(-1) %}
           {% set republisher_age = states('sensor.nas_imprimerie_republisher_age') | int(-1) %}
+          {% set connectivite_rompue =
+            is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+            and (
+              sonde_age >= 0
+              or (now() - states.binary_sensor.nas_imprimerie_connectivite.last_changed).total_seconds() >= 600
+            )
+          %}
           {% set vpn = states('sensor.nas_imprimerie_vpn') %}
           {% set ups = states('sensor.nas_imprimerie_ups_status') %}
           {% set stockage = states('sensor.nas_imprimerie_stockage_etat') %}
 
-          {% if sonde_age > 300 or transport_age > 300 or republisher_age > 180 or is_state('binary_sensor.nas_imprimerie_connectivite', 'off') %}
+          {% if sonde_age > 300 or transport_age > 300 or republisher_age > 180 or connectivite_rompue %}
             chaine_rompue
-          {% elif vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
+          {% elif sonde_age < 0 or transport_age < 0 or republisher_age < 0 or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off'] or vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
             donnees_incompletes
           {% elif ups == 'LOW_BATTERY' %}
             ups_low_battery
@@ -184,13 +222,20 @@
           {% set sonde_age = states('sensor.nas_imprimerie_sonde_age') | int(-1) %}
           {% set transport_age = states('sensor.nas_imprimerie_transport_age') | int(-1) %}
           {% set republisher_age = states('sensor.nas_imprimerie_republisher_age') | int(-1) %}
+          {% set connectivite_rompue =
+            is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+            and (
+              sonde_age >= 0
+              or (now() - states.binary_sensor.nas_imprimerie_connectivite.last_changed).total_seconds() >= 600
+            )
+          %}
           {% set vpn = states('sensor.nas_imprimerie_vpn') %}
           {% set ups = states('sensor.nas_imprimerie_ups_status') %}
           {% set stockage = states('sensor.nas_imprimerie_stockage_etat') %}
 
-          {% if sonde_age > 300 or transport_age > 300 or republisher_age > 180 or is_state('binary_sensor.nas_imprimerie_connectivite', 'off') %}
+          {% if sonde_age > 300 or transport_age > 300 or republisher_age > 180 or connectivite_rompue %}
             1
-          {% elif vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
+          {% elif sonde_age < 0 or transport_age < 0 or republisher_age < 0 or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off'] or vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
             2
           {% elif ups == 'LOW_BATTERY' %}
             3
@@ -214,6 +259,13 @@
           {% set sonde_age = states('sensor.nas_imprimerie_sonde_age') | int(-1) %}
           {% set transport_age = states('sensor.nas_imprimerie_transport_age') | int(-1) %}
           {% set republisher_age = states('sensor.nas_imprimerie_republisher_age') | int(-1) %}
+          {% set connectivite_rompue =
+            is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+            and (
+              sonde_age >= 0
+              or (now() - states.binary_sensor.nas_imprimerie_connectivite.last_changed).total_seconds() >= 600
+            )
+          %}
           {% set vpn = states('sensor.nas_imprimerie_vpn') %}
           {% set ups = states('sensor.nas_imprimerie_ups_status') %}
           {% set stockage = states('sensor.nas_imprimerie_stockage_etat') %}
@@ -222,7 +274,7 @@
             sonde_age > 300
             or transport_age > 300
             or republisher_age > 180
-            or is_state('binary_sensor.nas_imprimerie_connectivite', 'off')
+            or connectivite_rompue
           %}
 
           {% set chaine_degradee =
@@ -238,7 +290,7 @@
             {% set ns.defauts = ns.defauts + ['chaine_rompue'] %}
           {% endif %}
 
-          {% if vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
+          {% if sonde_age < 0 or transport_age < 0 or republisher_age < 0 or states('binary_sensor.nas_imprimerie_connectivite') not in ['on', 'off'] or vpn not in ['CONNECTED', 'DISCONNECTED', 'ERROR'] or ups not in ['ONLINE', 'ON_BATTERY', 'LOW_BATTERY', 'OFF'] or stockage not in ['ok', 'bas', 'critique'] %}
             {% set ns.defauts = ns.defauts + ['donnees_incompletes'] %}
           {% endif %}
 

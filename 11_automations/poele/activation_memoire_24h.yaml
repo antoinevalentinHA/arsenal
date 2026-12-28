@@ -31,6 +31,10 @@
 #     - Toute nouvelle detection prolonge
 #       la fenetre memoire (logique glissante)
 #
+#     - Au demarrage, une signature deja presente ne produit
+#       aucun passage off → on. Si le timer est idle a la
+#       stabilisation du systeme, elle vaut nouvelle detection.
+#
 #  🚫 CE QUE CETTE AUTOMATION NE FAIT PAS
 #
 #     - Ne decide pas du chauffage
@@ -78,6 +82,26 @@
     - platform: state
       entity_id: binary_sensor.signature_thermique_poele
       to: "on"
+      id: signature
+
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      id: systeme_stable
+
+  condition:
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: signature
+        - condition: and
+          conditions:
+            - condition: state
+              entity_id: binary_sensor.signature_thermique_poele
+              state: "on"
+            - condition: state
+              entity_id: timer.poele_24h
+              state: "idle"
 
   action:
 

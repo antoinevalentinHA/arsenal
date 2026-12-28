@@ -637,9 +637,160 @@ else:
             "unique, le reflet n'alimente ni la décision ni la commande"
         )
 
-if not [e for e in ERRORS if "§8.2" in e or "§8.4" in e or "§16.2" in e]:
+    # §8.3 — durée minimale illisible : descente suspendue. Une `condition`
+    # fausse n'arrête que la branche de `choose` qui la porte, et la descente
+    # placée après partirait sans délai. Seul un `stop` arrête la séquence.
+    garde_duree = re.search(
+        r"- if:\s*- condition: template\s*"
+        r'value_template: "\{\{ not duree_min_lisible \}\}"\s*'
+        r"then:\s*- stop:",
+        contenu_cmd,
+    )
+    if not garde_duree or not (
+        garde_duree.start()
+        < contenu_cmd.find("- delay:")
+        < contenu_cmd.find("script.vmc_basse_vitesse")
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : une durée minimale illisible doit arrêter "
+            "la séquence par un `stop`, avant le délai et la descente"
+        )
+
+    # §8.3, §16.5 — deux cas ne produisent AUCUNE transition de la décision, et
+    # laisseraient la VMC en haute vitesse sans limite : la prise manuelle quand
+    # la décision vaut déjà `off`, et le retour d'une durée illisible.
+    commande = yaml.safe_load(contenu_cmd)[0]
+    declencheurs = {d.get("id"): d for d in commande["trigger"]}
+    conditions = " ".join(str(c.get("value_template", ""))
+                          for c in commande["condition"])
+    prise = declencheurs.get("prise_manuelle", {})
+    if (prise.get("platform"), prise.get("entity_id"), prise.get("attribute"),
+            prise.get("to")) != ("state", EXECUTOIRE, "titulaire", "manuel"):
+        fail(
+            f"§16.5 — {COMMANDE.name} : une prise manuelle doit rendre la "
+            "descente immédiate même si la décision valait déjà `off` "
+            "(déclencheur `prise_manuelle` sur l'attribut `titulaire`)"
+        )
+    if not re.search(
+        r"trigger\.id != 'prise_manuelle'\s*or \(trigger\.from_state\.state == 'off' "
+        r"and trigger\.to_state\.state == 'off'\)", conditions,
+    ):
+        fail(
+            f"§16.5 — {COMMANDE.name} : `prise_manuelle` doit s'effacer quand "
+            "l'état change aussi ; `decision` part déjà, et un second passage "
+            "couperait le script de vitesse entre ses deux relais"
+        )
+    retour = declencheurs.get("duree_revenue", {})
+    if retour.get("platform") != "template" or not re.search(
+        r"states\('input_number\.vmc_duree_min_haute'\) \| float\(0\) > 0",
+        retour.get("value_template", ""),
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : une descente suspendue doit reprendre "
+            "quand la durée redevient lisible (déclencheur `duree_revenue`)"
+        )
+    if not re.search(
+        r"trigger\.id in \['decision', 'duree_revenue'[^\]]*\] \}\}\"\s*"
+        r"then:\s*- delay:\s*seconds: >\s*\{\{ \[0, duree_min_minutes \* 60\s*"
+        r"- \(now\(\) - states\." + re.escape(EXECUTOIRE)
+        + r"\.last_changed\)\.total_seconds\(\)\]\s*\| max",
+        contenu_cmd,
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : le délai doit être le temps restant "
+            "depuis la décision, sur une transition comme au retour de la durée"
+        )
+
+if not [e for e in ERRORS
+        if "§8.2" in e or "§8.3" in e or "§8.4" in e or "§16.2" in e
+        or "§16.5" in e]:
     print("✔ Commande rattachée à la décision exécutoire (dérivée du verdict "
           "agrégé), sans reconstruction (§16.2, §8.2, §8.4)")
+
+
+# ==========================================================
+# TEST 9 bis — Retour des relais (§8.4)
+# ==========================================================
+#
+# Une décision prise pendant l'indisponibilité des relais n'a pas pu être
+# appliquée, et aucune transition ne la rappelle : leur retour doit suffire.
+#
+# Les gabarits du dépôt sont évalués, puis la même règle est rejouée sur des
+# variantes fautives, qu'elle doit refuser.
+
+COHERENCE = "binary_sensor.vmc_coherence_physique"
+
+
+def _vrai(gabarit, declencheur):
+    return Environment().from_string(str(gabarit)).render(
+        trigger={"id": declencheur},
+        is_state=lambda e, v: False,
+        states=lambda e: "unknown",
+        state_attr=lambda e, a: None,
+    ).strip() == "True"
+
+
+def _etapes(noeud):
+    """Tous les dictionnaires d'une séquence, à toute profondeur."""
+    if isinstance(noeud, dict):
+        yield noeud
+    for enfant in (noeud.values() if isinstance(noeud, dict)
+                   else noeud if isinstance(noeud, list) else ()):
+        yield from _etapes(enfant)
+
+
+def _ecarts_retour(contenu):
+    """§8.4 — réapplication au retour des relais, durée minimale respectée."""
+    commande = yaml.safe_load(contenu)[0]
+    ecarts = []
+    if {"platform": "state", "id": "retour_relais", "entity_id": COHERENCE,
+            "from": ["unavailable", "unknown"], "to": "on",
+            "for": {"seconds": 5}} not in commande["trigger"]:
+        ecarts.append(
+            "le retour des relais (cohérence physique `unavailable` ou `unknown` "
+            "→ `on`, stable 5 s) doit réappliquer la décision courante")
+    if not all(_vrai(c["value_template"], "retour_relais")
+               for c in commande["condition"] if c.get("condition") == "template"):
+        ecarts.append("une condition écarte le retour des relais")
+    gardes = [e["if"][0]["value_template"] for e in _etapes(commande["action"])
+              if "if" in e and "delay" in e["then"][0]]
+    for declencheur, attendu in (("decision", True), ("duree_revenue", True),
+                                 ("retour_relais", True), ("recuperation", False),
+                                 ("demarrage", False)):
+        if [_vrai(g, declencheur) for g in gardes] != [attendu]:
+            ecarts.append(
+                f"descente sur `{declencheur}` : la durée minimale "
+                + ("doit être respectée" if attendu else "ne s'applique pas"))
+    return ecarts
+
+
+REGLES_RELAIS = (
+    ("§8.4", COMMANDE, _ecarts_retour, (
+        ("retour des relais ignoré", "      id: retour_relais", "      id: autre"),
+        ("retour depuis `unknown` ignoré", '        - "unknown"\n', ""),
+        ("retour non stabilisé", "seconds: 5\n\n    # Dém", "seconds: 0\n\n    # Dém"),
+        ("descente sans délai au retour", ", 'retour_relais']", "]"),
+        ("délai sur récupération", "'retour_relais']", "'retour_relais', 'recuperation']"),
+    )),
+)
+
+for clause, fichier, regle, fautes in REGLES_RELAIS:
+    if not fichier.is_file():
+        fail(f"{clause} — fichier introuvable : {fichier}")
+        continue
+    brut = fichier.read_text(encoding="utf-8")
+    ecarts = regle(brut)
+    for ecart in ecarts:
+        fail(f"{clause} — {fichier.name} : {ecart}")
+    if ecarts:
+        continue
+    for libelle, avant, apres in fautes:
+        if avant not in brut:
+            fail(f"{clause} — variante fautive à adapter au fichier : {libelle}")
+        elif not regle(brut.replace(avant, apres, 1)):
+            fail(f"{clause} — contrôle inopérant, variante fautive acceptée : {libelle}")
+    print(f"✔ {fichier.name} : règle {clause} respectée, "
+          f"{len(fautes)} variantes fautives refusées")
 
 
 if not [e for e in ERRORS if "§7.4 bis" in e or "Engagement L7.0" in e
