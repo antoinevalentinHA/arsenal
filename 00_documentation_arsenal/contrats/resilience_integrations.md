@@ -154,12 +154,8 @@ l'épisode, elles ne le referment pas.
 > plus longue, il reste donc à `off` après une nouvelle disparition. L'épisode
 > se refermerait équipement absent, avec un budget neuf à chaque clignotement.
 >
-> Deux limites connues :
-> - les chaînes à axe fraîcheur ne lisent pas encore leurs membres directement ;
->   l'âge des données reste bas quelques minutes après un retour bref et ne les en
->   protège pas ;
-> - sur toutes les chaînes, un retour pendant l'attente qui suit un rechargement
->   (3 minutes) vaut succès de la tentative, même s'il est bref.
+> Une limite connue : sur toutes les chaînes, un retour pendant l'attente qui
+> suit un rechargement (3 minutes) vaut succès de la tentative, même s'il est bref.
 
 > **R-RECOV-3.** La fermeture d'un épisode ayant comporté au moins une tentative
 > infructueuse **DOIT** être notifiée. Un épisode ouvert par une notification
