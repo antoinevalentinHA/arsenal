@@ -51,6 +51,18 @@
       to: "off"
       for: "00:05:00"
 
+    # Même panne, front manqué : Internet perdu pendant une panne secteur, ou
+    # déjà absent au démarrage. Une prise trouvée coupée sans campagne est
+    # tenue pour volontaire : rien ne s'ouvre par cette voie.
+    - platform: template
+      value_template: >
+        {{ is_state('binary_sensor.acces_externe', 'off')
+           and is_state('binary_sensor.panne_secteur_en_cours', 'off')
+           and is_state('input_boolean.systeme_stable', 'on')
+           and is_state('input_boolean.reboot_box_en_cours', 'off')
+           and not is_state('switch.prise_box', 'off') }}
+      for: "00:05:00"
+
   condition:
     - condition: state
       entity_id: input_boolean.reboot_box_en_cours
@@ -88,9 +100,33 @@
 
             - action: script.cycle_alimentation_box
 
-            - action: counter.increment
+            # Un ordre de coupure perdu n'est pas un cycle : la prise n'a pas
+            # changé d'état. Compteur laissé à 0, la cadence le refait.
+            - variables:
+                cycle_constate: >
+                  {% set prise = states.switch.prise_box %}
+                  {{ prise is not none
+                     and now() - prise.last_changed < timedelta(seconds=30) }}
+
+            - if:
+                - condition: template
+                  value_template: "{{ cycle_constate }}"
+              then:
+                - action: counter.increment
+                  target:
+                    entity_id: counter.reboot_box_tentatives
+
+            # Cadence armée AVANT la notification : si l'envoi échoue, la
+            # séquence s'arrête, mais le cycle suivant reste programmé.
+            - action: timer.start
               target:
-                entity_id: counter.reboot_box_tentatives
+                entity_id: timer.reboot_box
+              data:
+                duration: "00:02:00"
+
+            # Rien à annoncer si la box n'a pas été coupée : nouvel essai dans 2 min.
+            - condition: template
+              value_template: "{{ cycle_constate }}"
 
             - action: script.notification_envoyer
               data:
@@ -99,12 +135,6 @@
                 message: >
                   Premier redémarrage box effectué.
                   Vérification dans 2 minutes.
-
-            - action: timer.start
-              target:
-                entity_id: timer.reboot_box
-              data:
-                duration: "00:02:00"
 
       default:
         - action: input_boolean.turn_off
