@@ -33,17 +33,22 @@
 #     3️⃣ Vérification LOCALE du mode réel
 #
 #   ➜ Aucune étape n’est implicite
+#   ➜ La dernière demande gagne : les essais d'absence
+#     encore en cours sont arrêtés d'abord
 #
 # ----------------------------------------------------------
 # ⏳ VÉRIFICATION & RELANCE
 #
 #   - Attente active avec timeout (2 minutes)
-#   - Succès confirmé uniquement si :
-#       • mode local = eco
+#   - Succès confirmé uniquement si le chauffe-eau publie :
+#       • away_mode = off
+#       • operation_mode = eco
+#     Le capteur local n'est pas une preuve : il garde sa dernière
+#     valeur quand le chauffe-eau est absent.
 #
 #   - En cas d’échec :
-#       • relance contrôlée
-#       • notification mobile événementielle
+#       • séquence rejouée, trois essais au plus
+#       • puis notification mobile événementielle
 #       • aucune hypothèse optimiste
 #
 # ----------------------------------------------------------
@@ -68,7 +73,7 @@
 #
 #   - Aucune notification en cas de succès
 #   - Notification mobile événementielle uniquement
-#     en cas d’échec après relance
+#     après trois essais sans effet
 #
 # ----------------------------------------------------------
 # 📊 Type :
@@ -85,48 +90,52 @@
 ecs_petite_maison_mode_eco:
   alias: "ECS - Petite Maison - Présence"
   sequence:
-    # 🔁 Désactivation du mode absence
-    - service: water_heater.set_away_mode
+    # 🥇 La dernière demande gagne : arrêt des essais du script contraire.
+    - action: script.turn_off
       target:
-        entity_id: water_heater.petite_maison
-      data:
-        away_mode: "off"
+        entity_id: script.ecs_petite_maison_arret_absence
 
-    # 💧 Activation du mode Éco
-    - service: water_heater.set_operation_mode
-      target:
-        entity_id: water_heater.petite_maison
-      data:
-        operation_mode: eco
+    # 🔁 Trois essais au plus, jusqu'à constat sur le chauffe-eau lui-même.
+    # Un ordre en erreur, ou ignoré par un chauffe-eau absent, est rejoué.
+    - repeat:
+        sequence:
+          # Désactivation du mode absence
+          - action: water_heater.set_away_mode
+            continue_on_error: true
+            target:
+              entity_id: water_heater.petite_maison
+            data:
+              away_mode: "off"
 
-    # ⏳ Vérification locale
-    - wait_template: >
-        {{ states('sensor.ecs_petite_maison_mode_fonctionnement_local') == 'eco' }}
-      timeout: "00:02:00"
-      continue_on_timeout: false
+          # 💧 Activation du mode Éco
+          - action: water_heater.set_operation_mode
+            continue_on_error: true
+            target:
+              entity_id: water_heater.petite_maison
+            data:
+              operation_mode: eco
 
-    # 🎯 Confirmation ou relance
-    - choose:
-        # ✅ Succès
-        - conditions: >
-            {{ states('sensor.ecs_petite_maison_mode_fonctionnement_local') == 'eco' }}
-          sequence:
-            []
+          # ⏳ Vérification locale
+          - wait_template: >
+              {{ is_state_attr('water_heater.petite_maison', 'away_mode', 'off')
+                 and is_state_attr('water_heater.petite_maison', 'operation_mode', 'eco') }}
+            timeout: "00:02:00"
+            continue_on_timeout: true
+        until: "{{ wait.completed or repeat.index >= 3 }}"
 
-        # ❌ Échec : relance + notification mobile
-        - conditions: >
-            {{ states('sensor.ecs_petite_maison_mode_fonctionnement_local') != 'eco' }}
-          sequence:
-            - service: water_heater.set_operation_mode
-              target:
-                entity_id: water_heater.petite_maison
-              data:
-                operation_mode: eco
-            - delay: "00:01:00"
-            - service: script.notification_envoyer
-              data:
-                cible: input_text.telephone_parent_1_notify
-                titre: "⚠️ ECS Petite Maison – Échec passage mode Éco"
-                message: >
-                  Tentative échouée, relance envoyée à {{ now().strftime('%H:%M') }}.
+    # ❌ Échec après trois essais → notification mobile
+    - if:
+        - condition: template
+          value_template: >
+            {{ not (is_state_attr('water_heater.petite_maison', 'away_mode', 'off')
+                    and is_state_attr('water_heater.petite_maison', 'operation_mode', 'eco')) }}
+      then:
+        - action: script.notification_envoyer
+          data:
+            cible: input_text.telephone_parent_1_notify
+            titre: "⚠️ ECS Petite Maison – Échec passage mode Éco"
+            message: >
+              Trois essais sans effet : pas d'eau chaude à prévoir.
+              Vérifier le chauffe-eau.
+
   mode: single

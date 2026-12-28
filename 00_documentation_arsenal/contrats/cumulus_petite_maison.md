@@ -91,6 +91,13 @@ Aucun autre état ECS n’est reconnu contractuellement.
   attend qu'il le soit, sans limite de temps, et la programmation reste active.
   Les dates et la programmation sont relues juste avant la demande : un séjour
   prolongé, ou un nouveau séjour, n'est pas clos.
+- La borne de début suit la même règle : la mise en chauffe attend le
+  chauffe-eau, sans limite de temps, et un début manqué est rattrapé au démarrage
+  dès que le système est stable. Le rattrapage n'agit que pendant le séjour
+  (de 00:05 le jour de début à 23:55 le jour de fin), programmation active, et
+  seulement si le chauffe-eau est encore en absence. Conséquence acceptée : une
+  absence mise à la main pendant un séjour programmé est levée au redémarrage
+  suivant de Home Assistant. Pour l'éviter, désactiver la programmation.
 - Les paramètres de planification :
   - **n’agissent jamais directement** sur le chauffe-eau,
   - **ne déclenchent aucune action immédiate**.
@@ -118,6 +125,17 @@ Aucun autre état ECS n’est reconnu contractuellement.
   - nettoie toute **combinaison invalide préalable**,
   - applique les états dans un **ordre imposé**,
   - inclut une **vérification locale obligatoire**.
+
+**Vérification et reprise** *(décision du propriétaire du 2026-12-28)* :
+
+- le succès se constate sur le **chauffe-eau lui-même**, jamais sur un capteur
+  local, qui garde sa dernière valeur quand le chauffe-eau est absent ;
+- mode Éco : `away_mode = off` et `operation_mode = eco` ;
+- mode Absence : `away_mode = on`. Le mode de fonctionnement n'est pas exigé : en
+  absence, ce chauffe-eau publie `off`, et non `eco` ;
+- sans constat après 2 minutes, la séquence est rejouée : **trois essais au
+  plus**, puis une notification d'échec. Un ordre en erreur compte pour un essai ;
+- la **dernière demande gagne** : demander un état arrête les essais de l'autre.
 
 L’action :
 - exécute,

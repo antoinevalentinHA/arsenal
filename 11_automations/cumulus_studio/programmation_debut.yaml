@@ -18,9 +18,14 @@
 #  🧩 PRINCIPE
 #
 #     - Déclenchement quotidien à heure fixe (00:05)
+#     - Rattrapage au démarrage : séjour en cours et chauffe-eau
+#       encore en absence (début manqué pendant un arrêt de HA)
 #     - Vérification du cadre de validité :
 #         • programmation ECS active
 #         • date du jour = date de début programmée
+#         • fin de séjour pas encore atteinte
+#     - Attente du chauffe-eau, sans limite de temps, puis
+#       nouvelle vérification du cadre
 #     - Délégation intégrale de l’action
 #       au script métier fiabilisé
 #
@@ -66,10 +71,18 @@
   description: >
     Passe le chauffe-eau en mode Éco à 00:05 le jour de début programmé,
     en déclenchant le script fiabilisé `ecs_petite_maison_mode_eco`.
+    Rattrape au démarrage un début manqué.
 
   trigger:
     - platform: time
       at: "00:05:00"
+      id: echeance
+
+    # Début passé pendant un arrêt de Home Assistant.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      id: rattrapage
 
   condition:
     ########################################################
@@ -81,19 +94,50 @@
 
     ########################################################
     # ✅ Date actuelle = date de début programmée
+    #    Rattrapage : séjour en cours, entre 00:05 le jour de début et 23:55
+    #    le jour de fin. Hors de cette fenêtre, aucune chauffe.
     ########################################################
     - condition: template
       value_template: >
-        {{ now().date() == (states('input_datetime.debut_ecs_petite_maison_programmee') | as_datetime).date() }}
+        {% set debut = states('input_datetime.debut_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set fin = states('input_datetime.fin_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set t = now().strftime('%Y-%m-%d %H:%M') %}
+        {% if debut is none or fin is none %}
+          false
+        {% else %}
+          {{ debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t < fin.strftime('%Y-%m-%d') ~ ' 23:55'
+             and (trigger.id == 'rattrapage' or now().date() == debut.date()) }}
+        {% endif %}
 
   action:
     ########################################################
-    # 🕒 Attente : chauffe-eau prêt (local)
+    # 🕒 Attente : chauffe-eau joignable
+    #    L'entité elle-même : le capteur local garde sa dernière valeur
+    #    quand le chauffe-eau est absent. Sans limite de temps : c'est une
+    #    précondition de la commande ; un redémarrage refait partir l'attente.
     ########################################################
     - wait_template: >
-        {{ states('sensor.ecs_petite_maison_mode_fonctionnement_local') not in ['unknown', 'unavailable', '', None] }}
-      timeout: "00:05:00"
-      continue_on_timeout: true
+        {{ states('water_heater.petite_maison') not in ['unknown', 'unavailable'] }}
+
+    ########################################################
+    # ✅ Le séjour est-il toujours programmé et en cours ?
+    #    Rattrapage : seulement si le chauffe-eau est encore en absence.
+    #    Un redémarrage pendant un séjour déjà chauffé ne fait rien.
+    ########################################################
+    - condition: template
+      value_template: >
+        {% set debut = states('input_datetime.debut_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set fin = states('input_datetime.fin_ecs_petite_maison_programmee') | as_datetime(none) %}
+        {% set t = now().strftime('%Y-%m-%d %H:%M') %}
+        {% if debut is none or fin is none %}
+          false
+        {% else %}
+          {{ is_state('input_boolean.ecs_petite_maison_programmation', 'on')
+             and debut.strftime('%Y-%m-%d') ~ ' 00:05' <= t < fin.strftime('%Y-%m-%d') ~ ' 23:55'
+             and (trigger.id == 'echeance'
+                  or (is_state_attr('water_heater.petite_maison', 'away_mode', 'on')
+                      and is_state('script.ecs_petite_maison_mode_eco', 'off'))) }}
+        {% endif %}
 
     ########################################################
     # ▶️ Lancement du script local (fiabilisé)
