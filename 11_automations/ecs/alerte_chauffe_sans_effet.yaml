@@ -1,0 +1,120 @@
+# ==========================================================
+# 🧠 ARSENAL — AUTOMATISATION
+#     ECS — Alerte : chauffe sans effet
+#
+#  ID : 10250000000034
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Prévenir, en dernier recours, quand une chauffe se termine
+#   sans que la chaudière ait jamais pris la consigne haute : le
+#   ballon n'a pas été chauffé. Observation seule : aucune
+#   commande, aucune remédiation.
+#
+# 📐 CONTRAT
+#   contrats/ecs/07_gardiens_et_securite_active.md §8
+#
+# 🆔 IDENTIFIANT
+#   - Domaine propriétaire : 1025 - ecs.
+#   - Calcul de script.generate_next_id_from_prefix : plus grand
+#     suffixe observé + 1. Observé : 10250000000033. Donc 34.
+#   - Observation faite dans le dépôt, toutes branches et tout
+#     l'historique disponible.
+#
+# ⚙️ COMPORTEMENT
+#   Une exécution suit une panne, du début de la chauffe jusqu'à
+#   ce que la chaudière prenne enfin une consigne haute :
+#   - consigne haute lue pendant la chauffe : fin, rien à dire ;
+#   - chauffe finie sans consigne haute : persistante, puis mobile ;
+#   - `single` : les chauffes suivantes de la même panne n'ajoutent
+#     aucun message ;
+#   - une consigne haute prise ensuite retire la persistante.
+#
+# 🧱 GARDE-FOUS
+#   - Fin de chauffe : verrou levé ET script de cycle arrêté. Après le
+#     watchdog, le script tourne encore et son boost peut réussir.
+#   - Panne secteur : silence. Le régime de secours décide.
+#   - Pont non commandable : on attend son retour. Au-delà de 30 min,
+#     l'alerte 10120000000036 a déjà prévenu : silence.
+#   - Persistante avant mobile : un envoi en échec ne la supprime pas,
+#     et n'interrompt pas le suivi.
+# ==========================================================
+
+- id: "10250000000034"
+  alias: "ECS - Alerte chauffe sans effet"
+  description: >
+    Prévient une seule fois quand une chauffe se termine sans que la chaudière
+    ait pris la consigne haute. Observation seule.
+
+  mode: single
+  max_exceeded: silent
+
+  trigger:
+    - platform: state
+      entity_id: input_boolean.ecs_cycle_en_cours
+      from: "off"
+      to: "on"
+
+  condition: []
+
+  action:
+    - variables:
+        debut: "{{ now().strftime('%H:%M') }}"
+
+    # ======================================================
+    # 1. La chaudière prend-elle la consigne haute ?
+    # ======================================================
+    - wait_template: >
+        {{ states('sensor.boiler_dhw_setpoint') | float(10) > 10
+           or (is_state('input_boolean.ecs_cycle_en_cours', 'off')
+               and is_state('script.chauffage_ecs_cycle', 'off')) }}
+
+    - condition: state
+      entity_id: input_boolean.panne_secteur_active
+      state: "off"
+
+    # ======================================================
+    # 2. Pont non commandable : laisser parler l'alerte du pont
+    # ======================================================
+    - wait_template: >
+        {{ states('sensor.boiler_dhw_setpoint') | float(10) > 10
+           or is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on') }}
+      timeout: "00:30:00"
+      continue_on_timeout: false
+
+    - condition: template
+      value_template: >
+        {{ not states('sensor.boiler_dhw_setpoint') | float(10) > 10
+           and is_state('input_boolean.panne_secteur_active', 'off') }}
+
+    # ======================================================
+    # 3. Prévenir une fois, puis suivre jusqu'au rétablissement
+    # ======================================================
+    - service: persistent_notification.create
+      data:
+        notification_id: ecs_chauffe_sans_effet
+        title: "🚿 ECS – Chauffe sans effet"
+        message: >
+          La chauffe de {{ debut }} s'est terminée sans que la chaudière prenne
+          la consigne. L'eau chaude n'a pas été refaite.
+
+    # Envoi détaché : absent ou bloqué, il n'interrompt pas le suivi.
+    - service: script.turn_on
+      target:
+        entity_id: script.notification_envoyer
+      data:
+        variables:
+          cible: input_text.telephone_parent_1_notify
+          titre: "🚿 ECS – Chauffe sans effet"
+          message: >
+            La chauffe de {{ debut }} s'est terminée sans que la chaudière prenne
+            la consigne.
+            {% set ballon = states('sensor.ecs_temperature_ballon_securisee') %}
+            {% if is_number(ballon) %}Ballon : {{ ballon }} °C.{% endif %}
+            Relancer une chauffe, ou vérifier la chaudière.
+
+    - wait_template: >
+        {{ states('sensor.boiler_dhw_setpoint') | float(10) > 10 }}
+
+    - service: persistent_notification.dismiss
+      data:
+        notification_id: ecs_chauffe_sans_effet

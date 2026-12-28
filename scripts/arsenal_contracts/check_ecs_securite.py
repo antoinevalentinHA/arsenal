@@ -9,9 +9,12 @@ Contrats : 07_gardiens_et_securite_active, 10_resilience_et_defaillances,
 
 import re
 import sys
+from functools import lru_cache
+from itertools import product
 from pathlib import Path
 
 import yaml
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -218,6 +221,190 @@ def test_gardien_reprend_apres_empechement():
             f"T17 — cas négatif accepté ou sans effet : {nom}",
         )
     ok(f"T17 — gardien : reprise après empêchement, sans alerte ; {len(mutations)} cas négatifs (§07 §3.3)")
+
+
+# ---------------------------------------------------------------------------
+# T18 — deux alertes de dernier recours, une par panne (§07 §8)
+# ---------------------------------------------------------------------------
+
+ALERTE_SANS_EFFET = ROOT / "11_automations/ecs/alerte_chauffe_sans_effet.yaml"
+ALERTE_CONSIGNE_HAUTE = ROOT / "11_automations/ecs/consigne_10/alerte_consigne_haute.yaml"
+CONSIGNE = "sensor.boiler_dhw_setpoint"
+VERROU = "input_boolean.ecs_cycle_en_cours"
+SCRIPT_CYCLE = "script.chauffage_ecs_cycle"
+PANNE = "input_boolean.panne_secteur_active"
+STABLE = "input_boolean.systeme_stable"
+PONT = "binary_sensor.boiler_commandable_dhw_setpoint"
+ENVOI = "script.notification_envoyer"
+
+
+def _nombre(valeur) -> bool:
+    try:
+        float(valeur)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+@lru_cache(maxsize=None)
+def _compiler(gabarit: str):
+    env = Environment()
+    env.filters["float"] = lambda v, defaut=0: float(v) if _nombre(v) else defaut
+    return env.from_string(gabarit)
+
+
+def _vrai(gabarit: str, etats: dict) -> bool:
+    return _compiler(str(gabarit)).render(
+        is_state=lambda e, v: etats.get(e) == v,
+        states=lambda e: etats.get(e, "unknown"), is_number=_nombre,
+    ).strip() == "True"
+
+
+def _situations() -> list[dict]:
+    """Toutes les combinaisons des états lus par les deux alertes."""
+    axes = {CONSIGNE: ("10", "55", "unavailable"), VERROU: ("off", "on"),
+            SCRIPT_CYCLE: ("off", "on"), PANNE: ("off", "on"),
+            STABLE: ("on", "off"), PONT: ("on", "off", "unavailable")}
+    return [dict(zip(axes, valeurs)) for valeurs in product(*axes.values())]
+
+
+def _haute(e):
+    return e[CONSIGNE] == "55"
+
+
+def _basse(e):
+    return e[CONSIGNE] == "10"
+
+
+def _hors_chauffe(e):
+    return e[VERROU] == e[SCRIPT_CYCLE] == "off"
+
+
+def _commun(alerte: dict, source: str, ident: str) -> list[str]:
+    """Une exécution suit une panne : persistante, mobile détaché, attente, retrait."""
+    ecarts = []
+    if alerte.get("id") != ident:
+        ecarts.append(f"identifiant {alerte.get('id')}, attendu {ident}")
+    if (alerte.get("mode"), alerte.get("max_exceeded")) != ("single", "silent"):
+        ecarts.append("`single` et `silent` requis : sinon un message par essai")
+    if alerte.get("condition") or re.search(r"^\s*(- )?enabled\s*:", source, re.MULTILINE):
+        ecarts.append("une condition globale ou un `enabled` peut rendre l'alerte muette")
+    fin = alerte["action"][-4:]
+    creer, envoyer, attendre, retirer = fin
+    if (creer.get("service"), envoyer.get("service"), retirer.get("service")) != (
+            "persistent_notification.create", "script.turn_on",
+            "persistent_notification.dismiss") or "wait_template" not in attendre:
+        ecarts.append("ordre attendu : persistante, mobile détaché, attente, retrait")
+        return ecarts
+    if envoyer.get("target", {}).get("entity_id") != ENVOI:
+        ecarts.append(f"le mobile ne passe pas par {ENVOI}")
+    if creer["data"]["notification_id"] != retirer["data"]["notification_id"]:
+        ecarts.append("la persistante posée n'est pas celle qui est retirée")
+    if "timeout" in attendre:
+        ecarts.append("le suivi s'arrête avant le rétablissement")
+    if any("service" in etape for etape in alerte["action"][:-4]):
+        ecarts.append("l'alerte observe : aucun autre service")
+    return ecarts
+
+
+def _comparer(nom: str, gabarit: str, attendu) -> list[str]:
+    faux = [e for e in _situations() if _vrai(gabarit, e) != attendu(e)]
+    return [f"{nom} : résultat faux pour {faux[0]}"] if faux else []
+
+
+def ecarts_chauffe_sans_effet(source: str) -> list[str]:
+    alerte = yaml.safe_load(source)[0]
+    ecarts = _commun(alerte, source, "10250000000034")
+    if alerte["trigger"] != [{"platform": "state", "entity_id": VERROU,
+                              "from": "off", "to": "on"}]:
+        ecarts.append("le suivi doit commencer avec la chauffe")
+    _, chauffe, sans_panne, pont, garde = alerte["action"][:-4]
+    ecarts += _comparer("fin de chauffe", chauffe["wait_template"],
+                        lambda e: _haute(e) or _hors_chauffe(e))
+    if "timeout" in chauffe:
+        ecarts.append("conclusion possible avant la fin de la chauffe")
+    if _etats_exiges([sans_panne]) != {SANS_PANNE}:
+        ecarts.append("chauffe coupée par une panne secteur : silence attendu")
+    ecarts += _comparer("retour du pont", pont["wait_template"],
+                        lambda e: _haute(e) or e[PONT] == "on")
+    if (pont.get("timeout"), pont.get("continue_on_timeout")) != ("00:30:00", False):
+        ecarts.append("pont absent 30 min : l'alerte du pont a prévenu, silence attendu")
+    ecarts += _comparer("garde avant l'envoi", garde["value_template"],
+                        lambda e: not _haute(e) and e[PANNE] == "off")
+    return ecarts + _comparer("rétablissement", alerte["action"][-2]["wait_template"], _haute)
+
+
+def ecarts_consigne_haute(source: str) -> list[str]:
+    def _anormale(e):
+        return not _basse(e) and _hors_chauffe(e) and e[PANNE] == "off"
+
+    def _lisible(e):
+        return e[PONT] == "on" and e[CONSIGNE] != "unavailable"
+
+    alerte = yaml.safe_load(source)[0]
+    ecarts = _commun(alerte, source, "10250000000035")
+    (declencheur,) = alerte["trigger"]
+    if declencheur.get("for") != "00:30:00":
+        ecarts.append(f"délai de {declencheur.get('for')}, 30 min attendues")
+    ecarts += _comparer("déclencheur", declencheur["value_template"],
+                        lambda e: _anormale(e) and e[STABLE] == "on")
+    pont, garde = alerte["action"][:-4]
+    retour, reprise = pont["then"]
+    ecarts += _comparer("pont absent", pont["if"][0]["value_template"], lambda e: not _lisible(e))
+    ecarts += _comparer("retour du pont", retour["wait_template"], _lisible)
+    if "timeout" in retour:
+        ecarts.append("conclusion possible sans avoir relu la consigne")
+    ecarts += _comparer("reprise du gardien", reprise["wait_template"], _basse)
+    if (reprise.get("timeout"), reprise.get("continue_on_timeout")) != ("00:05:00", True):
+        ecarts.append("le gardien doit avoir 5 min pour réessayer")
+    ecarts += _comparer("garde avant l'envoi", garde["value_template"], _anormale)
+    return ecarts + _comparer("rétablissement", alerte["action"][-2]["wait_template"], _basse)
+
+
+def test_alertes_de_dernier_recours():
+    """
+    Les gabarits réels sont évalués sur toutes les combinaisons d'états, puis
+    chaque mutation du YAML réel doit être refusée.
+    """
+    def _ecarts(regle, source):
+        try:
+            return regle(source)
+        except Exception as exc:  # structure ou gabarit illisible : non conforme
+            return [f"automatisation absente ou illisible ({exc!r})"]
+
+    communes = {
+        "un message par essai": ("mode: single", "mode: parallel"),
+        "condition globale": ("condition: []", "condition: [{condition: sun, after: sunset}]"),
+        "alerte désactivée": ("  action:\n", "  action:\n    - enabled: false\n"),
+        "mobile bloquant": ("service: script.turn_on", "service: script.notification_envoyer"),
+        "persistante jamais retirée": ("persistent_notification.dismiss", "logbook.log"),
+        "panne secteur ignorée": (PANNE, STABLE),
+    }
+    cas = [
+        (ALERTE_SANS_EFFET, ecarts_chauffe_sans_effet, {
+            **communes,
+            "conclusion au watchdog": (f"\n               and is_state('{SCRIPT_CYCLE}', 'off')", ""),
+            "doublon avec l'alerte du pont": ("continue_on_timeout: false", "continue_on_timeout: true"),
+            "attente du pont raccourcie": ('timeout: "00:30:00"', 'timeout: "00:05:00"'),
+            "rechauffage non reconnu": ("| float(10) > 10 }}\n\n    - service", "| float(10) > 99 }}\n\n    - service"),
+        }),
+        (ALERTE_CONSIGNE_HAUTE, ecarts_consigne_haute, {
+            **communes,
+            "délai changé": ('for: "00:30:00"', 'for: "00:05:00"'),
+            "chauffe prise pour une anomalie": (f"and is_state('{VERROU}', 'off')", "and true"),
+            "gardien non attendu": ('timeout: "00:05:00"', 'timeout: "00:00:05"'),
+            "consigne illisible non vue": ("| float(0) != 10 }}\n      for", "| float(10) != 10 }}\n      for"),
+        }),
+    ]
+    for fichier, regle, mutations in cas:
+        source = read(fichier)
+        for e in _ecarts(regle, source):
+            check(False, f"T18 — {fichier.name} : {e} (§07 §8)")
+        for nom, (avant, apres) in mutations.items():
+            mutee = source.replace(avant, apres)
+            check(mutee != source and bool(_ecarts(regle, mutee)),
+                  f"T18 — {fichier.name} : cas négatif accepté ou sans effet : {nom}")
+    ok(f"T18 — alertes de dernier recours ; {sum(len(m) for *_, m in cas)} cas négatifs (§07 §8)")
 
 
 # ---------------------------------------------------------------------------
@@ -466,6 +653,7 @@ TESTS = [
     test_gardien_inhibe_panne_secteur,
     test_gardien_inhibe_pendant_cycle,
     test_gardien_reprend_apres_empechement,
+    test_alertes_de_dernier_recours,
     test_watchdog_present,
     test_watchdog_libere_verrou,
     test_reset_verrou_present,

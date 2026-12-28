@@ -73,8 +73,8 @@ Règles :
 - les conditions et les deux tentatives sont les mêmes ; **chaque** tentative vérifie
   l'incohérence et l'absence de panne secteur
 - aucune commande passée n'est rejouée : le gardien relit l'écart présent
-- les invariants du §3.2 sont inchangés : un échec durable reste silencieux
-  (décision du propriétaire du 2026-12-28, chantier C61)
+- les invariants du §3.2 sont inchangés : le gardien n'alerte jamais lui-même ;
+  un échec durable est signalé par l'alerte de dernier recours (§8)
 
 ---
 
@@ -165,3 +165,58 @@ Sont interdits :
 - dépendance cloud
 
 Toute violation est critique.
+
+---
+
+## 8. Alertes de dernier recours
+
+> Ajoutées le 2026-12-28, sur décision du propriétaire : Arsenal reste un système
+> silencieux, mais l'eau chaude est critique. Observation seule : aucune commande,
+> aucune relance.
+
+### 8.1 Règle
+
+Arsenal prévient quand il a **épuisé ses essais**, jamais avant. Une panne donne
+**un** message mobile et **une** notification persistante, retirée au rétablissement
+sans autre message.
+
+| Alerte | Elle part quand | Elle prend fin quand |
+|---|---|---|
+| **Chauffe sans effet** (`10250000000034`) | une chauffe se termine sans qu'une consigne supérieure à 10 °C ait été lue sur la chaudière | la chaudière prend une consigne haute |
+| **Consigne restée haute** (`10250000000035`) | la consigne n'est pas revenue à 10 °C depuis 30 minutes, hors chauffe | la consigne est relue à 10 °C |
+
+- **Fin de chauffe** : verrou `ecs_cycle_en_cours` levé **et** script de cycle arrêté.
+  Après le watchdog, le script tourne encore et son boost peut réussir.
+- Une chauffe refusée avant toute commande (ballon illisible) compte aussi : l'eau
+  chaude n'a pas été refaite.
+- Les chauffes suivantes de la **même** panne n'ajoutent aucun message.
+- `ecs_pipeline_en_cours` n'est pas lu : resté à `on`, il inhibe le gardien (§3), et
+  c'est là que l'alerte est utile.
+
+### 8.2 Silences voulus
+
+| Situation | Conduite |
+|---|---|
+| Panne secteur en cours | aucune alerte |
+| Chaudière non commandable depuis 30 minutes | aucune alerte ici : l'alerte « commande impossible » (`10120000000036`) a prévenu |
+| Pont revenu | la consigne haute n'est signalée que si elle dure encore 5 minutes après : le gardien réessaie au bout d'une minute (§3.3) |
+| Consigne illisible | aucune conclusion tant qu'elle n'est pas relue |
+| Chauffe en cours | aucune alerte |
+
+### 8.3 Notifications
+
+La persistante est posée **avant** l'envoi mobile. L'envoi est **détaché** : un
+téléphone absent ou bloqué n'interrompt pas le suivi.
+
+### 8.4 Limites connues
+
+- Redémarrage de Home Assistant pendant une panne déjà signalée : le suivi est perdu.
+  Une consigne toujours haute est signalée de nouveau, 30 minutes après la
+  stabilisation ; une chauffe sans effet l'est à la prochaine chauffe manquée.
+- Redémarrage pendant une chauffe : cette chauffe n'est pas évaluée.
+- Automatisation modifiée puis rechargée pendant une panne : le suivi est perdu et la
+  persistante reste affichée jusqu'au prochain redémarrage ou retrait manuel.
+- Une consigne haute lue puis perdue compte comme une chauffe : une panne de brûleur
+  n'est pas signalée ici.
+
+Contrôle : `check_ecs_securite.py`, règle T18.
