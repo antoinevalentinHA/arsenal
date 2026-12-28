@@ -88,6 +88,22 @@ Home Assistant peut ne pas être rejoué au redémarrage ; une légitimité pour
 alors ne pas être posée. Ce cas est documenté comme risque résiduel et
 explicitement hors périmètre du présent correctif.
 
+### 4.2 Cycle interrompu par l'arrêt
+
+Un cycle ne reprend pas après un redémarrage : son script n'est plus en
+exécution. Son verrou, lui, est restauré à `on`.
+
+- Le watchdog a encore du temps : il est restauré, expire, demande le retour à
+  10 °C et libère le verrou (`06` §4.2). Il ne ferme pas la session :
+  `input_boolean.ecs_pipeline_en_cours` reste à `on` jusqu'au cycle suivant ou au
+  redémarrage suivant, et le gardien hors cycle est muet d'ici là.
+- Le watchdog est arrivé à échéance pendant l'arrêt : la session est fermée à la
+  stabilisation du système et le cycle est marqué non valide (`06` §4.3, et §8
+  ci-dessous).
+
+Dans les deux cas, la commande interrompue n'est jamais rejouée. Le cycle suivant
+relève de la planification normale.
+
 ---
 
 ## 5. Indisponibilité de la couche d'exécution

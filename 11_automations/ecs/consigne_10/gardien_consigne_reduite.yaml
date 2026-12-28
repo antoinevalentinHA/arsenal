@@ -23,6 +23,10 @@
 #     - Déclenchement sur incohérence persistante
 #       de consigne ECS hors cycle
 #
+#     - Nouvel essai quand un empêchement vient de cesser :
+#       fin de la panne secteur, retour du pont chaudière
+#       (contrat 07 §3.3)
+#
 #     - Exécution uniquement si :
 #         • l’incohérence est réelle
 #         • le système est stable
@@ -32,7 +36,7 @@
 #         • tentative de correction vers la consigne
 #           de sécurité
 #         • seconde tentative uniquement si
-#           l’incohérence persiste
+#           l’incohérence persiste, hors panne secteur
 #
 # ----------------------------------------------------------
 #  🚫 CE QUE CETTE AUTOMATION NE FAIT PAS
@@ -41,6 +45,7 @@
 #     - Ne décide d’aucune politique métier
 #     - Ne s’oppose pas à un régime dérogatoire explicite
 #     - Ne corrige rien pendant un épisode de panne secteur
+#     - N’alerte pas : un échec durable reste silencieux
 #
 # ----------------------------------------------------------
 #  🔗 UTILISATION
@@ -93,6 +98,21 @@
       entity_id: input_boolean.systeme_stable
       to: "on"
 
+    # L'incohérence déjà présente ne refait pas de front : sans ces deux
+    # déclencheurs, une correction empêchée n'était plus jamais retentée.
+    # 1 min : la sortie de panne a fini d'écrire et la télémétrie a suivi ;
+    # c'est aussi plus long qu'une exécution (40 s au plus), donc un signal
+    # ignoré pendant une exécution l'est par une exécution déjà possible.
+    - platform: state
+      entity_id: input_boolean.panne_secteur_active
+      to: "off"
+      for: "00:01:00"
+
+    - platform: state
+      entity_id: binary_sensor.boiler_commandable_dhw_setpoint
+      to: "on"
+      for: "00:01:00"
+
   condition:
     - condition: state
       entity_id: binary_sensor.ecs_consigne_hors_cycle_incoherente
@@ -121,12 +141,16 @@
 
     # ======================================================
     # 🔁 Tentative 2 uniquement si l'incohérence persiste
+    #    et si aucune panne ne s'est ouverte entre-temps
     # ======================================================
     - choose:
         - conditions:
             - condition: state
               entity_id: binary_sensor.ecs_consigne_hors_cycle_incoherente
               state: "on"
+            - condition: state
+              entity_id: input_boolean.panne_secteur_active
+              state: "off"
           sequence:
             - service: script.ecs_appliquer_consigne_bridge
               data:

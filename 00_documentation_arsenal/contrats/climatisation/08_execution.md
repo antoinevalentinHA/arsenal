@@ -298,9 +298,18 @@ Une automation de réarmement lève cet angle mort :
 Déclenchement — **fronts de récupération uniquement** (jamais en continu) :
 - retour de disponibilité d'une entité d'exécution (`climate.clim` ou
   `switch.clim_power` quittant `unavailable`/`unknown`, stabilisé 15 s), ou
-- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti).
+- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti), ou
+- `binary_sensor.panne_secteur_en_cours` est passé de `on` à `off` depuis 2 min
+  (v1.6). L'épisode se clôt 5 min après le retour du courant : l'unité peut
+  répondre avant, et son propre front est alors refusé par la garde secteur. La fin
+  de l'épisode le remplace. Le délai de 2 min sert au redémarrage : si le courant
+  est revenu pendant l'arrêt, l'épisode se clôt dès la stabilité, avant que la
+  réconciliation d'admissibilité ait révisé la décision restaurée.
 
 Conditions de réarmement :
+- en fin de panne, le signal est resté `on` **au moins 30 s** : une coupure plus
+  courte n'ouvre pas d'épisode
+  ([`11_temporalite.md`](../pannes/secteur/11_temporalite.md)) et ne rend pas de budget
 - `input_boolean.clim_execution_echec` est `on`
 - `sensor.clim_target_mode` est dans `['cool', 'dry', 'heat', 'off']`
 - `input_boolean.systeme_stable` est `on` et `binary_sensor.panne_secteur_en_cours` est `off`
@@ -311,10 +320,19 @@ post-condition du script re-borne aussitôt la reprise. Le réarmement reste don
 **strictement borné** (au plus trois tentatives par front de récupération),
 sans polling ni matraquage de l'actionneur.
 
+Le script choisit la reprise d'après le compteur **relu à sa conclusion**, après
+incrément. Si le réarmement rend le budget pendant une exécution déjà lancée, sa
+relance est ignorée (`mode: single`), mais la reprise suivante s'arme quand même.
+
 Garantie de non-régression : un device **disponible mais qui refuse
 durablement** la commande (échec post-condition sans indisponibilité) ne
 produit aucun front de récupération — il **n'est pas** réarmé, et la borne
-d'origine tient. Seule une récupération d'infrastructure ré-ouvre un budget.
+d'origine tient. Seule une récupération d'infrastructure (retour de l'unité, de
+l'intégration ou du courant après un épisode) ré-ouvre un budget. Une série de
+microcoupures n'en ré-ouvre aucun.
+
+Limite connue : une coupure de moins de 30 s survenue pendant les 2 min qui suivent la
+fin de l'épisode annule cette relance. L'échec reste alors latché et notifié.
 
 ---
 
