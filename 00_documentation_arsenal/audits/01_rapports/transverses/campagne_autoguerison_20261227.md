@@ -18,7 +18,7 @@
 1. **Les réparations savent agir, mais ne savent pas toujours reprendre.** Presque tous les défauts ont la même forme : un événement unique (un passage à `on`, une fin de minuterie) arrive pendant qu'une garde est fausse ou que Home Assistant est arrêté. Il est perdu, et rien ne relit l'état ensuite.
 2. **Les réparations locales suffisent.** Aucun orchestrateur, moteur commun ni nouvelle couche n'a été nécessaire. Chaque correction ajoute une relecture de l'état courant dans l'automatisation qui possède déjà le sujet, sans nouvel identifiant.
 3. **La CI ne voyait pas ces défauts**, faute d'exécuter le YAML. Le banc d'essai proposé comble ce manque.
-4. **Neuf arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1).
+4. **Dix arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1).
 5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà en brouillon, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois.
 
 ---
@@ -80,7 +80,8 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
    - **#951** et **#949**, de préférence déployées ensemble : #949 rabaisse la consigne quand le pont ne revient qu'après la fin du cycle. #949 a besoin de #936 pour couvrir un redémarrage pendant un cycle ;
    - **#954** et **#956**, indépendantes ;
    - **#955** après #949, à déployer avec #954 ou après elle ;
-   - **#957** après #941, dont elle contient le commit.
+   - **#957** après #941, dont elle contient le commit ;
+   - **#958** après #946, dont elle contient les commits.
    - Cinq d'entre elles modifient les lignes C59, C60 et C61 du registre, voisines : #953, #949, #951, #952 et #955. Garder tous les ajouts ; pour C61, la version de #955. Sur la ligne C60, #953 et #952 ajoutent chacune une phrase.
 10. **#950**, la règle des identifiants : documentation seule, à tout moment.
 
@@ -99,22 +100,23 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
 | 9 | #955 | automatisations, hors cycle ECS |
 | 10 | #956 | automatisations |
 | 11 | #957 (ou avec #941, au lot 4) | scripts |
+| 12 | #958 (ou avec #946, au lot 4) | scripts, **puis** automatisations |
 
 Les préconditions de chaque PR s'appliquent à son lot.
 
 **Avant le lot 1**, lancer l'outil de #935 sur une sauvegarde récente. Ce premier bilan sert de référence ; le refaire après un mois. **Lire d'abord les clôtures à tort** : tant qu'il y en a, une même panne compte pour plusieurs, et la comparaison des autres chiffres trompe.
 
-**Compatibilité.** Les 29 PR (#928 à #957, sauf ce rapport) ont été réunies à l'essai : 677 essais simulés sur 677 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
+**Compatibilité.** Les 30 PR (#928 à #958, sauf ce rapport) ont été réunies à l'essai : 693 essais simulés sur 693 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
 
 ---
 
 ## 4. Arbitrages demandés
 
-Les neuf sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
+Les dix sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
 
 ### 4.1 Tranchés le 2026-12-28
 
-Preuves simulées pour les neuf. Rien n'est fusionné ni déployé.
+Preuves simulées pour les dix. Rien n'est fusionné ni déployé.
 
 | Sujet | Ce qui se passe sans correction | Décision du propriétaire | PR |
 |---|---|---|---|
@@ -124,16 +126,18 @@ Preuves simulées pour les neuf. Rien n'est fusionné ni déployé.
 | **Eau chaude, échec durable** (septième arbitrage) | Pont commandable mais sourd : la chauffe se termine ballon froid (35 °C en simulation), ou la consigne reste à 54 °C, sans aucun message. | « Une seule alerte, en dernier recours, pour l'eau chaude » : à la fin d'une chauffe sans effet, ou après 30 min de consigne haute hors chauffe. Une panne, un message. | **#955**, après #949 |
 | **Fenêtre ouverte pendant un redémarrage** (huitième arbitrage) | La fenêtre n'est plus comptée ouverte : la climatisation démarre environ six minutes après le redémarrage. Le chauffage, lui, reste réduit dans le cas courant, grâce à l'épisode d'aération qui survit au redémarrage. | Relancer un délai de grâce complet à la stabilisation, sans message. Le contrat des ouvertures, « clos et figé », est amendé à cette occasion. | **#956** |
 | **Prise coupée par Arsenal qui ne se rallume pas** (neuvième arbitrage) | Un seul ordre de rallumage est envoyé aux prises Zigbee des deux stations Netatmo et du pont de volets. S'il se perd, la prise reste éteinte ; pour une station, elle est ensuite lue comme une coupure volontaire et n'est plus réparée. | Répéter le seul rallumage, cinq ordres en 50 s au plus, **sans jamais recouper**. Trois textes amendés : `homekit_diagnostic.md` §9.1, `pont_idiamant.md` R-PONT-5 et C60 §5.11.1. | **#957**, après #941 |
+| **Déshumidificateur bloqué après une coupure ou un redémarrage** (dixième arbitrage) | Prise de mesure sans courant et SwitchBot, sur pile, encore joignable : deux ordres partent dans le vide, le plafond est atteint et la cave n'est plus asséchée. Besoin disparu autour d'un redémarrage : l'appareil tourne sans fin. | N'envoyer aucun ordre sans mesure lisible, puis relancer au retour. Réévaluer la décision au démarrage. Aucun message ajouté. **Accepté** : pas de mise en marche, même manuelle, tant que la prise est muette. | **#958**, après #946 |
 | **Eau chaude, commande perdue pendant un cycle** (D1, D2, D4 de C59) | Un retry existe déjà, mais il ne part pas quand la dernière réponse affichée est l'`applied` d'une commande précédente : l'armement en conclut qu'il n'y a rien à renvoyer. | Réparer ce retry par trois modifications. Les Lots 1 et 2 de C59 restent à décider. **À savoir** : un boost appliqué dont la réponse se perd est annulé par le renvoi ; le ballon finit jusqu'à 1 °C sous la cible. | **#951** |
 | **Pont chaudière en panne** | Commande du chauffage et de l'ECS perdue pendant des heures : aucune notification, seule la tuile système change. | Alerter après 30 min, sur mobile et en persistante. | **#954** |
 | **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. L'alerte persistante « Non conforme » s'affiche, mais rien ne corrige. Deux relais ouverts, donc VMC arrêtée : aucune alerte. | Réappliquer au retour des relais, par exception à A12, **sans alerte nouvelle** : la VMC ne justifie pas de déroger au silence. Une VMC arrêtée, ou deux relais fermés, restent donc sans message. **Non traité** : si un seul relais n'obéit plus, watchdog et réapplication se répondent sans fin (environ 2 000 ordres par heure en simulation, déjà sur `main`) | **#952**, après #940 |
 
-**Rectificatifs.** Quatre points de la première version de ce tableau étaient faux ou incomplets (un cinquième, sur le déshumidificateur, est corrigé au §4.2) :
+**Rectificatifs.** Cinq points de la première version de ce tableau étaient faux ou incomplets :
 
 - **Eau chaude** : elle ne disait pas qu'un retry existe, et laissait croire qu'aucune réponse n'est rattachée à sa commande. Le script du pont vérifie bien le `request_id` ; seule la relecture dans `appliquer_consigne_confirmee.yaml` ne le fait pas (D7). D7 reste ouvert, et l'annexe H ne doit pas être livrée seule : le retry réparé dépend du comportement actuel.
 - **Pont chaudière** : elle proposait d'étendre `10240000000019`. Cette automatisation ne traite que le mode Confort. L'alerte a donc la sienne.
 - **VMC** : elle ne disait pas que l'alerte de non-conformité existe déjà.
 - **Fenêtre ouverte** : elle annonçait un chauffage qui reprend. C'est faux dans le cas courant ; seule la climatisation n'était pas protégée. Elle disait aussi le défaut lié à l'ordre de retour des capteurs, alors qu'il se produit dans tous les cas : les contacts normalisés retrouvent leur état au démarrage.
+- **Déshumidificateur** : l'essai imposait le critère d'humidité au lieu de le laisser se calculer. Si le besoin disparaît pendant l'arrêt de Home Assistant, l'appareil s'arrête déjà quand la mesure d'humidité arrive après le démarrage ; il tourne sans fin quand elle est déjà publiée, ou quand le seuil a été franchi dans les 5 minutes précédentes. À l'inverse, la coupure de courant était sous-estimée : l'appareil ne repartait plus du tout.
 
 ### 4.2 Ensuite
 
@@ -145,12 +149,10 @@ Preuves simulées pour les neuf. Rien n'est fusionné ni déployé.
 | **Garde du pont chaudière, avant le lot 3b** | Un `offline` retenu par le courtier suffit à bloquer les quatre rôles, même si la télémétrie arrive. Le contrat `30_decision_centrale__amendement_garde_execution.md` dit ce défaut « contourné » (§6.2) ; la condition du §2 ne le permet pas. L'échelon E1 de C60 redémarre le courtier. | Relever d'abord sur l'installation si `online` revient seul après un redémarrage de Mosquitto. Sinon, accepter une télémétrie postérieure au `offline` comme preuve contraire. |
 | **Alarme** | Deux comportements à trancher. Leur détail n'est pas publié ici, car ils ne sont pas corrigés et ce dépôt est public. | Remis au propriétaire hors dépôt. |
 | **Destinataire unique** | Toutes les alertes vont à un seul téléphone. Si ce service disparaît, personne ne le sait. | Choisir un second destinataire pour les alertes critiques. |
-| **Internet jugé par le seul nom DDNS** | La box redémarre si le nom de domaine tombe, même avec Internet présent. `binary_sensor.internet_disponible` existe et ne sert à aucune réparation. | Exiger l'échec des deux signaux avant d'agir sur la box. |
+| **Internet jugé par le seul nom DDNS** | La box redémarre si `maisonarsenal.synology.me` ne répond plus, même si `8.8.8.8` répond : en simulation, 5 coupures de la box en 24 h et 7 en 72 h, avec autant de messages. Le choix de `acces_externe` est ancien et volontaire (version 3, qui en signalait le risque) ; aucun contrat n'en donne le motif. La gouvernance dit « aucune action sans panne avérée ». | Exiger l'échec des deux signaux avant de couper la box, sauf si le choix de la version 3 visait à rétablir l'accès distant par un redémarrage. |
 | **Plafond journalier de coupures électriques** | Un pont qui revient puis se fige sans cesse ouvre un épisode à chaque fois : jusqu'à 50 coupures de prise par jour en simulation, déjà sur `main` si le retour est rapide. #930 l'étend aux retours lents. Les deux stations Netatmo font de même : jusqu'à 48 par jour, avant comme après cette campagne. | Fixer un plafond commun, par exemple 4 coupures par jour et par prise, puis alerter. |
 | **Récidive** | 20 gels réparés en 24 h : 20 messages « relance OK », aucun signal d'usure. | Étendre aux chaînes canon l'alerte de récidive prévue pour Zigbee2MQTT (R-Z2M-10). |
 | **Défauts vus par personne** | Une automatisation rendue invalide n'est comptée nulle part. Deux sentinelles de résilience (`ancrage_chaines_resilience_non_conforme`, `couverture_entrees_resilience_incomplete`) n'ont aucun lecteur. | Compter les automatisations `unavailable` et afficher les deux sentinelles sur le tableau système. |
-| **Déshumidificateur, arrêté pour de bon après une coupure de courant** | La prise de mesure perd le courant, mais le SwitchBot, sur pile, reste joignable. Si le besoin se présente pendant la coupure, ou si elle dure plus de 30 min pendant une marche, deux ordres partent vers un appareil sans courant. Le plafond est alors atteint : au retour, plus aucun ordre ne part et la cave n'est plus asséchée (rien en 72 h simulées). La garde existante est inerte, et C34 (lot P4 n° 4) vous en réserve le sort. | Ne rien envoyer tant que la prise n'est pas lisible ; #946 relance alors l'appareil au retour. À accepter : pas de mise en marche, même manuelle, tant que la prise est muette. Correctif prêt en annexe I, après #946. |
-| **Déshumidificateur, arrêt perdu au redémarrage** | **Constat corrigé le 2026-12-28.** Rejoué avec les vrais critères d'humidité, l'appareil s'arrête normalement, même si le besoin disparaît pendant l'arrêt de Home Assistant. Reste un seul cas : le besoin disparaît dans les 5 min qui précèdent le redémarrage. L'appareil tourne alors sans fin (72 h simulées) et la conformité affiche `on`. | Appliquer la politique complète au démarrage, après #946. Rare, mais sans limite de durée, et le correctif tient en une ligne. C40 (clos) impose aujourd'hui de refléter l'état observé. Correctif prêt en annexe I. |
 | **Déshumidificateur, décision réappliquée sans raison** | Chaque changement du besoin renvoie la décision en cours : deux commandes de plus à un appareil qui n'obéit pas. En manuel, un appareil arrêté à son bouton est relancé. | **Recommandation retirée le 2026-12-28.** Ne rien changer : le gain est faible, et la répétition rattrape aussi des consignes perdues. L'annexe J reste pour mémoire. |
 | **Petite Maison, début de séjour manqué** | Un arrêt à 00:05 le jour d'arrivée fait perdre la mise en chauffe. | Rattraper au démarrage si le séjour est encore en cours, avec un message. |
 | **Pont de volets, tir après le plafond** | Si sa prise revient plus de 80 min après le palier, l'épisode est clos sans redémarrage électrique (R-PONT-4). | Garder la règle. À revoir seulement si le cas est observé. |
@@ -191,6 +193,7 @@ Preuves simulées pour les neuf. Rien n'est fusionné ni déployé.
 | Avant | Tableau de bord « ID Automatisations », préfixe `1025 - ecs` | Il doit proposer `10250000000034` ; sinon, ne pas déployer et recalculer (#955). |
 | Après | Sept jours de chauffes normales, désinfection comprise | Aucune alerte d'eau chaude (#955). |
 | Après | Prochain redémarrage avec une fenêtre du séjour ou de la chambre parents ouverte | `binary_sensor.fenetre_ouverte_maison_avec_delai` à `on` au plus tard deux minutes après la stabilisation (#956). |
+| Après | Prochaine coupure de courant de plus de 30 min avec besoin d'assécher la cave | `switch.deshumidificateur` reste-t-il joignable ? Aucun ordre tant que la prise est `unavailable`, puis reprise environ 2 min après son retour (#958). |
 | Après | Dernier déclenchement de `10250000000030`, pendant sept jours | Aucun renvoi sans « ECS timeout » au journal (#951). |
 | Après | Prochaine absence des relais de VMC | Bonne vitesse dans la minute qui suit leur retour, ou à la fin de la durée minimale (#952). |
 | Après | Couper 15 min la remontée du NAS Imprimerie | Une notification, puis le retour à `ok` (#931). |
