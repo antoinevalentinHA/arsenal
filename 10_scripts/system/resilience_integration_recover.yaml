@@ -14,7 +14,7 @@
 #     - Paramétré via fields (entités, seuils, action)
 #     - Notifications mobiles via script.notification_envoyer
 #
-#  📐 CONTRAT — resilience_integrations.md v3.5 (chantier C55)
+#  📐 CONTRAT — resilience_integrations.md v3.9 (chantiers C55, C56)
 #     - Garde d'appelant authentifié (R-RECOV-7) : seule l'exécution
 #       EN COURS de l'automatisation de la chaîne peut appeler ce
 #       script. C'est elle qui garantit qu'une chaîne n'a jamais deux
@@ -26,6 +26,8 @@
 #     - Entrée hors du domaine attendu : refus de l'action ENTIÈRE,
 #       compteur inchangé (R-ANCRAGE-11, R-RECOV-6).
 #     - Bail : backoff armé AVANT l'action (R-RECOV-4).
+#     - Tentative inhibée (secteur, WAN) : reportée sous bail, sans être
+#       comptée (R-RECOV-8).
 #     - Quatre couches dans la tentative, jamais mélangées :
 #         A. plan          — résolution, exclusions, refus
 #         B. appels        — ce qui a été émis, jamais « réussi »
@@ -59,7 +61,7 @@ resilience_integration_recover:
     fail_entity:
       description: "Optionnel. Binaire d'echec de configuration de l'entree (axe 3, contrat v2.0 §13). Si 'on', l'incident est confirme meme si l'age est frais ET les entites presentes : une entree d'un domaine multi-entrees peut echouer pendant qu'une entree voisine maintient le perimetre agrege au vert. Ne jamais substituer unavail_entity a ce parametre (invariant 3)."
     wan_entity:
-      description: "Optionnel. Binaire de contexte WAN (ex: binary_sensor.contexte_wan_indisponible). Transmis UNIQUEMENT par les intégrations cloud_wan. Si défini et 'on', la tentative (op=attempt) est inhibée : le support WAN est indisponible, un reload serait futile. Ne jamais transmettre pour une intégration local_lan."
+      description: "Optionnel. Binaire de contexte WAN (ex: binary_sensor.contexte_wan_indisponible). Transmis UNIQUEMENT par les intégrations cloud_wan. Si défini et 'on', la tentative (op=attempt ou reprise) est reportée : le support WAN est indisponible, un reload serait futile. Ne jamais transmettre pour une intégration local_lan."
     seuil_minutes:
       description: "Gel si age >= seuil"
     ok_minutes:
@@ -103,46 +105,6 @@ resilience_integration_recover:
                or states[a].context.id != context.id }}
       then:
         - stop: "Appel refusé : pas l'exécution en cours de l'automatisation de la chaîne"
-
-    # =========================
-    # 🛡️ GARDE PANNE SECTEUR
-    # =========================
-    # Pendant une coupure secteur (coupure_secteur=on) ou tant que l'épisode
-    # est latché (panne_secteur_active=on), le gel d'une intégration traduit la
-    # perte d'alimentation du périphérique — un KO ATTENDU, pas un blocage
-    # logiciel. Un reload de config_entry serait futile (le device est éteint)
-    # et générerait spam de tentatives + backoff + notifications.
-    # On n'inhibe QUE la tentative (op=attempt / reprise) ; le reset (retour
-    # OK) reste autorisé. À la sortie de panne, le device se ré-alimente et
-    # l'intégration récupère naturellement, sans reload.
-    - choose:
-        - conditions:
-            - condition: template
-              value_template: >
-                {{ (op | default('attempt')) in ['attempt', 'reprise']
-                   and is_state('binary_sensor.panne_secteur_en_cours', 'on') }}
-          sequence:
-            - stop: "Inhibé : panne secteur active (reload d'intégration futile)"
-
-    # =========================
-    # 🛡️ GARDE CONTEXTE WAN
-    # =========================
-    # Pour les intégrations cloud_wan UNIQUEMENT (qui transmettent wan_entity) :
-    # pendant une indisponibilité WAN ou une campagne de remédiation réseau
-    # (binary_sensor.contexte_wan_indisponible=on), un reload de config_entry est
-    # FUTILE — le support distant est inatteignable. KO ATTENDU, pas un blocage.
-    # Garde PARAMÉTRÉE (jamais codée en dur) : inerte si wan_entity non transmis,
-    # donc les intégrations local_lan ne sont jamais inhibées par effet de bord.
-    # On n'inhibe QUE la tentative (op=attempt / reprise) ; reset reste autorisé.
-    - choose:
-        - conditions:
-            - condition: template
-              value_template: >
-                {{ (op | default('attempt')) in ['attempt', 'reprise']
-                   and (wan_entity | default('')) | length > 0
-                   and is_state(wan_entity | default(''), 'on') }}
-          sequence:
-            - stop: "Inhibé : contexte WAN indisponible (reload d'intégration cloud futile)"
 
     # =========================
     # 🧱 GARDE PARAMETRES
@@ -343,6 +305,64 @@ resilience_integration_recover:
     - condition: template
       value_template: >
         {{ (fraicheur and age is not none and age >= seuil) or unavail or fail }}
+
+    # =========================
+    # 🛡️ GARDES D'INHIBITION — tentative REPORTÉE, jamais perdue (R-RECOV-8)
+    # =========================
+    # Placées ICI, et pas en tête de script : une tentative n'est inhibée que
+    # si elle aurait eu lieu (incident confirmé, sous plafond). `reset` a déjà
+    # rendu la main plus haut : il n'est jamais inhibé.
+    #
+    # Report (C56) : l'inhibition arme le timer de backoff de la chaîne, sans
+    # rien tenter ni compter. À son expiration l'incident est réévalué ; si la
+    # garde tient toujours, nouveau report. Sans lui, rien ne relançait la
+    # chaîne à la levée de la garde : le binaire d'axe reste `on`, donc sans
+    # nouvelle transition, et l'intégration restait en panne jusqu'au
+    # redémarrage suivant. L'échéance peut tomber juste après la levée : c'est
+    # l'épisode secteur, refermé 5 min après le retour du courant, qui laisse à
+    # l'équipement le temps de revenir. Un timer actif n'est pas prolongé.
+    - choose:
+        # 🛡️ GARDE PANNE SECTEUR
+        # Pendant une coupure secteur (coupure_secteur=on) ou tant que l'épisode
+        # est latché (panne_secteur_active=on), le gel d'une intégration traduit
+        # la perte d'alimentation du périphérique — un KO ATTENDU, pas un blocage
+        # logiciel. Un reload de config_entry serait futile (le device est éteint)
+        # et générerait spam de tentatives + backoff + notifications.
+        - conditions:
+            - condition: template
+              value_template: >
+                {{ op in ['attempt', 'reprise']
+                   and is_state('binary_sensor.panne_secteur_en_cours', 'on') }}
+          sequence:
+            - &report_sous_bail
+              if:
+                - condition: template
+                  value_template: "{{ not is_state(backoff_timer, 'active') }}"
+              then:
+                - service: timer.start
+                  target:
+                    entity_id: "{{ backoff_timer }}"
+                  data:
+                    duration: "00:10:00"
+            - stop: "Reporté : panne secteur active (reload d'intégration futile)"
+
+        # 🛡️ GARDE CONTEXTE WAN
+        # Pour les intégrations cloud_wan UNIQUEMENT (qui transmettent wan_entity) :
+        # pendant une indisponibilité WAN ou une campagne de remédiation réseau
+        # (binary_sensor.contexte_wan_indisponible=on), un reload de config_entry
+        # est FUTILE — le support distant est inatteignable. KO ATTENDU, pas un
+        # blocage. Garde PARAMÉTRÉE (jamais codée en dur) : inerte si wan_entity
+        # non transmis, donc les intégrations local_lan ne sont jamais inhibées
+        # par effet de bord.
+        - conditions:
+            - condition: template
+              value_template: >
+                {{ op in ['attempt', 'reprise']
+                   and (wan_entity | default('')) | length > 0
+                   and is_state(wan_entity | default(''), 'on') }}
+          sequence:
+            - *report_sous_bail
+            - stop: "Reporté : contexte WAN indisponible (reload d'intégration cloud futile)"
 
     # =========================
     # A. PLAN — calcul pur, aucun effet

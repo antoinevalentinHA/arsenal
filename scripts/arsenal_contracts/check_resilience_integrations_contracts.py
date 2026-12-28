@@ -510,7 +510,7 @@ def pont_sante_no_rssi_gate():
 
 # ──────────────────────────────────────────────────────────────
 # R20 — action canon : rechargement par entry_id, exclusivité, couches
-# (contrat §12.5.3, R-ANCRAGE-10..12, R-RECOV-4..7 ; chantier C55)
+# (contrat §12.5.3, R-ANCRAGE-10..12, R-RECOV-4..8 ; chantiers C55, C56)
 # ──────────────────────────────────────────────────────────────
 
 RELOAD_SVC = "homeassistant.reload_config_entry"
@@ -568,8 +568,88 @@ def violations_rechargement(doc):
     return problemes
 
 
+# Gardes d'inhibition du script canon : nom → fragment de leur condition.
+GARDES_INHIBITION = {"panne secteur": "binary_sensor.panne_secteur_en_cours",
+                     "contexte WAN": "wan_entity"}
+
+
+def _conditions(node):
+    """Texte des conditions portées par un nœud de séquence (`conditions`, `if`, nu)."""
+    if not isinstance(node, dict):
+        return ""
+    if "conditions" in node:
+        return str(node["conditions"])
+    if "if" in node:
+        return str(node["if"])
+    if "condition" in node:
+        return str(node.get("value_template", ""))
+    return ""
+
+
+def _arrete(node):
+    """Le nœud contient un `stop`."""
+    return any("stop" in n for n, _anc in _noeuds(node))
+
+
+def violations_report(seq):
+    """R20-k (R-RECOV-8, C56) : une tentative inhibée par une garde est reportée
+    sous bail — timer armé avant l'arrêt, sans action, compteur ni notification —
+    et seulement si elle aurait eu lieu : après le plafond, après la confirmation
+    de l'incident, avant tout effet de la tentative.
+    """
+    problemes = []
+    seq = seq if isinstance(seq, list) else []
+    rangs = {"plafond": None, "incident": None}
+    for i, etape in enumerate(seq):
+        if not isinstance(etape, dict):
+            continue
+        cond = _conditions(etape)
+        if "if" in etape and re.search(r"\bplafond\b", cond) and _arrete(etape):
+            rangs["plafond"] = i if rangs["plafond"] is None else rangs["plafond"]
+        if etape.get("condition") == "template" and "unavail" in cond and "fail" in cond:
+            rangs["incident"] = i if rangs["incident"] is None else rangs["incident"]
+
+    for nom, motif in GARDES_INHIBITION.items():
+        # Branche = le plus petit nœud portant la condition de garde ET un arrêt.
+        branches = [(i, n) for i, etape in enumerate(seq) for n, _anc in _noeuds(etape)
+                    if motif in _conditions(n) and _arrete(n)]
+        if not branches:
+            problemes.append(f"garde {nom} absente du script canon")
+            continue
+        for rang, branche in branches:
+            suite = branche.get("sequence", branche.get("then")) or []
+            avant_stop = []
+            for e in suite if isinstance(suite, list) else []:
+                if isinstance(e, dict) and "stop" in e:
+                    break
+                avant_stop.append(e)
+            services = [(n, anc) for n, anc in _noeuds(avant_stop) if _service(n)]
+            armements = [(n, anc) for n, anc in services
+                         if _service(n) == "timer.start" and "backoff_timer" in str(n)]
+            if not armements:
+                problemes.append(f"garde {nom} : arrêt sans report sous bail "
+                                 "(timer de backoff non armé, R-RECOV-8)")
+            for _n, anc in armements:
+                if not any(re.search(r"not\s+is_state\(\s*backoff_timer\s*,\s*'active'\s*\)",
+                                     _conditions(a)) for a in anc):
+                    problemes.append(f"garde {nom} : report qui prolonge un timer déjà actif")
+            autres = sorted({_service(n) for n, _anc in services
+                             if _service(n) != "timer.start"})
+            if autres:
+                problemes.append(f"garde {nom} : effet autre que le report ({', '.join(autres)})")
+            for repere, r in rangs.items():
+                if r is None or r > rang:
+                    problemes.append(f"garde {nom} évaluée avant le contrôle « {repere} » : "
+                                     "report possible d'une tentative qui n'aurait pas eu lieu")
+            for j, etape in enumerate(seq[:rang]):
+                effets = {_service(n) for n, _anc in _noeuds(etape) if _service(n)}
+                if RELOAD_SVC in effets or "input_number.increment" in effets:
+                    problemes.append(f"garde {nom} évaluée après un effet de la tentative")
+    return problemes
+
+
 def violations_canon(doc):
-    """R20-b/c/g/h/i/j : structure du script canon. Retourne (problèmes, max)."""
+    """R20-b/c/g/h/i/j/k : structure du script canon. Retourne (problèmes, max)."""
     problemes = []
     if not isinstance(doc, dict) or "resilience_integration_recover" not in doc:
         return (["script canon introuvable ou illisible"], None)
@@ -634,6 +714,9 @@ def violations_canon(doc):
     # j — opération reprise traitée
     if "'reprise'" not in str(seq):
         problemes.append("opération reprise non traitée")
+
+    # k — tentative inhibée reportée sous bail (R-RECOV-8)
+    problemes.extend(violations_report(seq))
 
     return (problemes, script.get("max"))
 
@@ -1956,7 +2039,8 @@ def main():
     else:
         record("Action canon", "R20-canon", PASS,
                f"boucle entry_id, mode parallel (max {max_runs} >= {len(chaines)} chaînes), "
-               f"garde d'appelant, décision sur les axes seuls, reprise")
+               f"garde d'appelant, décision sur les axes seuls, reprise, "
+               f"tentative inhibée reportée sous bail")
 
     appels_chaines = []
     for i in chaines:
@@ -2179,6 +2263,12 @@ def selftest():
     assert violations_rechargement([{"action": RELOAD_SVC, "data": {"entity_id": "sensor.x"}}]), \
         "selftest R20-a: cible dans data non détectée"
 
+    bail = {"service": "timer.start", "target": {"entity_id": "{{ backoff_timer }}"},
+            "data": {"duration": "00:10:00"}}
+    report = {"if": [{"condition": "template",
+                      "value_template": "{{ not is_state(backoff_timer, 'active') }}"}],
+              "then": [bail]}
+
     def canon(**mut):
         boucle = {"repeat": {"for_each": "{{ a_recharger }}", "sequence": [
             dict({"service": RELOAD_SVC, "continue_on_error": True,
@@ -2189,6 +2279,14 @@ def selftest():
              "then": [{"stop": "refus"}]},
             {"if": [{"condition": "template", "value_template": "{{ op == 'reprise' }}"}],
              "then": [{"stop": "x"}]},
+            {"if": [{"condition": "template", "value_template": "{{ plafond }}"}],
+             "then": [{"stop": "bloquée"}]},
+            {"condition": "template", "value_template": "{{ gel or unavail or fail }}"},
+            {"choose": [
+                {"conditions": [{"condition": "template", "value_template": c}],
+                 "sequence": mut.get("report", [report]) + [{"stop": "reporté"}]}
+                for c in ("{{ is_state('binary_sensor.panne_secteur_en_cours', 'on') }}",
+                          "{{ is_state(wan_entity | default(''), 'on') }}")]},
             boucle,
             {"wait_template": mut.get("wait", "{{ is_state('binary_sensor.u', 'off') }}")},
             {"variables": {"verdict_axes": "{{ is_state('binary_sensor.u', 'off') }}"}},
@@ -2209,7 +2307,26 @@ def selftest():
         "décision lisant l'observation": canon(wait="{{ etats_apres | count > 0 }}"),
         "journal avec entity_id": canon(journal={"entity_id": "sensor.x"}),
         "garde d'appelant absente": canon(sans_garde=True),
+        "inhibition sans report (C56)": canon(report=[]),
+        "report prolongeant un timer actif": canon(report=[bail]),
+        "report comptant une tentative": canon(report=[report, {
+            "service": "input_number.increment",
+            "target": {"entity_id": "{{ attempts_entity }}"}}]),
     }
+    # Place des gardes : jamais avant le plafond ni la confirmation d'incident,
+    # jamais après un effet, jamais absentes.
+    reference = canon()["resilience_integration_recover"]["sequence"]
+    gardes = next(i for i, e in enumerate(reference) if "choose" in e)
+    for nom, position in (("gardes en tête de script (C56)", 1),
+                          ("gardes avant la confirmation d'incident", gardes - 1),
+                          ("gardes après le rechargement", gardes + 1),
+                          ("gardes supprimées", None)):
+        doc = canon()
+        etapes = doc["resilience_integration_recover"]["sequence"]
+        bloc_gardes = etapes.pop(gardes)
+        if position is not None:
+            etapes.insert(position, bloc_gardes)
+        mutations[nom] = doc
     for nom, doc in mutations.items():
         assert violations_canon(doc)[0], f"selftest R20-canon: mutation « {nom} » non détectée"
     hors_boucle = canon()
