@@ -637,7 +637,73 @@ else:
             "unique, le reflet n'alimente ni la décision ni la commande"
         )
 
-if not [e for e in ERRORS if "§8.2" in e or "§8.4" in e or "§16.2" in e]:
+    # §8.3 — durée minimale illisible : descente suspendue. Une `condition`
+    # fausse n'arrête que la branche de `choose` qui la porte, et la descente
+    # placée après partirait sans délai. Seul un `stop` arrête la séquence.
+    garde_duree = re.search(
+        r"- if:\s*- condition: template\s*"
+        r'value_template: "\{\{ not duree_min_lisible \}\}"\s*'
+        r"then:\s*- stop:",
+        contenu_cmd,
+    )
+    if not garde_duree or not (
+        garde_duree.start()
+        < contenu_cmd.find("- delay:")
+        < contenu_cmd.find("script.vmc_basse_vitesse")
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : une durée minimale illisible doit arrêter "
+            "la séquence par un `stop`, avant le délai et la descente"
+        )
+
+    # §8.3, §16.5 — deux cas ne produisent AUCUNE transition de la décision, et
+    # laisseraient la VMC en haute vitesse sans limite : la prise manuelle quand
+    # la décision vaut déjà `off`, et le retour d'une durée illisible.
+    commande = yaml.safe_load(contenu_cmd)[0]
+    declencheurs = {d.get("id"): d for d in commande["trigger"]}
+    conditions = " ".join(str(c.get("value_template", ""))
+                          for c in commande["condition"])
+    prise = declencheurs.get("prise_manuelle", {})
+    if (prise.get("platform"), prise.get("entity_id"), prise.get("attribute"),
+            prise.get("to")) != ("state", EXECUTOIRE, "titulaire", "manuel"):
+        fail(
+            f"§16.5 — {COMMANDE.name} : une prise manuelle doit rendre la "
+            "descente immédiate même si la décision valait déjà `off` "
+            "(déclencheur `prise_manuelle` sur l'attribut `titulaire`)"
+        )
+    if not re.search(
+        r"trigger\.id != 'prise_manuelle'\s*or \(trigger\.from_state\.state == 'off' "
+        r"and trigger\.to_state\.state == 'off'\)", conditions,
+    ):
+        fail(
+            f"§16.5 — {COMMANDE.name} : `prise_manuelle` doit s'effacer quand "
+            "l'état change aussi ; `decision` part déjà, et un second passage "
+            "couperait le script de vitesse entre ses deux relais"
+        )
+    retour = declencheurs.get("duree_revenue", {})
+    if retour.get("platform") != "template" or not re.search(
+        r"states\('input_number\.vmc_duree_min_haute'\) \| float\(0\) > 0",
+        retour.get("value_template", ""),
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : une descente suspendue doit reprendre "
+            "quand la durée redevient lisible (déclencheur `duree_revenue`)"
+        )
+    if not re.search(
+        r"trigger\.id in \['decision', 'duree_revenue'[^\]]*\] \}\}\"\s*"
+        r"then:\s*- delay:\s*seconds: >\s*\{\{ \[0, duree_min_minutes \* 60\s*"
+        r"- \(now\(\) - states\." + re.escape(EXECUTOIRE)
+        + r"\.last_changed\)\.total_seconds\(\)\]\s*\| max",
+        contenu_cmd,
+    ):
+        fail(
+            f"§8.3 — {COMMANDE.name} : le délai doit être le temps restant "
+            "depuis la décision, sur une transition comme au retour de la durée"
+        )
+
+if not [e for e in ERRORS
+        if "§8.2" in e or "§8.3" in e or "§8.4" in e or "§16.2" in e
+        or "§16.5" in e]:
     print("✔ Commande rattachée à la décision exécutoire (dérivée du verdict "
           "agrégé), sans reconstruction (§16.2, §8.2, §8.4)")
 

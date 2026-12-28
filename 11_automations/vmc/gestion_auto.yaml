@@ -19,15 +19,19 @@
 #
 # 🔁 POLITIQUE TEMPORELLE (§8.2, §8.3, §16.5)
 #   - Montée (haute) : immédiate (tous régimes).
-#   - Descente (basse) EN RÉGIME AUTOMATIQUE : durée minimale EXÉCUTIVE —
-#     appliquée sur la seule TRANSITION de décision (trigger 'decision') ;
-#     immédiate au démarrage et sur récupération.
+#   - Descente (basse) EN RÉGIME AUTOMATIQUE : durée minimale EXÉCUTIVE,
+#     comptée depuis la TRANSITION de décision (trigger 'decision') ;
+#     immédiate au démarrage et sur récupération. Durée ILLISIBLE :
+#     aucune descente, la vitesse courante est conservée. Dès que la durée
+#     redevient lisible (trigger 'duree_revenue'), la descente suspendue
+#     repart pour le temps RESTANT.
 #   - Descente (basse) EN RÉGIME MANUEL : IMMÉDIATE et inconditionnelle
 #     (§16.5). La durée mini protège la BOUCLE AUTOMATIQUE, pas un geste
 #     humain : la consigne de l'utilisateur, qui reprend l'autorité (§16.1),
 #     n'est ni différée ni bloquée par ce paramètre. Le régime est lu sur le
 #     SEUL attribut `titulaire` de la décision exécutoire — aucune lecture
-#     des helpers, aucune reconstruction.
+#     des helpers, aucune reconstruction. Si la décision valait déjà `off`,
+#     seul cet attribut change : trigger 'prise_manuelle'.
 #   - mode restart : une nouvelle demande annule une descente différée.
 #
 # 🩹 RÉCUPÉRATION APRÈS FAIL-SAFE (§16.5)
@@ -63,6 +67,21 @@
         - "on"
         - "off"
 
+    # Prise manuelle alors que la décision valait déjà `off` : l'état ne change
+    # pas, mais une descente différée ou suspendue devient immédiate (§16.5).
+    - platform: state
+      id: prise_manuelle
+      entity_id: binary_sensor.vmc_haute_vitesse_commandee
+      attribute: titulaire
+      to: manuel
+
+    # Durée minimale redevenue lisible : reprise d'une descente suspendue
+    # (§8.3). Un gabarit, car un réglage supprimé puis recréé ne passe ni par
+    # `unavailable` ni par `unknown`.
+    - platform: template
+      id: duree_revenue
+      value_template: "{{ states('input_number.vmc_duree_min_haute') | float(0) > 0 }}"
+
     # Front de récupération après fail-safe (§16.5) : retour STABILISÉ
     # de la cohérence physique vers un état valide → ré-application unique.
     - platform: state
@@ -85,6 +104,13 @@
     - condition: state
       entity_id: input_boolean.systeme_stable
       state: "on"
+
+    # Si l'état change avec le titulaire, `decision` part déjà : un second
+    # passage couperait le script de vitesse entre ses deux relais.
+    - condition: template
+      value_template: >
+        {{ trigger.id != 'prise_manuelle'
+           or (trigger.from_state.state == 'off' and trigger.to_state.state == 'off') }}
 
   variables:
     # §14.4 — durée minimale EXÉCUTIVE. Aucun repli silencieux : le helper
@@ -139,21 +165,32 @@
                   sequence: []
 
               # --------------------------------------------------------
-              # ⚙️ RÉGIME AUTOMATIQUE — durée mini exécutive (inchangé).
+              # ⚙️ RÉGIME AUTOMATIQUE — durée mini exécutive.
               # --------------------------------------------------------
               default:
-                # Durée illisible : aucune descente (anti-fallback paramètre, §12.3).
-                - condition: template
-                  value_template: "{{ duree_min_lisible }}"
-
-                # Délai UNIQUEMENT sur une transition de décision (anti-commutation).
-                # Au démarrage et sur front de récupération : application immédiate.
+                # Durée illisible : aucune descente (§8.3). Il faut un `stop` :
+                # une `condition` fausse n'arrête que ce `default`, et la
+                # descente ci-dessous partirait aussitôt.
                 - if:
                     - condition: template
-                      value_template: "{{ trigger.id == 'decision' }}"
+                      value_template: "{{ not duree_min_lisible }}"
                   then:
+                    - stop: "Durée minimale illisible : descente suspendue"
+
+                # Délai sur une transition de décision (anti-commutation) et au
+                # retour de la durée. Au démarrage et sur front de récupération :
+                # application immédiate.
+                - if:
+                    - condition: template
+                      value_template: "{{ trigger.id in ['decision', 'duree_revenue'] }}"
+                  then:
+                    # Temps RESTANT depuis la décision : la durée entière sur une
+                    # transition ; jamais raccourcie ni rallongée ensuite.
                     - delay:
-                        seconds: "{{ (duree_min_minutes * 60) | int }}"
+                        seconds: >
+                          {{ [0, duree_min_minutes * 60
+                                 - (now() - states.binary_sensor.vmc_haute_vitesse_commandee.last_changed).total_seconds()]
+                             | max | round(0, 'ceil') | int }}
 
             # Réévaluation post-délai : si une demande est revenue, le mode
             # restart a déjà annulé cette séquence. Garde reload / état modifié.
