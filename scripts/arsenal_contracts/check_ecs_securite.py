@@ -11,6 +11,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 ERRORS = []
@@ -119,6 +121,103 @@ def test_gardien_inhibe_pendant_cycle():
         "T03 — gardien hors cycle ne consomme pas ecs_consigne_hors_cycle_incoherente (§07 §3.2)",
     )
     ok("T03 — gardien neutre pendant cycle via sensor consigne_incoherente (§07 §3.2)")
+
+
+# ---------------------------------------------------------------------------
+# T17 — le gardien réessaie quand l'empêchement cesse, en silence (§07 §3.2, §3.3)
+# ---------------------------------------------------------------------------
+
+INCOHERENTE = ("binary_sensor.ecs_consigne_hors_cycle_incoherente", "on")
+SANS_PANNE = ("input_boolean.panne_secteur_active", "off")
+REPRISES = [SANS_PANNE, ("binary_sensor.boiler_commandable_dhw_setpoint", "on")]
+
+
+def _etats_exiges(conditions) -> set:
+    """Couples (entité, état) exigés ensemble par une liste de conditions."""
+    return {
+        (c.get("entity_id"), c.get("state")) for c in conditions or []
+        if isinstance(c, dict) and c.get("condition") == "state"
+    }
+
+
+def ecarts_reprise_gardien(gardien: dict) -> list[str]:
+    ecarts = []
+    for entite, etat in REPRISES:
+        fronts = [d for d in gardien.get("trigger", [])
+                  if d.get("entity_id") == entite and d.get("to") == etat]
+        if not fronts:
+            ecarts.append(f"aucune reprise quand {entite} passe à {etat}")
+        for front in fronts:
+            # 40 s = durée maximale d'une exécution (15 s + 10 s + 15 s).
+            m = re.fullmatch(r"00:(\d{2}):(\d{2})", str(front.get("for", "")))
+            if not m or int(m[1]) * 60 + int(m[2]) <= 40:
+                ecarts.append(f"reprise sur {entite} sans délai de plus de 40 s")
+            if "from" in front or "not_from" in front:
+                ecarts.append(f"reprise sur {entite} limitée à certains états d'origine")
+    if gardien.get("mode") != "single":
+        ecarts.append("deux corrections pourraient se chevaucher")
+
+    commandes = []
+
+    def parcourir(etapes, exiges):
+        for etape in etapes or []:
+            service = etape.get("action") or etape.get("service")
+            if service:
+                commandes.append((service, etape.get("data"), exiges))
+            for branche in etape.get("choose", []):
+                parcourir(branche.get("sequence"),
+                          _etats_exiges(branche.get("conditions")))
+            parcourir(etape.get("default"), set())
+
+    parcourir(gardien.get("action"), _etats_exiges(gardien.get("condition")))
+    basses = [e["variables"].get("retour_temp") for e in gardien.get("action", []) if "variables" in e]
+    if basses != [10]:
+        ecarts.append(f"consigne basse {basses}, 10 °C attendus")
+    if len(commandes) != 2:
+        ecarts.append(f"{len(commandes)} appel(s) de service, deux tentatives attendues")
+    for service, donnees, exiges in commandes:
+        if service != "script.ecs_appliquer_consigne_bridge":
+            ecarts.append(f"{service} appelé : le gardien corrige en silence, sans autre action")
+        elif donnees != {"target_temp": "{{ retour_temp }}"}:
+            ecarts.append("commande autre que le retour à la consigne basse")
+        if not {INCOHERENTE, SANS_PANNE} <= exiges:
+            ecarts.append("tentative sans vérifier l'incohérence et l'absence de panne secteur")
+    return ecarts
+
+
+def test_gardien_reprend_apres_empechement():
+    """
+    Le gardien écoute la fin de la panne secteur et le retour du pont, avec un
+    délai supérieur à la durée d'une exécution, et n'appelle que le bridge.
+
+    Le cas négatif est joué à chaque exécution : chaque mutation du gardien
+    réel doit être refusée, sinon le contrôle échoue.
+    """
+    source = read(GARDIEN_HORS_CYCLE)
+    for e in ecarts_reprise_gardien((yaml.safe_load(source) or [{}])[0]):
+        check(False, f"T17 — gardien hors cycle : {e} (§07 §3.3)")
+    panne = "input_boolean.panne_secteur_active"
+    pont = "binary_sensor.boiler_commandable_dhw_setpoint"
+    garde = f'condition: state\n{{0}}entity_id: {panne}\n{{0}}state: "off"'
+    mutations = {
+        "fin de panne non écoutée": (f'{panne}\n      to: "off"', f'{panne}\n      to: "on"'),
+        "retour du pont non écouté": (f'{pont}\n      to: "on"', f'{pont}\n      to: "off"'),
+        "délai retiré": ('      for: "00:01:00"\n', ""),
+        "délai trop court": ("00:01:00", "00:00:40"),
+        "origine imposée": (f"{pont}\n", f'{pont}\n      from: "off"\n'),
+        "tentative 1 pendant une panne": (garde.format(" " * 6), "condition: state"),
+        "tentative 2 pendant une panne": (garde.format(" " * 14), "condition: state"),
+        "alerte ajoutée": ("    - delay:", "    - service: script.notification_envoyer\n    - delay:"),
+        "consigne haute": ("retour_temp: 10", "retour_temp: 55"),
+        "exécutions parallèles": ("mode: single", "mode: parallel"),
+    }
+    for nom, (avant, apres) in mutations.items():
+        mutee = source.replace(avant, apres)
+        check(
+            mutee != source and bool(ecarts_reprise_gardien(yaml.safe_load(mutee)[0])),
+            f"T17 — cas négatif accepté ou sans effet : {nom}",
+        )
+    ok(f"T17 — gardien : reprise après empêchement, sans alerte ; {len(mutations)} cas négatifs (§07 §3.3)")
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +465,7 @@ TESTS = [
     test_gardien_hors_cycle_present,
     test_gardien_inhibe_panne_secteur,
     test_gardien_inhibe_pendant_cycle,
+    test_gardien_reprend_apres_empechement,
     test_watchdog_present,
     test_watchdog_libere_verrou,
     test_reset_verrou_present,
