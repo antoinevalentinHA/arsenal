@@ -1,5 +1,4 @@
-"""VMC : la décision courante est réappliquée au retour des relais, et la VMC à
-l'arrêt (deux relais ouverts) est signalée.
+"""VMC : la décision courante est réappliquée au retour des relais.
 
 Automatisations, scripts de vitesse, décision exécutoire et capteurs réels. Les
 relais et la décision agrégée sont simulés.
@@ -11,7 +10,7 @@ import pytest
 REQUISE = "binary_sensor.vmc_haute_vitesse_requise"
 L1, L2 = "switch.vmc_l1", "switch.vmc_l2"
 STABLE = "input_boolean.systeme_stable"
-HAUTE, BASSE, ARRET, DOUBLE = ("on", "off"), ("off", "on"), ("off", "off"), ("on", "on")
+HAUTE, BASSE, ARRET = ("on", "off"), ("off", "on"), ("off", "off")
 MOBILES = ["script.notification_envoyer", "script.notification_envoyer_famille",
            "script.notification_envoyer_avance"]
 
@@ -83,13 +82,13 @@ async def _en_marche(banc, vitesse=BASSE, titulaire="automatique", stabilisation
 
 
 def _alerte(b):
-    """Motif de l'alerte affichée : « arrêt », « écart » ou rien. Jamais de mobile."""
+    """Motif de l'alerte affichée : « écart » ou rien. Jamais de mobile."""
     assert not any(b.compte(script) for script in MOBILES)
     fiche = b.hass.data["persistent_notification"].get("vmc_non_conformite_decision")
     if fiche is None:
         return None
-    assert ("arrêtée" in fiche["message"]) != ("ne suit pas" in fiche["message"])
-    return "arrêt" if "arrêtée" in fiche["message"] else "écart"
+    assert "ne suit pas" in fiche["message"]
+    return "écart"
 
 
 # -- retour des relais --------------------------------------------------------
@@ -213,106 +212,9 @@ async def test_redemarrage_relais_absents(banc, retour):
     assert (relais.vitesse, relais.ordres()) == (HAUTE, 2)
 
 
-# -- VMC à l'arrêt ------------------------------------------------------------
+# -- alerte existante ---------------------------------------------------------
 
-async def _arreter(b, relais):
-    """Deux relais ouverts, et des ordres qui n'aboutissent plus."""
-    relais.perdus = {"turn_on"}
-    await relais.passer(ARRET)
-
-
-@pytest.mark.parametrize("regime", ["automatique", "manuel", "decision_indisponible"])
-async def test_arret_signale(banc, regime):
-    b, relais = await _en_marche(
-        banc, titulaire="manuel" if regime == "manuel" else "automatique")
-    if regime == "decision_indisponible":
-        await b.poser(REQUISE, "unavailable")
-    await _arreter(b, relais)
-    await b.avancer(minutes=2, seconds=50)
-    assert _alerte(b) is None
-    await b.avancer(seconds=20)
-    assert _alerte(b) == "arrêt"
-    await b.avancer(hours=24)
-    assert _alerte(b) == "arrêt"
-    await relais.passer(BASSE)
-    assert _alerte(b) is None
-
-
-async def test_bascules_normales_sans_alerte(banc):
-    b, relais = await _en_marche(banc)
-    for _ in range(4):
-        await b.poser(REQUISE, "on")
-        await b.avancer(minutes=5)
-        assert (relais.vitesse, _alerte(b)) == (HAUTE, None)
-        await b.poser(REQUISE, "off")
-        await b.avancer(minutes=20)
-        assert (relais.vitesse, _alerte(b)) == (BASSE, None)
-
-
-async def test_arret_bref_corrige_sans_alerte(banc):
-    b, relais = await _en_marche(banc)
-    await relais.passer(ARRET)
-    await b.avancer(minutes=10)
-    assert (relais.vitesse, _alerte(b)) == (BASSE, None)
-
-
-@pytest.mark.parametrize("absent", [L1, L2])
-async def test_relais_illisible_n_est_pas_un_arret(banc, absent):
-    """Ni alerte à tort, ni alerte maintenue ; un arrêt toujours vrai revient en 3 min."""
-    b, relais = await _en_marche(banc)
-    await _arreter(b, relais)
-    await b.poser(absent, "unavailable")
-    await b.avancer(hours=1)
-    assert _alerte(b) is None
-    await b.poser(absent, "off")
-    await b.avancer(minutes=4)
-    assert _alerte(b) == "arrêt"
-    await b.poser(absent, "unavailable")
-    assert _alerte(b) is None
-
-
-async def test_deux_relais_fermes_non_couverts(banc):
-    """Cas distinct (§13.3) : le watchdog agit, cette alerte n'en dit rien."""
-    b, relais = await _en_marche(banc)
-    relais.perdus = {"turn_off"}
-    await relais.passer(DOUBLE)
-    await b.avancer(hours=1)
-    assert (relais.vitesse, _alerte(b)) == (DOUBLE, None)
-
-
-@pytest.mark.parametrize("presents", [True, False])
-async def test_arret_pendant_un_redemarrage(banc, presents):
-    """HA ne restaure pas les persistantes : l'alerte est recréée."""
-    b, relais = await _en_marche(banc, stabilisation=["10120000000018"])
-    await _arreter(b, relais)
-    await b.avancer(minutes=10)
-    relais.presents = presents
-    await b.redemarrer(etats={
-        **relais.etats(), REQUISE: "off",
-        "sensor.atmo_france_pm10_bordeaux": "1", "sensor.atmo_france_pm25_bordeaux": "1"})
-    await b.avancer(minutes=2)
-    assert _alerte(b) == ("arrêt" if presents else None)
-    await relais.passer()
-    await b.avancer(minutes=4)
-    assert _alerte(b) == "arrêt"
-    await relais.passer(BASSE)
-    assert _alerte(b) is None
-
-
-@pytest.mark.parametrize("domaine", ["template", "automation"])
-async def test_arret_pendant_un_rechargement(banc, domaine):
-    b, relais = await _en_marche(banc)
-    await _arreter(b, relais)
-    await b.avancer(minutes=10)
-    await b.recharger(domaine)
-    await b.avancer(minutes=4)
-    assert _alerte(b) == "arrêt"
-    await relais.passer(BASSE)
-    await b.avancer(minutes=1)
-    assert _alerte(b) is None
-
-
-async def test_ecart_seul_inchange(banc):
+async def test_alerte_d_ecart_inchangee(banc):
     b, relais = await _en_marche(banc)
     relais.perdus = {"turn_on", "turn_off"}
     await b.poser(REQUISE, "on")
@@ -322,22 +224,3 @@ async def test_ecart_seul_inchange(banc):
     assert _alerte(b) == "écart"
     await relais.passer(HAUTE)
     assert _alerte(b) is None
-
-
-async def test_d_un_motif_a_l_autre(banc):
-    """Chaque motif attend ses 3 min ; le message ne décrit jamais l'état précédent."""
-    b, relais = await _en_marche(banc)
-    relais.perdus = {"turn_on", "turn_off"}
-    await b.poser(REQUISE, "on")
-    await b.avancer(minutes=4)
-    assert _alerte(b) == "écart"
-    await relais.passer(ARRET)
-    await b.avancer(minutes=2, seconds=50)
-    assert _alerte(b) is None
-    await b.avancer(seconds=20)
-    assert _alerte(b) == "arrêt"
-    await relais.passer(BASSE)
-    await b.avancer(minutes=2, seconds=50)
-    assert _alerte(b) is None
-    await b.avancer(seconds=30)
-    assert _alerte(b) == "écart"

@@ -474,7 +474,7 @@ Marqueur retenu : un **registre de corrélation non vide**. Le contrat boiler im
 
 | # | Décision |
 |---|---|
-| — | **Accepté**, par exception explicite à A12 et **limité à la VMC** : sa décision courante est réappliquée au retour de ses relais, dans la minute et en respectant la durée minimale, **sans attendre S8**. L'alerte persistante existante signale aussi deux relais ouverts depuis 3 minutes. Un ordre envoyé au retour et perdu à son tour n'est pas répété ; l'alerte reste alors affichée |
+| — | **Accepté**, par exception explicite à A12 et **limité à la VMC** : sa décision courante est réappliquée au retour de ses relais, dans la minute et en respectant la durée minimale, **sans attendre S8**. Aucune alerte nouvelle : Arsenal reste un système silencieux, et la VMC ne justifie pas d'y déroger. Un ordre envoyé au retour et perdu à son tour n'est pas répété ; la notification de non-conformité existante reste alors affichée |
 
 Traduction : contrat [`vmc.md`](../../../contrats/vmc.md) v2.10, §8.4 et §13.10. Le signal est le retour de **disponibilité** des relais, pas le rétablissement de N2 : aucun consommateur de N2 n'est ajouté. Une perte silencieuse comme celle des deux incidents, relais toujours disponibles, n'est donc **pas** rattrapée ; la non-conformité la signale, comme avant. A12 reste entier pour les autres domaines et pour une réévaluation de la VMC sur N2.
 

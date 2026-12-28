@@ -33,8 +33,7 @@
 # (§8.3) ; la descente manuelle est immédiate même si la décision valait déjà
 # `OFF` (§16.5). Aucune autre règle modifiée.
 # Évolution v2.10 : la décision courante est réappliquée au retour des relais
-# (§8.4), et l'alerte persistante de non-conformité signale aussi une VMC à
-# l'arrêt, deux relais ouverts (§13.10). Décision du propriétaire du 2026-12-28,
+# (§8.4), sans alerte nouvelle (§13.10). Décision du propriétaire du 2026-12-28,
 # par exception à l'arbitrage A12 de C60
 # (`audits/04_chantiers/transverses/c60_commandabilite_zigbee2mqtt.md` §7.4).
 #
@@ -726,7 +725,8 @@ indisponibles n'a pas pu être appliquée. À leur retour, stable depuis 5 s, la
 décision exécutoire **courante** est appliquée **une fois**, par le chemin
 canonique (§16.2), dans les deux régimes. La montée est immédiate ; la descente
 automatique attend le **temps restant** de la durée minimale (§8.3). Si cet ordre
-se perd, le retour des relais ne le répète pas : l'état est signalé (§13.10).
+se perd, le retour des relais ne le répète pas : l'écart reste visible sur
+l'indicateur de conformité (§13.10).
 
 > **Limite connue.** Si **un seul** des deux relais n'obéit plus, le fail-safe
 > (§13.6) et la récupération (§16.5) prennent la suite, comme sur toute
@@ -1193,18 +1193,11 @@ aucune action corrective.
 Pendant une fenêtre de retour différé (§8.2), une divergence temporaire entre
 décision `OFF` et état physique haute vitesse est **normale et attendue**.
 
-**Alerte persistante.** Une même notification persistante signale l'un de ces
-deux états quand il dure depuis 3 minutes, sans envoi mobile ni action
-corrective :
-
-- l'état physique ne suit pas la décision exécutoire, hors retour différé ;
-- la VMC est **à l'arrêt** : ses deux relais sont ouverts (§13.3). Ce motif vaut
-  dans les deux régimes, et même si la décision exécutoire est indisponible.
-
-Elle disparaît avec l'état. Après un démarrage, un état toujours vrai est signalé
-dès la stabilité du système. Un relais **illisible** n'est pas un arrêt (§16.2).
-Deux relais **fermés** ne sont pas couverts par cette alerte, **par décision du
-propriétaire du 2026-12-28** : Arsenal reste un système silencieux.
+**Pas d'alerte sur deux relais au même état.** L'indicateur de conformité classe
+deux relais ouverts (VMC à l'arrêt) ou deux relais fermés en **indéterminé** :
+aucune notification ne les signale. C'est une décision du propriétaire du
+2026-12-28 : Arsenal reste un système silencieux, et la VMC ne justifie pas d'y
+déroger. Le fail-safe (§13.6) reste chargé de les corriger.
 
 
 ---

@@ -709,45 +709,24 @@ if not [e for e in ERRORS
 
 
 # ==========================================================
-# TEST 9 bis — Retour des relais, VMC à l'arrêt (§8.4, §13.10)
+# TEST 9 bis — Retour des relais (§8.4)
 # ==========================================================
 #
 # Une décision prise pendant l'indisponibilité des relais n'a pas pu être
 # appliquée, et aucune transition ne la rappelle : leur retour doit suffire.
-# Deux relais ouverts rendent la conformité INDÉTERMINÉE : sans motif propre,
-# l'alerte de non-conformité reste muette alors que la VMC est arrêtée.
 #
-# Les gabarits du dépôt sont évalués sur des situations nommées, puis les mêmes
-# règles sont rejouées sur des variantes fautives, qu'elles doivent refuser.
+# Les gabarits du dépôt sont évalués, puis la même règle est rejouée sur des
+# variantes fautives, qu'elle doit refuser.
 
-ALERTE = ROOT / "11_automations" / "vmc" / "alerte_nc_decision.yaml"
 COHERENCE = "binary_sensor.vmc_coherence_physique"
-CONFORMITE = "binary_sensor.vmc_conformite_decision"
 
 
-def _situation(l1, l2, coherence, conformite, cause="none"):
-    return {"switch.vmc_l1": l1, "switch.vmc_l2": l2, COHERENCE: coherence,
-            CONFORMITE: conformite, "cause_indetermination": cause}
-
-
-SITUATIONS = {
-    "arret": _situation("off", "off", "off", "off", "XOR relais invalide"),
-    "deux relais fermés": _situation("on", "on", "off", "off", "XOR relais invalide"),
-    "bascule normale": _situation("off", "off", "on", "on", "XOR relais invalide"),
-    "conforme": _situation("off", "on", "on", "on"),
-    "ecart": _situation("off", "on", "on", "off"),
-    "un relais illisible": _situation(
-        "unavailable", "off", "unavailable", "unavailable", None),
-}
-
-
-def _vrai(gabarit, declencheur="", situation="conforme"):
-    monde = SITUATIONS[situation]
+def _vrai(gabarit, declencheur):
     return Environment().from_string(str(gabarit)).render(
         trigger={"id": declencheur},
-        is_state=lambda e, v: monde.get(e) == v,
-        states=lambda e: monde.get(e, "unknown"),
-        state_attr=lambda e, a: monde.get(a) if e == CONFORMITE else None,
+        is_state=lambda e, v: False,
+        states=lambda e: "unknown",
+        state_attr=lambda e, a: None,
     ).strip() == "True"
 
 
@@ -785,72 +764,6 @@ def _ecarts_retour(contenu):
     return ecarts
 
 
-def _ecarts_alerte(contenu):
-    """§13.10 — deux relais ouverts depuis 3 min : signalés, sans autre effet."""
-    alerte = yaml.safe_load(contenu)[0]
-    if alerte.get("condition") or any("enabled" in e for e in _etapes(alerte)):
-        return ["une condition générale ou un `enabled` peut rendre l'alerte muette"]
-    gabarits, demarrage = {}, None
-    for rang, d in enumerate(alerte["trigger"]):
-        nom = d.get("id", str(rang))
-        if d["platform"] == "template":
-            vraies = {s for s in SITUATIONS if _vrai(d["value_template"], situation=s)}
-            gabarits[nom] = (vraies, d.get("for"))
-        elif (d.get("entity_id"), d.get("to")) == ("input_boolean.systeme_stable", "on"):
-            demarrage = nom
-    noms = {
-        "arret": ({"arret"}, "00:03:00"),
-        "fin de l'arrêt": (set(SITUATIONS) - {"arret"}, None),
-        "ecart": ({"ecart"}, "00:03:00"),
-        "fin de l'écart": (set(SITUATIONS) - {"ecart"}, None),
-    }
-    ids = {motif: next((n for n, g in gabarits.items() if g == attendu), None)
-           for motif, attendu in noms.items()}
-    ids["demarrage"] = demarrage
-    ecarts = [f"déclencheur « {motif} » absent ou inexact"
-              for motif, nom in ids.items() if nom is None]
-    if ecarts:
-        return ecarts
-
-    def _suite(motif, situation):
-        for branche in alerte["action"][0]["choose"]:
-            if all(_vrai(c["value_template"], ids[motif], situation)
-                   for c in branche["conditions"]):
-                etape = branche["sequence"][0]
-                message = etape["data"].get("message", "")
-                return ("arret" if "arrêtée" in message
-                        else "ecart" if "ne suit pas" in message else "retrait")
-        return None
-
-    for motif, situation, attendu in (
-        ("arret", "arret", "arret"),
-        ("demarrage", "arret", "arret"),
-        ("fin de l'écart", "arret", "retrait"),
-        ("fin de l'arrêt", "ecart", "retrait"),
-        ("fin de l'arrêt", "conforme", "retrait"),
-        ("fin de l'arrêt", "un relais illisible", "retrait"),
-        ("ecart", "ecart", "ecart"),
-        ("demarrage", "ecart", "ecart"),
-        ("demarrage", "conforme", "retrait"),
-        ("fin de l'écart", "conforme", "retrait"),
-    ):
-        obtenu = _suite(motif, situation)
-        if obtenu != attendu:
-            ecarts.append(f"déclencheur « {motif} », situation « {situation} » : "
-                          f"{attendu} attendu, {obtenu} obtenu")
-    services = {e.get("service") or e.get("action") for e in _etapes(alerte["action"])
-                if "data" in e}
-    if services != {"persistent_notification.create", "persistent_notification.dismiss"}:
-        ecarts.append(f"notification persistante seulement, trouvé {sorted(services)}")
-    if len({e["notification_id"] for e in _etapes(alerte["action"])
-            if "notification_id" in e}) != 1:
-        ecarts.append("les deux motifs s'excluent : une seule notification attendue")
-    return ecarts
-
-
-_OUVERTS = ("""is_state('switch.vmc_l1', 'off')
-           and is_state('switch.vmc_l2', 'off') }}""")
-
 REGLES_RELAIS = (
     ("§8.4", COMMANDE, _ecarts_retour, (
         ("retour des relais ignoré", "      id: retour_relais", "      id: autre"),
@@ -858,22 +771,6 @@ REGLES_RELAIS = (
         ("retour non stabilisé", "seconds: 5\n\n    # Dém", "seconds: 0\n\n    # Dém"),
         ("descente sans délai au retour", ", 'retour_relais']", "]"),
         ("délai sur récupération", "'retour_relais']", "'retour_relais', 'recuperation']"),
-    )),
-    ("§13.10", ALERTE, _ecarts_alerte, (
-        ("arrêt non surveillé", "      id: arret\n      value_template: >",
-         "      id: arret\n      value_template: >\n        {{ false }}"),
-        ("un seul relais ouvert suffit", _OUVERTS, _OUVERTS.replace("and", "or")),
-        ("bascule normale prise pour un arrêt",
-         "{{ is_state('binary_sensor.vmc_coherence_physique', 'off')\n           and ", "{{ "),
-        ("délai changé", '      for: "00:03:00"\n\n    # Fin de', '      for: "00:30:00"\n\n    # Fin de'),
-        ("arrêt muet au démarrage", "['arret', 'demarrage']", "['arret']"),
-        ("attente de 3 min perdue", "trigger.id in ['arret', 'demarrage']", "true"),
-        ("écart signalé sans attendre", "trigger.id == 'fin_arret'", "false"),
-        ("alerte jamais retirée", "      id: fin_arret\n      value_template: >",
-         "      id: fin_arret\n      value_template: >\n        {{ false }}"),
-        ("déclencheur désactivé", "      id: arret\n", "      id: arret\n      enabled: false\n"),
-        ("seconde notification", '"vmc_non_conformite_decision"', '"vmc_arret"'),
-        ("alerte mobile", "persistent_notification.create", "script.notification_envoyer"),
     )),
 )
 
