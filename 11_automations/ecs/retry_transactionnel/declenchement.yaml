@@ -10,6 +10,8 @@
 #
 #  🧱 PRINCIPE
 #     - uniquement si retry_pending == true
+#     - uniquement pendant un cycle : la cible de session n'a de sens
+#       que la ; hors cycle, le gardien ramene la consigne a 10 °C
 #     - uniquement si bridge online
 #     - uniquement avec la cible de session actuelle et valide
 #     - jamais de payload historique rejoue
@@ -22,6 +24,7 @@
 #  📦 DEPENDANCES
 #     - timer.ecs_retry
 #     - input_boolean.ecs_retry_pending
+#     - input_boolean.ecs_cycle_en_cours
 #     - input_number.ecs_retry_count
 #     - binary_sensor.boiler_commandable_dhw_setpoint
 #     - input_text.ecs_target_temp_session
@@ -46,6 +49,12 @@
     # (peut avoir été annulé par etat_retry si exécution amont intervenue)
     - condition: state
       entity_id: input_boolean.ecs_retry_pending
+      state: "on"
+
+    # Cycle toujours en cours : apres le watchdog, la cible de session
+    # peut encore porter la consigne haute, elle ne doit plus partir.
+    - condition: state
+      entity_id: input_boolean.ecs_cycle_en_cours
       state: "on"
 
     # ecs_retry_count doit être 0 ici : l'incrément n'a pas encore eu lieu.

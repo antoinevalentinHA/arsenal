@@ -85,13 +85,21 @@ redemarrer_box:
   mode: single
   sequence:
     # 1️⃣ Notifier PENDANT que le réseau est encore disponible.
-    - action: script.notification_envoyer
+    - action: script.turn_on
+      target:
+        entity_id: script.notification_envoyer
       data:
-        cible: input_text.telephone_parent_1_notify
-        titre: "🔄 Redémarrage box"
-        message: >
-          {{ now().strftime('%d/%m %H:%M') }}
-          La box Internet a été redémarrée manuellement.
+        variables:
+          cible: input_text.telephone_parent_1_notify
+          titre: "🔄 Redémarrage box"
+          message: >
+            {{ now().strftime('%d/%m %H:%M') }}
+            La box Internet a été redémarrée manuellement.
+
+    # Laisser partir le message ; un envoi absent ou bloqué ne retient pas le cycle.
+    - wait_template: "{{ is_state('script.notification_envoyer', 'off') }}"
+      timeout: "00:00:05"
+      continue_on_timeout: true
 
     # 2️⃣ Lancer le cycle d'alimentation en DÉTACHÉ.
     #    script.turn_on rend la main immédiatement : le service
