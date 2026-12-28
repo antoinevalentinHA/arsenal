@@ -20,6 +20,9 @@ CONSIGNE = "sensor.boiler_dhw_setpoint"
 BALLON = "sensor.ecs_temperature_ballon_securisee"
 ACK = "sensor.boiler_ack_dhw_set_setpoint"
 ENVOI = "script.notification_envoyer_avance"
+CRENEAU = "binary_sensor.ecs_creneau_ponctuel_en_cours"
+FIGE = "input_text.ecs_resume_dernier_cycle_fige"
+OFFSET = "input_number.ecs_off_normal"
 COUPE, RETABLI = "⚠️ Coupure secteur détectée", "✅ Courant rétabli"
 SOURCES = {
     UPS: "OL", "sensor.ups_autonomie_de_la_batterie": "3000",
@@ -34,7 +37,7 @@ SOURCES = {
     "binary_sensor.boiler_commandable_dhw_setpoint": "on",
     CONSIGNE: "10", "sensor.ecs_consigne_chaudiere_securisee": "10",
     BALLON: ("35", {"provenance": "mesure"}),
-    f"{ACK}_status": "applied", f"{ACK}_request_id": "ancien",
+    CRENEAU: "off", f"{ACK}_status": "applied", f"{ACK}_request_id": "ancien",
 }
 
 
@@ -86,15 +89,20 @@ class Maison:
 async def _maison(banc, **etats):
     b = await banc(
         automatisations=["10040000000001", "10040000000002", "10250000000006",
-                         "10250000000008", "10250000000022", "10120000000018"],
+                         "10250000000008", "10250000000022", "10120000000018",
+                         "10250000000001", "10250000000009", "10250000000011", "10250000000019",
+                         "10250000000024", "10250000000026", "10250000000027"],
         scripts="*", templates=["system/coupure_secteur.yaml", "system/panne_secteur_en_cours.yaml",
                                 "system/ups.yaml", "bluetti/secteur_present.yaml",
-                                "ecs/consigne_incoherente.yaml"],
+                                "ecs/consigne_incoherente.yaml", "ecs/log/temperature_max.yaml",
+                                "ecs/temperature_max_reelle_cycle.yaml"],
         etats={**SOURCES, **etats})
     m = Maison(b)
     m.brancher()
     await b.appeler("input_number.set_value",
                     {"entity_id": "input_number.ecs_temperature_desinfection", "value": 60})
+    await b.appeler("input_number.set_value",
+                    {"entity_id": "input_number.ecs_consigne_temperature", "value": 50})
     await b.appeler("input_boolean.turn_on", {"entity_id": STABLE})
     return m
 
@@ -232,3 +240,35 @@ async def test_cycle_en_erreur(banc):
     await m.ups("OB DISCHRG", minutes=2)
     assert m.lire(EPISODE) == ("on",)
     assert [t for _, t in m.messages] == [COUPE]
+
+
+async def _cycle_quotidien(m, final):
+    """Cycle lancé par la veille, de 35 °C à `final`, jusqu'au gel de son résumé."""
+    m.b.etat(BALLON, "35", {"provenance": "mesure"})
+    await m.b.poser(CRENEAU, "on")
+    await m.b.avancer(minutes=10)
+    m.b.etat(BALLON, str(final), {"provenance": "mesure"})
+    await m.b.poser(CRENEAU, "off")
+    await m.b.avancer(minutes=25)
+    assert m.lire(CYCLE, VERROU) == ("off", "off")
+
+
+async def test_cycle_de_secours_enregistre(banc):
+    """Enregistré sous son propre mode : il ne dérègle pas la chauffe quotidienne."""
+    m = await _maison(banc)
+    b = m.b
+    await b.appeler("input_boolean.turn_on", {"entity_id": "input_boolean.ecs_autocorrect_active"})
+    await b.appeler("input_number.set_value", {"entity_id": OFFSET, "value": 3.2})
+    await _cycle_quotidien(m, 50)
+    assert "ponctuel" in b.lire(FIGE)
+    reglage = b.lire(OFFSET)
+    b.etat(BALLON, "38", {"provenance": "mesure"})
+    await m.ups("OB DISCHRG", minutes=10)
+    b.etat(BALLON, "60", {"provenance": "mesure"})
+    await b.avancer(minutes=30)
+    assert "desinfection" in b.lire(FIGE)
+    assert b.lire(OFFSET) == reglage
+    await m.ups("OL", minutes=10)
+    m.consignes.clear()
+    await _cycle_quotidien(m, 47)
+    assert int(m.consignes[0][1]) == 46

@@ -65,6 +65,7 @@ CONFIRMEE_SCRIPT    = ROOT / "10_scripts/ecs/appliquer_consigne_confirmee.yaml"
 AUTOCORRECT_SCRIPT  = ROOT / "10_scripts/ecs/auto_correction_offsets.yaml"
 PANNE_BOOL_FILE     = ROOT / "05_input_booleans/system/panne_secteur_active.yaml"
 PANNE_SCRIPT        = ROOT / "10_scripts/system/coupure_secteur.yaml"
+LOG_DEBUT           = ROOT / "11_automations/ecs/log/debut.yaml"
 
 # ---------------------------------------------------------------------------
 # T01 — Gardien hors cycle présent (§07 §3)
@@ -151,6 +152,27 @@ def ecarts_cycle_secours(sequence: list) -> list[str]:
     return ecarts
 
 
+def ecarts_journal_debut(automatisation: dict) -> list[str]:
+    """Un cycle lancé par `script.turn_on` doit être enregistré comme les autres.
+
+    Sinon le gel compare sa température à la consigne du cycle précédent et
+    dérègle l'offset de chauffe.
+    """
+    ecoutes = {(d.get("event_data") or {}).get("service")
+               for d in automatisation["trigger"] if d.get("event_type") == "call_service"}
+    condition = str(automatisation.get("condition", ""))
+    mode = next((e["variables"].get("mode_cycle", "") for e in automatisation["action"]
+                 if "variables" in e), "")
+    ecarts = []
+    if not {"chauffage_ecs_cycle", "turn_on"} <= ecoutes:
+        ecarts.append("début de cycle : appel direct ou `script.turn_on` non écouté")
+    if CYCLE_ECS not in condition:
+        ecarts.append("début de cycle : `script.turn_on` d'un autre script enregistré comme un cycle")
+    if ".variables" not in mode or ".mode" not in mode:
+        ecarts.append("début de cycle : mode d'un cycle détaché non lu dans `variables`")
+    return ecarts
+
+
 def _sequence_panne() -> list:
     doc = yaml.safe_load(PANNE_SCRIPT.read_text(encoding="utf-8"))
     return doc["mode_panne_coupure_secteur"]["sequence"]
@@ -159,6 +181,8 @@ def _sequence_panne() -> list:
 def test_cycle_secours_non_attendu():
     for e in ecarts_cycle_secours(_sequence_panne()):
         check(False, f"T16 — {PANNE_SCRIPT.relative_to(ROOT)} : {e}")
+    for e in ecarts_journal_debut(yaml.safe_load(LOG_DEBUT.read_text(encoding="utf-8"))[0]):
+        check(False, f"T16 — {LOG_DEBUT.relative_to(ROOT)} : {e}")
     ok("T16 — cycle de secours lancé sans être attendu (panne secteur §20)")
 
 
@@ -183,9 +207,24 @@ def selftest() -> int:
             defauts.append(f"mutation sans effet : {nom}")
         elif not ecarts_cycle_secours(yaml.safe_load(mutee)):
             defauts.append(f"mutation non détectée : {nom}")
+    journal = LOG_DEBUT.read_text(encoding="utf-8")
+    mutations_journal = {
+        "écoute détachée retirée": ("service: turn_on", "service: turn_off"),
+        "écoute directe retirée": ("        service: chauffage_ecs_cycle\n", "        service: autre\n"),
+        "script non vérifié": ("'script.chauffage_ecs_cycle' in", "'script.' in"),
+        "mode non lu": ("(d.variables | default({})).mode", "'ponctuel'"),
+    }
+    defauts += [f"référence refusée : {e}" for e in ecarts_journal_debut(yaml.safe_load(journal)[0])]
+    for nom, (avant, apres) in mutations_journal.items():
+        mutee = journal.replace(avant, apres)
+        if mutee == journal:
+            defauts.append(f"mutation sans effet : {nom}")
+        elif not ecarts_journal_debut(yaml.safe_load(mutee)[0]):
+            defauts.append(f"mutation non détectée : {nom}")
     for d in defauts:
         print(f"  • selftest T16 : {d}")
-    print("❌ selftest KO" if defauts else f"✅ selftest T16 : {len(mutations)} mutations refusées")
+    print("❌ selftest KO" if defauts else
+          f"✅ selftest T16 : {len(mutations) + len(mutations_journal)} mutations refusées")
     return 1 if defauts else 0
 
 
