@@ -743,6 +743,41 @@ Une notification persistante est considérée comme :
 
 ---
 
+## ⏱️ ORDRE — AGIR, PUIS NOTIFIER
+
+Dans une séquence, **une notification mobile vient après toutes les actions**.
+
+Une notification peut échouer : téléphone remplacé, application réinstallée,
+service `notify` renommé. Home Assistant arrête alors la séquence, et rien de ce
+qui suit n’est exécuté. `continue_on_error` n’y change rien quand le service est
+absent. Placée avant une minuterie ou une remise à zéro, la notification peut
+donc empêcher une réparation.
+
+Règles :
+
+- armer, annuler, remettre à zéro, commander, écrire un verdict : **avant** ;
+- notifier : **ensuite** ;
+- une valeur citée dans le message et modifiée par l’action est lue dans une
+  variable **avant** l’action.
+
+Peuvent suivre une notification mobile : une autre notification, une ligne de
+journal, une attente, un `stop`.
+
+Appeler un script qui notifie revient à notifier : son échec arrête aussi
+l’appelant. Si l’appelant doit agir ensuite, le script appelé **détache** sa
+notification : `script.turn_on` vers `script.notification_envoyer`, champs sous
+`data.variables`. Son échec n’arrête alors rien, mais rien ne garantit qu’elle
+parte avant l’action suivante.
+
+Une notification qui doit précéder l’action est une **dérogation**, déclarée avec
+son motif dans `check_notifications_contracts.py` (règle T7) :
+
+| Bloc | Motif |
+|---|---|
+| `10120000000001` (batteries faibles) | le verrou du jour atteste un envoi : un envoi manqué reste à refaire |
+
+---
+
 ## 🛑 INVARIANTS ABSOLUS
 
 Il est strictement interdit que :
@@ -753,7 +788,8 @@ Il est strictement interdit que :
 - une notification éphémère soit utilisée
   pour maintenir un état,
 - une notification remplace un dashboard ou un diagnostic,
-- une notification décide à la place du système métier.
+- une notification décide à la place du système métier,
+- l’échec d’une notification empêche une action.
 
 ---
 

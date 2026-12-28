@@ -53,6 +53,31 @@ ou signalée.
 
 ---
 
+### 3.3 Reprise après un empêchement
+
+Une correction peut échouer : pont chaudière absent, commande sans réponse.
+L'incohérence reste alors présente, sans nouveau passage à `on`
+pour relancer le gardien.
+
+Le gardien réessaie donc quand l'empêchement cesse :
+
+- fin de la panne secteur (`input_boolean.panne_secteur_active` passe à `off`)
+- retour du pont (`binary_sensor.boiler_commandable_dhw_setpoint` passe à `on`,
+  quel que soit l'état précédent)
+
+Règles :
+
+- le nouvel état doit tenir **une minute** : la sortie de panne a fini d'écrire,
+  la télémétrie a suivi, et un pont qui oscille plus vite ne déclenche rien
+- ce délai dépasse la durée d'une exécution du gardien (40 s au plus)
+- les conditions et les deux tentatives sont les mêmes ; **chaque** tentative vérifie
+  l'incohérence et l'absence de panne secteur
+- aucune commande passée n'est rejouée : le gardien relit l'écart présent
+- les invariants du §3.2 sont inchangés : un échec durable reste silencieux
+  (décision du propriétaire du 2026-12-28, chantier C61)
+
+---
+
 ## 4. Gardien post-prélèvement
 
 ### 4.1 Rôle
