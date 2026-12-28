@@ -370,6 +370,50 @@ def test_core_scripts_are_pure_execution() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T12 — Toute commande Core Mobile part en priorité FCM haute (§5, v2.3)
+#
+# Invariant (§5) : chaque appel `message: command_*` des scripts Core Mobile
+# porte `priority: "high"` et `ttl: 0` dans son bloc `data`. Sans eux, Android
+# peut différer la remise jusqu'à l'allumage de l'écran.
+# Méthode : découpage du fichier par script (clé de premier niveau), puis
+# vérification, pour chaque script contenant `command_`, de la présence des
+# deux champs dans les lignes actives.
+# ---------------------------------------------------------------------------
+
+def test_commands_high_priority() -> None:
+    content = read(F_SCRIPTS_MOBILE)
+    if not content:
+        ERRORS.append(f"T12 — Fichier scripts Core Mobile inaccessible : "
+                      f"{F_SCRIPTS_MOBILE.relative_to(REPO_ROOT)}")
+        return
+    blocs: dict[str, list[str]] = {}
+    courant = None
+    for line in active_lines(content):
+        m = re.match(r"^([a-z_]+)\s*:\s*$", line)
+        if m:
+            courant = m.group(1)
+            blocs[courant] = []
+        elif courant:
+            blocs[courant].append(line)
+    violations = []
+    for nom, lignes in blocs.items():
+        texte = "\n".join(lignes)
+        if "command_" not in texte:
+            continue
+        if not re.search(r"priority\s*:\s*['\"]?high['\"]?\s*$", texte, re.MULTILINE):
+            violations.append(f"{nom} : priority: high absent")
+        if not re.search(r"ttl\s*:\s*0\s*$", texte, re.MULTILINE):
+            violations.append(f"{nom} : ttl: 0 absent")
+    if not any("command_" in "\n".join(l) for l in blocs.values()):
+        ERRORS.append("T12 — Aucune commande Companion trouvée dans les scripts Core Mobile")
+    elif violations:
+        for v in violations:
+            ERRORS.append(f"T12 — Commande sans priorité FCM haute (§5) : {v}")
+    else:
+        print("✔ T12 — Toute commande Core Mobile porte priority: high et ttl: 0 (§5)")
+
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -385,6 +429,7 @@ TESTS = [
     test_no_direct_mobile_notify,
     test_approche_securite_not_in_metier,
     test_core_scripts_are_pure_execution,
+    test_commands_high_priority,
 ]
 
 # ---------------------------------------------------------------------------
@@ -393,7 +438,7 @@ TESTS = [
 
 if __name__ == "__main__":
     print("Arsenal — Validation contractuelle : "
-          "Mobile High Accuracy Contextuel v2.2\n")
+          "Mobile High Accuracy Contextuel v2.3\n")
 
     for test_fn in TESTS:
         test_fn()
