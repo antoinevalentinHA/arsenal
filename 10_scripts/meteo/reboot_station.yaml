@@ -57,6 +57,11 @@
 #   - Si la prise ne revient pas à ON après la remise sous
 #     tension, un WARNING est écrit dans `system_log`.
 #
+#   - L'appelant reçoit `cycle_constate` : vrai si la prise a été
+#     vue à OFF en fin de coupure, puis à ON après la remise sous
+#     tension. Il décide seul de ce qu'il annonce. Si le script
+#     refuse d'agir, la réponse est vide.
+#
 #   ➜ Ce n'est pas un diagnostic : c'est un constat d'exécution.
 #
 # ----------------------------------------------------------
@@ -77,7 +82,12 @@
 #   script.reboot_netatmo
 #
 # 🔁 Mode :
-#   single (pas de parallélisme)
+#   queued, max 3 (pas de parallélisme)
+#
+#   Trois automatisations appellent ce script (deux stations, pont
+#   iDiamant). Leurs gardes communes peuvent se lever au même
+#   instant : en `single`, le second appel serait perdu sans erreur
+#   pour l'appelant. La file les exécute l'un après l'autre.
 #
 # ✅ Compatibilité :
 #   Home Assistant 2025+
@@ -86,7 +96,8 @@
 
 reboot_netatmo:
   alias: "Météo - Redémarrage station Netatmo"
-  mode: single
+  mode: queued
+  max: 3
 
   fields:
     switch_entity:
@@ -110,6 +121,10 @@ reboot_netatmo:
 
     - delay: "00:00:08"
 
+    # Constat de la coupure, lu avant la remise sous tension.
+    - variables:
+        _coupee: "{{ is_state(_switch, 'off') }}"
+
     - service: switch.turn_on
       target:
         entity_id: "{{ _switch }}"
@@ -126,3 +141,10 @@ reboot_netatmo:
           data:
             level: warning
             message: "reboot_netatmo: {{ _switch }} n'est pas revenu ON après reboot"
+
+    - variables:
+        compte_rendu:
+          cycle_constate: "{{ _coupee and is_state(_switch, 'on') }}"
+
+    - stop: "Cycle terminé"
+      response_variable: compte_rendu

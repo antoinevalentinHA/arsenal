@@ -32,7 +32,8 @@
 #     - n'agit que sur une prise ALLUMÉE (une prise éteinte est une
 #       coupure volontaire : elle n'est jamais rallumée ici)
 #     - exécute un redémarrage électrique ciblé
-#     - notifie l'événement par canal mobile
+#     - notifie l'événement par canal mobile, selon le cycle
+#       réellement constaté sur la prise
 #
 # 🧱 CONTRAT
 #
@@ -130,13 +131,20 @@
     - action: script.reboot_netatmo
       data:
         switch_entity: "switch.prise_salle_de_jeux"
+      response_variable: reboot
+
+    # Annoncé seulement si le script a vu la prise à `off` puis à `on`.
+    - variables:
+        cycle_constate: "{{ reboot.cycle_constate | default(false) }}"
 
     - action: script.notification_envoyer
       data:
         cible: input_text.telephone_parent_1_notify
-        titre: "🔧 Netatmo – Redémarrage"
+        titre: "🔧 Netatmo – Redémarrage{{ '' if cycle_constate else ' non confirmé' }}"
         message: >
-          Station Netatmo Salle de Jeux redémarrée après détection
+          Station Netatmo Salle de Jeux
+          {% if cycle_constate %}redémarrée{% else %}: redémarrage non confirmé, prise à
+          vérifier (état : {{ states('switch.prise_salle_de_jeux') }}),{% endif %} après détection
           {% if trigger.id == 'ping_ok' %}d'une station muette
           joignable (service figé, ping OK){% elif trigger.id == 'rattrapage' %}d'une
           station restée muette sans remédiation (rattrapage){% else %}d'une station
