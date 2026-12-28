@@ -1,12 +1,13 @@
 # 🔥🚿 Contrat Arsenal — Panne secteur (Résilience thermique)
 
-**Version :** 1.1
+**Version :** 1.2
 **Compatible :** Arsenal v6+
 **Statut :** Contrat actif
 
 **Historique :**
 - v1.0 : création — effets métier chauffage/ECS, définition d'épisode, idempotence ECS, justification exception
 - v1.1 : réalignement runtime — confort conditionné (veto besoin/présence/SOC), ECS de secours = cycle `desinfection` borné par le budget SOC Bluetti, réinitialisation ECS de sortie protégée par le verrou de cycle
+- v1.2 : le cycle ECS de secours est lancé sans être attendu — une nouvelle coupure pendant ce cycle ouvre un épisode
 
 ---
 
@@ -114,6 +115,14 @@ Le déclenchement ECS de secours est **idempotent à l'échelle d'un épisode de
 
 L'implémentation doit garantir cette idempotence via un mécanisme de persistance explicite, indépendant du cycle de vie du processus Home Assistant.
 
+### ✔️ Entrée toujours disponible
+
+Le cycle de secours est lancé **sans être attendu**. Il peut durer une heure : l'attendre retiendrait l'entrée en panne, et une nouvelle coupure passerait inaperçue.
+
+- Une nouvelle coupure confirmée pendant ce cycle ouvre un **nouvel épisode**.
+- Le cycle en cours continue : il n'est ni interrompu, ni doublé. L'épisode suivant n'en lance pas d'autre tant qu'il n'est pas terminé.
+- La notification mobile d'entrée part au début de la coupure, dès la réponse à la consigne haute et **au plus tard 30 secondes** après le lancement.
+
 ### ✔️ Sortie ECS
 
 Au retour du secteur :
@@ -163,6 +172,7 @@ La sortie ECS est :
 | Souveraineté de la décision chauffage | Séparation intention / décision — interdictions chauffage |
 | Idempotence ECS | Invariant idempotence + définition d'épisode |
 | Stabilité au redémarrage HA | Définition d'épisode + persistance explicite requise |
+| Aucune coupure ignorée pendant un cycle ECS | Entrée toujours disponible — cycle lancé sans être attendu |
 | Légitimité de l'exception ECS | Justification de l'exception — motivations sanitaires et techniques |
 | Indépendance ECS / chauffage | Sorties séparées et explicites |
 | Conformité au socle | Dépendance normative déclarée |

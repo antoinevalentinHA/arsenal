@@ -155,6 +155,8 @@ Le boost 2 répond à une non-atteinte de la cible après attente principale. Il
 
 Lorsque la chauffe est terminée, la chaîne rabaisse la consigne ECS à son état nominal hors cycle.
 
+Avant l'envoi, elle écrit cette même valeur dans la cible de session : si la commande se perd, le retry renvoie 10 °C et non la consigne haute ([`retry_transactionnel.md`](../boiler/retry_transactionnel.md) §6.1).
+
 Cette étape marque la fin thermique active et précède la fermeture transactionnelle. Elle ne constitue pas encore la fin exploitable du cycle — celle-ci n'existe qu'après la fenêtre d'inertie et le gel.
 
 ---
