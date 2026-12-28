@@ -421,6 +421,7 @@ Ce script :
 
 - compare état réel et état cible
 - agit uniquement en cas de divergence
+- n'émet aucune commande sans mesure lisible de la prise
 - valide systématiquement par capteur
 - signale explicitement l'échec et interrompt la séquence
 
@@ -431,8 +432,8 @@ Le système tente au maximum deux corrections :
 
 Ces deux tentatives sont distinctes et portées par des composants différents.
 
-Une tentative empêchée par l'absence de l'entité de commande n'émet rien : elle ne
-compte pas. Le retour de disponibilité permet alors la tentative initiale
+Une tentative empêchée par l'absence de l'entité de commande ou de la mesure n'émet
+rien : elle ne compte pas. Le retour de disponibilité permet alors la tentative initiale
 ([`autorite_de_domaine.md`](autorite_de_domaine.md) §4). Après un échec qualifié
 (`not_confirmed`), il ne relance rien sur la même cible. Un redémarrage de Home
 Assistant, lui, rouvre deux corrections.
