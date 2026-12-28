@@ -13,9 +13,8 @@
 # ----------------------------------------------------------
 # 🧱 CONTRAINTE MÉTIER CRITIQUE (OVERKIZ)
 #
-#   La combinaison suivante est INTERDITE / instable :
-#     → away_mode = true
-#     → operation_mode ≠ eco
+#   Le mode absence s'applique depuis le mode Éco, jamais depuis
+#   un autre mode : combinaison instable côté API.
 #
 #   Ce script :
 #     - nettoie toute combinaison invalide existante
@@ -32,19 +31,23 @@
 #     4️⃣ Vérification LOCALE des états réels
 #
 #   ➜ Aucune étape n’est optionnelle
+#   ➜ La dernière demande gagne : les essais de passage en Éco
+#     encore en cours sont arrêtés d'abord
 #
 # ----------------------------------------------------------
 # ⏳ VÉRIFICATION & TRANSACTION
 #
 #   - Attente active avec timeout (2 minutes)
-#   - Succès confirmé uniquement si :
-#       • mode local = eco
-#       • away_mode = true
+#   - Succès confirmé uniquement si le chauffe-eau publie :
+#       • away_mode = on
+#     Home Assistant publie `on` / `off`, jamais `true` / `false`.
+#     Le mode de fonctionnement n'est pas exigé : en absence,
+#     ce chauffe-eau (Overkiz modbuslink) publie `off`, pas `eco`.
 #
 #   - En cas d’échec :
 #       • aucune hypothèse optimiste
-#       • notification mobile événementielle
-#       • état invalide évité
+#       • séquence rejouée, trois essais au plus
+#       • puis notification mobile événementielle
 #
 # ----------------------------------------------------------
 # 🛑 CE SCRIPT NE FAIT PAS
@@ -68,7 +71,7 @@
 #
 #   - Aucune notification en cas de succès
 #   - Notification mobile événementielle uniquement
-#     en cas d’échec de confirmation d’absence
+#     après trois essais sans confirmation
 #
 # ----------------------------------------------------------
 # 📊 Type :
@@ -85,73 +88,72 @@
 ecs_petite_maison_arret_absence:
   alias: "ECS - Petite Maison - Absence"
   sequence:
+    # 🥇 La dernière demande gagne : arrêt des essais du script contraire.
+    - action: script.turn_off
+      target:
+        entity_id: script.ecs_petite_maison_mode_eco
 
     # ======================================================
     # 🔒 SECURISATION ETAT — suppression combinaison invalide
     # ======================================================
-    - choose:
-        - conditions: >
-            {{ state_attr('water_heater.petite_maison', 'away_mode') == true }}
-          sequence:
-            - service: water_heater.set_away_mode
-              target:
-                entity_id: water_heater.petite_maison
-              data:
-                away_mode: "off"
+    - if:
+        - condition: template
+          value_template: "{{ is_state_attr('water_heater.petite_maison', 'away_mode', 'on') }}"
+      then:
+        - action: water_heater.set_away_mode
+          continue_on_error: true
+          target:
+            entity_id: water_heater.petite_maison
+          data:
+            away_mode: "off"
+        # L'état publié suit l'ordre de quelques secondes : l'ancien `on`
+        # vaudrait sinon constat de l'absence qui va être reposée.
+        - wait_template: "{{ is_state_attr('water_heater.petite_maison', 'away_mode', 'off') }}"
+          timeout: "00:02:00"
+          continue_on_timeout: true
+
+    # 🔁 Trois essais au plus, jusqu'à constat sur le chauffe-eau lui-même.
+    # Un ordre en erreur, ou ignoré par un chauffe-eau absent, est rejoué.
+    - repeat:
+        sequence:
+          # ======================================================
+          # 🔽 MODE ABSENCE ROBUSTE (API Atlantic-compatible)
+          # ======================================================
+          - action: water_heater.set_operation_mode
+            continue_on_error: true
+            target:
+              entity_id: water_heater.petite_maison
+            data:
+              operation_mode: eco
+
+          - action: water_heater.set_away_mode
+            continue_on_error: true
+            target:
+              entity_id: water_heater.petite_maison
+            data:
+              away_mode: "on"
+
+          # ======================================================
+          # ⏳ VERIFICATION LOCALE
+          # ======================================================
+          - wait_template: "{{ is_state_attr('water_heater.petite_maison', 'away_mode', 'on') }}"
+            timeout: "00:02:00"
+            continue_on_timeout: true
+        until: "{{ wait.completed or repeat.index >= 3 }}"
 
     # ======================================================
-    # 🔽 MODE ABSENCE ROBUSTE (API Atlantic-compatible)
+    # ❌ ECHEC après trois essais → notification mobile
     # ======================================================
-    - service: water_heater.set_operation_mode
-      target:
-        entity_id: water_heater.petite_maison
-      data:
-        operation_mode: eco
+    - if:
+        - condition: template
+          value_template: "{{ not is_state_attr('water_heater.petite_maison', 'away_mode', 'on') }}"
+      then:
+        - action: script.notification_envoyer
+          data:
+            cible: input_text.telephone_parent_1_notify
+            titre: "⚠️ ECS Petite Maison – Absence non confirmée"
+            message: >
+              Trois essais sans confirmation : le ballon chauffe peut-être encore.
+              Vérifier le chauffe-eau.
 
-    - service: water_heater.set_away_mode
-      target:
-        entity_id: water_heater.petite_maison
-      data:
-        away_mode: "on"
-
-    # ======================================================
-    # ⏳ VERIFICATION LOCALE
-    # ======================================================
-    - wait_template: >
-        {{
-          states('sensor.ecs_petite_maison_mode_fonctionnement_local') == 'eco'
-          and state_attr('water_heater.petite_maison', 'away_mode') == true
-        }}
-      timeout: "00:02:00"
-      continue_on_timeout: false
-
-    # ======================================================
-    # 🎯 CONFIRMATION / ECHEC
-    # ======================================================
-    - choose:
-
-        # ✅ Succès confirmé
-        - conditions: >
-            {{
-              states('sensor.ecs_petite_maison_mode_fonctionnement_local') == 'eco'
-              and state_attr('water_heater.petite_maison', 'away_mode') == true
-            }}
-          sequence:
-            []
-
-        # ❌ Échec sécurisé → notification mobile
-        - conditions: >
-            {{
-              states('sensor.ecs_petite_maison_mode_fonctionnement_local') != 'eco'
-              or state_attr('water_heater.petite_maison', 'away_mode') != true
-            }}
-          sequence:
-            - service: script.notification_envoyer
-              data:
-                cible: input_text.telephone_parent_1_notify
-                titre: "⚠️ ECS Petite Maison – Absence non confirmée"
-                message: >
-                  La mise en mode absence n’a pas pu être confirmée
-                  après 2 minutes.
-                  Aucun état invalide n’a été appliqué.
   mode: single

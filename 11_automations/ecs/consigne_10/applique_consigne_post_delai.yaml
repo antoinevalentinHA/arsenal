@@ -98,6 +98,15 @@
     # ======================================================
     # 🚨 Échec persistant après deux tentatives
     # ======================================================
+    # Corrélation libérée AVANT la notification : si l'envoi échoue, la
+    # séquence s'arrête, et un helper resté plein ferait refuser toute
+    # consigne ECS suivante.
+    - service: input_text.set_value
+      target:
+        entity_id: input_text.boiler_req_dhw_set_setpoint
+      data:
+        value: ""
+
     - service: script.notification_envoyer
       data:
         cible: input_text.telephone_parent_1_notify
@@ -106,9 +115,3 @@
           À {{ now().strftime('%H:%M') }}, après deux tentatives,
           la consigne ECS de sécurité n'a pas été confirmée à {{ retour_temp }} °C.
           Résultat ACK : {{ states('sensor.boiler_ack_dhw_set_setpoint_status') }}.
-
-    - service: input_text.set_value
-      target:
-        entity_id: input_text.boiler_req_dhw_set_setpoint
-      data:
-        value: ""

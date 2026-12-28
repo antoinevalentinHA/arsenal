@@ -71,6 +71,8 @@ Le watchdog est **strictement événementiel** et piloté par un diagnostic déd
 
 - déclenché sur le passage `off → on` de :
   - `binary_sensor.blocage_armement_incoherent`
+- déclenché aussi sur le passage de `input_boolean.systeme_stable` à `on`, si ce
+  diagnostic est alors `on` (voir § Résilience)
 - aucune dépendance directe aux entités sources
 - aucun polling
 - aucune boucle
@@ -79,9 +81,10 @@ Le watchdog est **strictement événementiel** et piloté par un diagnostic déd
 
 ## ⏱️ Stabilisation
 
-La stabilisation est portée par le déclencheur :
+Dans les deux cas, l'anomalie doit durer depuis 500 ms :
 
-- condition de persistance : 500 ms
+- passage `off → on` : persistance portée par le déclencheur
+- stabilisation du système : persistance portée par la condition
 
 Objectif :
 
@@ -150,9 +153,17 @@ Il ne fait que corriger une incohérence existante.
 
 Après redémarrage Home Assistant :
 
-- toute incohérence doit être détectée au prochain changement d'état
+- toute incohérence doit être détectée au prochain changement d'état, et au plus
+  tard au passage de `input_boolean.systeme_stable` à `on`
 - le watchdog doit restaurer un état cohérent
 - aucun état zombie ne doit subsister
+
+Cas visé : le timer de blocage arrive à échéance pendant l'arrêt. Son événement
+`timer.finished` n'est vu par aucune automatisation, et le diagnostic est `on`
+dès le démarrage, sans passage `off → on`.
+
+La levée ne commande aucun armement : la décision centrale est réévaluée, avec
+ses gardes habituelles (présence, mode, délai d'entrée).
 
 ---
 
@@ -190,6 +201,13 @@ Chaque déclenchement du watchdog doit :
 2. watchdog déclenché
 3. délai 500 ms
 4. timer → `cancel`
+
+### Cas échéance pendant un arrêt
+
+1. blocage `on` + timer actif
+2. arrêt de Home Assistant au-delà de l'échéance
+3. au démarrage : blocage `on` + timer `idle`, aucune correction avant `systeme_stable`
+4. `systeme_stable` → `on` : blocage → `off`, une notification
 
 ### Cas instabilité système
 
