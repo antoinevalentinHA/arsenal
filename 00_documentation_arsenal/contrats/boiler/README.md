@@ -35,7 +35,7 @@
 | Fichier | Chemin | Version | Nature |
 |---------|--------|---------|--------|
 | `mqtt.md` | `outils_externes/boiler_pi/` | v0.4.3 | Contrat bridge MQTT — topics, payloads, pipeline ACK |
-| `socle_transactionnel.md` | `contrats/boiler/` | — | Contrat métier — socle transactionnel unifié |
+| `socle_transactionnel.md` | `contrats/boiler/` | — | Contrat métier — socle transactionnel unifié ; alerte « commande impossible » |
 | `mqtt_ack_ha.md` | `contrats/boiler/` | v1.2 | Contrat consommation ACK côté Home Assistant |
 | `consommation_ack.md` | `contrats/boiler/` | v1.2 | Contrat de consommation ACK — projections HA dérivées d'un ACK |
 | `script_executif.md` | `contrats/boiler/` | v1.1 | Contrat script exécutif transactionnel |

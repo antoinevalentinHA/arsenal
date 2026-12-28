@@ -14,6 +14,9 @@
 #     - Durée pilotée par :
 #         input_number.deshumidificateur_delai_min_redemarrage
 #     - Consommé par les automatisations de démarrage
+#     - Restauré après un redémarrage de Home Assistant
+#       (si l'échéance tombe pendant l'arrêt, la convergence au
+#       démarrage reprend la décision : 10060000000012)
 #
 # 🔗 DÉPENDANCES
 #
@@ -41,3 +44,4 @@
 
 deshumidificateur_blocage_redemarrage:
   name: "Deshumidificateur - Blocage redemarrage"
+  restore: true

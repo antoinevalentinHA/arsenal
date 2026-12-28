@@ -13,6 +13,11 @@
 #   - Aucune décision
 #   - Aucune logique thermique
 #   - Action unique : script.clim_execution
+#
+# 🔁 Reprise après une garde :
+#   L'incohérence ne produit qu'un front. S'il tombe pendant une
+#   garde fausse (panne secteur, démarrage), il est perdu. La levée
+#   de chaque garde relit donc l'incohérence courante.
 # ==========================================================
 
 - id: "10030000000106"
@@ -25,14 +30,44 @@
       entity_id: binary_sensor.clim_incoherence_decision_reel
       to: "on"
 
+    # Les deux déclencheurs suivants attendent 2 min : après un redémarrage,
+    # la réconciliation d'admissibilité révise d'abord la décision restaurée.
+
+    # Fin de l'épisode secteur : l'unité a pu revenir avant la clôture. Si le
+    # courant est revenu pendant l'arrêt, l'épisode se clôt dès la stabilité.
+    - platform: state
+      entity_id: binary_sensor.panne_secteur_en_cours
+      from: "on"
+      to: "off"
+      for: "00:02:00"
+      id: fin_panne
+
+    # Démarrage : une incohérence restaurée à `on` ne produit pas de front.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      for: "00:02:00"
+
   condition:
+    - condition: state
+      entity_id: binary_sensor.clim_incoherence_decision_reel
+      state: "on"
+
+    # En fin de panne, un échec latché revient au réarmement
+    # (10030000000111). Lui seul rend le budget de reprise, et il ignore les
+    # microcoupures : partir ici ajouterait une commande à chacune d'elles.
+    - condition: template
+      value_template: >
+        {{ trigger.id != 'fin_panne'
+           or is_state('input_boolean.clim_execution_echec', 'off') }}
+
     - condition: state
       entity_id: input_boolean.systeme_stable
       state: "on"
 
     # L'AC (non secourue) devient indisponible pendant une coupure : l'incohérence
     # décision/réel est un KO ATTENDU, pas un dysfonctionnement. Piloter un AC
-    # éteint est futile. Reporté en sortie de panne (cohérence rétablie au retour).
+    # éteint est futile. Reporté en sortie de panne (déclencheur `fin_panne`).
     - condition: state
       entity_id: binary_sensor.panne_secteur_en_cours
       state: "off"
