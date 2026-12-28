@@ -104,14 +104,19 @@ elle ne reprend donc pas un **arrêt** en attente au moment du redémarrage. Un 
 l'application même après un échec déjà qualifié : le plafond de deux corrections vaut pour **chaque**
 démarrage.
 
-**Retour de disponibilité (v1.1).** Une décision prise pendant que le SwitchBot est absent n'émet aucune
-commande. Au retour du SwitchBot ou de la mesure, tenu 2 min, une convergence relit la situation : en
-automatique, la décision est **réévaluée** par le producteur, durées minimales de marche et d'arrêt
-comprises ; en manuel, la consigne fait foi, même si l'appareil a été arrêté à son propre bouton. Elle
-n'agit que si le SwitchBot **et** la mesure sont disponibles, si aucune transaction n'est en cours, si un
-écart est constaté (ou si un besoin tenu 5 min n'a reçu aucune décision) et si aucun échec n'est déjà
+**Retour de disponibilité (v1.1), régime automatique seulement.** Une décision prise pendant que le
+SwitchBot est absent n'émet aucune commande. Au retour du SwitchBot ou de la mesure, tenu 2 min, une
+convergence **réévalue** la décision par le producteur, durées minimales de marche et d'arrêt comprises.
+Elle n'agit que si le SwitchBot **et** la mesure sont disponibles, si aucune transaction n'est en cours, si
+un écart est constaté (ou si un besoin tenu 5 min n'a reçu aucune décision) et si aucun échec n'est déjà
 qualifié sur la même cible, même ancien. Elle ne rejoue aucune commande passée. **Un clignotement de
 disponibilité ne rend jamais un budget de corrections.**
+
+**Régime manuel : aucune reprise au retour (v1.1).** Rien ne distingue une consigne non appliquée d'un
+appareil arrêté ou lancé à son propre bouton, et ce geste prime. **Une consigne donnée pendant que le
+SwitchBot ou la mesure est absent peut donc rester sans effet**, comme celle qu'une coupure de courant a
+interrompue ou qu'un redémarrage n'a pas pu appliquer. Pour l'appliquer : choisir l'autre état, puis de
+nouveau l'état voulu. Le redémarrage suivant l'applique aussi, si les deux sont alors présents.
 
 **Mesure absente (v1.1).** La convergence n'agit jamais sans mesure lisible, au démarrage comme au retour.
 Cette garde ne couvre qu'elle : sans mesure, l'état réel vaut `off` (repli retenu, C34 vague 1, § 10.5), et

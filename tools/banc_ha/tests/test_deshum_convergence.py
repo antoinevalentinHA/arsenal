@@ -207,17 +207,52 @@ async def test_decision_prise_sans_switchbot(banc, decision):
     assert appareil.commandes == [decision]
 
 
-async def test_consigne_manuelle_prise_sans_switchbot(banc):
-    """En régime manuel, la consigne fait foi, quel que soit le besoin calculé."""
-    b, appareil = await _monter(banc)
-    await _choisir(b, "consigne_manuelle", "off")
+async def _manuel(b, consigne):
+    await _choisir(b, "consigne_manuelle", consigne)
     await _choisir(b, "titulaire_autorite", "manuel")
-    await appareil.changer(bot=False)
-    await _choisir(b, "consigne_manuelle", "on")
     await b.avancer(minutes=10)
-    await appareil.changer(bot=True)
-    await b.avancer(minutes=3)
-    assert (appareil.marche, appareil.commandes) == (True, ["on"])
+
+
+@pytest.mark.parametrize("absents", [("bot",), ("prise",), ("bot", "prise")])
+@pytest.mark.parametrize("consigne", ["on", "off"])
+async def test_manuel_geste_au_bouton_respecte(banc, consigne, absents):
+    """Consigne appliquée, puis geste au bouton de l'appareil : aucun clignotement ne le défait."""
+    b, appareil = await _monter(banc, marche=consigne == "on")
+    await _manuel(b, consigne)
+    await appareil.changer(marche=consigne == "off")
+    await b.avancer(minutes=30)
+    for _ in range(3):
+        await appareil.changer(**dict.fromkeys(absents, False))
+        await b.avancer(minutes=1)
+        await appareil.changer(**dict.fromkeys(absents, True))
+        await b.avancer(minutes=5)
+    assert (appareil.marche, appareil.commandes) == (consigne == "off", [])
+
+
+@pytest.mark.parametrize("cas", ["bot", "prise", "redemarrage", "coupure"])
+async def test_manuel_aucune_reprise_au_retour(banc, cas):
+    """Limite assumée : une consigne sans effet pendant l'absence attend un nouveau choix."""
+    vers = "off" if cas == "prise" else "on"
+    autre = "off" if vers == "on" else "on"
+    b, appareil = await _monter(banc, marche=cas in ("prise", "coupure"))
+    if cas == "coupure":
+        await _manuel(b, "on")
+        await appareil.changer(marche=False, bot=False, prise=False)
+    else:
+        await _manuel(b, autre)
+        await appareil.changer(**{"prise" if cas == "prise" else "bot": False})
+        await _choisir(b, "consigne_manuelle", vers)
+    await b.avancer(minutes=5)
+    if cas == "redemarrage":
+        await _redemarrer(b, appareil, "off")
+        await b.avancer(minutes=20)
+    await appareil.changer(bot=True, prise=True)
+    await b.avancer(hours=1)
+    assert (appareil.marche, appareil.commandes) == (vers == "off", [])
+    for choix in (autre, vers):
+        await _choisir(b, "consigne_manuelle", choix)
+        await b.avancer(minutes=1)
+    assert (appareil.marche, appareil.commandes) == (vers == "on", [vers])
 
 
 async def test_switchbot_revenu_avant_la_mesure(banc):

@@ -39,8 +39,9 @@
 #            D ∉ {on,off}  → abstention (etat_commande indisponible) ;
 #            D != avant    → le changement d'état portera l'impulsion (trigger A) ;
 #            D == avant     → aucun changement → émettre `application_requise` (B).
-#     3. titulaire MANUEL : aucune convergence auto ; la consigne restaurée est
-#        l'exécutoire → émettre `application_requise` (impulsion unique).
+#     3. titulaire MANUEL, au démarrage seulement : aucune convergence auto ;
+#        la consigne restaurée est l'exécutoire → émettre `application_requise`
+#        (impulsion unique). Au retour de disponibilité : aucune action.
 #
 #     Une valeur `decision_auto` restaurée n'est JAMAIS appliquée avant d'avoir
 #     été republiée/qualifiée ici (§4, INV-AUT-6).
@@ -89,15 +90,21 @@
         - condition: trigger
           id: demarrage
 
-        # Retour de disponibilité : commande présente, aucune transaction en
-        # cours (son verdict n'est écrit qu'après 2 min). Un retour pendant les
-        # 5 min du démarrage est laissé au déclencheur ci-dessus.
+        # Retour de disponibilité, en régime AUTOMATIQUE seulement : en manuel,
+        # rien ne distingue une consigne non appliquée d'un geste au bouton de
+        # l'appareil, qui doit être respecté. Commande présente, aucune
+        # transaction en cours (son verdict n'est écrit qu'après 2 min). Un
+        # retour pendant les 5 min du démarrage est laissé au déclencheur
+        # ci-dessus.
         - condition: and
           conditions:
             - condition: state
               entity_id: input_boolean.systeme_stable
               state: "on"
               for: "00:05:00"
+            - condition: state
+              entity_id: input_select.deshumidificateur_titulaire_autorite
+              state: automatique
             - condition: template
               value_template: >
                 {{ states('switch.deshumidificateur') not in ['unavailable', 'unknown']
@@ -118,9 +125,6 @@
                 # l'activation ordinaire (besoin tenu 5 min, gel échu).
                 - condition: and
                   conditions:
-                    - condition: state
-                      entity_id: input_select.deshumidificateur_titulaire_autorite
-                      state: automatique
                     - condition: state
                       entity_id: binary_sensor.deshumidificateur_cave_demarrage_recommande
                       state: "on"

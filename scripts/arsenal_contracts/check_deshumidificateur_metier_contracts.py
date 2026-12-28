@@ -300,6 +300,11 @@ def test_convergence_part_sur_des_fronts():
             f"Convergence : garde absente au retour de disponibilité : {sens}",
         )
 
+    assert_ok(
+        etat(gardes, "input_select.deshumidificateur_titulaire_autorite", "automatique"),
+        "Convergence : en manuel, un retour ne doit rien commander (geste au bouton respecté)",
+    )
+
     motifs = [m for c in choisir(gardes, "or") for m in sous(c)]
     besoin = [m for m in motifs if m.get("condition") == "and"]
     assert_ok(
@@ -311,8 +316,7 @@ def test_convergence_part_sur_des_fronts():
     )
     besoin = sous(besoin[0]) if besoin else []
     assert_ok(
-        etat(besoin, "input_select.deshumidificateur_titulaire_autorite", "automatique")
-        and etat(besoin, "binary_sensor.deshumidificateur_cave_demarrage_recommande", "on", "00:05:00")
+        etat(besoin, "binary_sensor.deshumidificateur_cave_demarrage_recommande", "on", "00:05:00")
         and etat(besoin, "timer.deshumidificateur_blocage_redemarrage", "idle")
         and re.search(
             r"is_state\('binary_sensor\.deshumidificateur_actif', 'off'\)\s+" + sans_echec("'on'"),
