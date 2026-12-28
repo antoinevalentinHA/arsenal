@@ -46,6 +46,8 @@ async def _campagne(banc, cas):
         automatisations=["10120000000022", "10120000000023", "10120000000024", "10120000000025"],
         scripts=["cycle_alimentation_box", "notification_envoyer"], etats=SOURCES_WAN)
     await _telephone(b, cas)
+    for ordre, etat in (("off", "off"), ("on", "on")):  # la prise obéit et le publie
+        b.simuler(f"switch.turn_{ordre}", lambda _appel, etat=etat: b.etat("switch.prise_box", etat))
     await b.poser(WAN, "off")
     return b
 

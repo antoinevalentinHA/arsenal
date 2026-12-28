@@ -34,6 +34,8 @@ Il ne couvre pas :
   la prise a changé d'état : un ordre de coupure perdu n'est pas un cycle.
   L'automation de cadence le refait alors une fois, et le compte dans tous
   les cas : une prise sourde ne relance pas la box sans fin.
+  Ce second ordre vient de l'échéance de la campagne, jamais du retour
+  de Zigbee2MQTT (R-Z2M-9 inchangée).
 - Les cycles suivants sont comptabilisés par l'automation de cadence.
 - La valeur du compteur reflète le nombre exact de cycles exécutés
   depuis l'ouverture de la campagne.
