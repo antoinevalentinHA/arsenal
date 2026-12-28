@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — DÉSHUMIDIFICATEUR CAVE
 ## Autorité de domaine — régimes automatique et manuel
 
-**Version contrat :** v1.0
+**Version contrat :** v1.2
 
 | Champ | Valeur |
 |---|---|
@@ -95,7 +95,39 @@ jusqu'à restitution explicite**. **Aucune expiration** dans ce contrat : l'expi
 
 **Redémarrage.** Déterministe, conforme au titulaire restauré, **sans reprise silencieuse** ; après le
 gate de stabilité, application **unique** de la décision exécutoire du titulaire restauré (convergence
-boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`.
+boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`. La convergence attend **5 min après** ce
+gate (v1.1), durée de stabilité déjà exigée du besoin ([`deshumidificateur.md`](deshumidificateur.md),
+§ Activation différée) : un besoin restauré puis démenti par la première mesure ne lance aucun cycle.
+
+**Réévaluation au démarrage (v1.2, décision du propriétaire du 2026-12-28).** En automatique, la
+convergence au démarrage **réévalue** la décision, durées minimales de marche et d'arrêt comprises, comme au
+retour de disponibilité : elle reprend une marche comme un **arrêt** en attente. Elle ne recopie plus l'état
+réel, qui laissait tourner sans fin un appareil dont le besoin avait disparu juste avant ou pendant l'arrêt de
+Home Assistant. Ce n'est pas une reprise silencieuse : l'autorité ne change pas de titulaire. Un redémarrage relance
+l'application même après un échec déjà qualifié : le plafond de deux corrections vaut pour **chaque**
+démarrage.
+
+**Retour de disponibilité (v1.1), régime automatique seulement.** Une décision prise pendant que le
+SwitchBot est absent n'émet aucune commande. Au retour du SwitchBot ou de la mesure, tenu 2 min, une
+convergence **réévalue** la décision par le producteur, durées minimales de marche et d'arrêt comprises.
+Elle n'agit que si le SwitchBot **et** la mesure sont disponibles, si aucune transaction n'est en cours, si
+un écart est constaté (ou si un besoin tenu 5 min n'a reçu aucune décision) et si aucun échec n'est déjà
+qualifié sur la même cible, même ancien. Elle ne rejoue aucune commande passée. **Un clignotement de
+disponibilité ne rend jamais un budget de corrections.**
+
+**Régime manuel : aucune reprise au retour (v1.1).** Rien ne distingue une consigne non appliquée d'un
+appareil arrêté ou lancé à son propre bouton, et ce geste prime. **Une consigne donnée pendant que le
+SwitchBot ou la mesure est absent peut donc rester sans effet**, comme celle qu'une coupure de courant a
+interrompue ou qu'un redémarrage n'a pas pu appliquer. Pour l'appliquer : choisir l'autre état, puis de
+nouveau l'état voulu. Le redémarrage suivant l'applique aussi, si les deux sont alors présents.
+
+**Mesure absente (v1.2, décision du propriétaire du 2026-12-28).** Sans mesure lisible, l'état réel vaut
+`off` (repli retenu, C34 vague 1, § 10.5) : une commande partirait à l'aveugle et épuiserait les deux
+corrections. Ni la convergence ni l'écrivain n'agissent donc sans elle, dans les deux régimes : aucune mise
+en marche, même manuelle, avant le retour de la prise. L'appareil reste utilisable à son propre bouton. Ce
+retour reprend la décision en automatique ; en manuel, la consigne est à donner de nouveau.
+**Limite :** ce refus n'écrit aucun verdict. `deshumidificateur_conformite_execution` garde donc le précédent,
+même si la prise est en panne et que la cave reste humide ; seule la mesure affichée `unavailable` le montre.
 
 ---
 
@@ -139,6 +171,12 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
   propre déclencheur) ;
 - sinon → réémission de la **valeur exécutoire courante** — **jamais** un payload historique.
 
+**Prise ou SwitchBot absent au moment du retry (v1.2).** L'écrivain n'émettrait rien et n'écrirait aucun
+verdict : la correction n'est pas consommée. En automatique, le retry **attend** que les deux soient revenus
+depuis 2 min, puis fait réévaluer la décision par le producteur (§4) et n'agit que si elle tient toujours. En
+manuel, il s'abstient : la consigne est à donner de nouveau (§4). Dans les deux cas, il ne se relance pas
+lui-même.
+
 **Invariant : aucune réémission d'une commande devenue non souveraine.**
 
 ---
@@ -152,6 +190,10 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
 - L'**automation d'application** est le **consommateur exécutoire unique** de la décision exécutoire et
   l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). `reconciliation_demarrage`
   est **absorbée** par la convergence boot de l'application.
+- La **convergence** (démarrage et retour de disponibilité, §4) n'appelle pas l'écrivain : elle fait
+  réévaluer la décision par le producteur, puis signale l'application.
+- L'écrivain **conclut toujours** par le guard, y compris quand l'émission lève une erreur (v1.1). Sans
+  verdict, l'échec resterait invisible et ne compterait pas dans les deux corrections.
 
 ---
 
@@ -203,7 +245,11 @@ L'invariant I1 « aucun appel direct à `switch.deshumidificateur` » est **migr
     (`mode: queued` sans perte, relecture live, abstention si invalide/conforme ; impulsion unique
     état-OU-événement) ;
   - **convergence au démarrage** `deshumidificateur_convergence_boot` + primitive `converger_auto`
-    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4) ;
+    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4). Elle part au
+    **passage** de `input_boolean.systeme_stable` à `on`, tenu 5 min : cette entité étant restaurée à `on`,
+    une attente lancée au démarrage passerait aussitôt. Elle part aussi 2 min après le retour de
+    `switch.deshumidificateur` ou de `sensor.prise_deshumidificateur_power` (la prise peut d'abord
+    republier sa dernière valeur) ;
   - **retry souverain** `retry_on`/`retry_off` (§7) ;
   - **garde CI** `R-CALL-DESHUM` : numerus clausus {application, retry_on, retry_off} + anti-routage
     switchbot (§2/§9).

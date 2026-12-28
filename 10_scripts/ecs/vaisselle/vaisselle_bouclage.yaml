@@ -88,13 +88,16 @@ lancer_vaisselle_et_bouclage:
       default:
         - action: script.ecs_vaisselle_lancer_via_bouton
 
-        - action: script.notification_envoyer
+        - action: script.turn_on
+          target:
+            entity_id: script.notification_envoyer
           data:
-            cible: input_text.telephone_parent_1_notify
-            titre: "🍽 ECS – Vaisselle en cours"
-            message: >
-              Cycle ECS (mode vaisselle) lancé à {{ now().strftime('%H:%M') }}.
-              Le bouclage sera effectué après la fin du cycle.
+            variables:
+              cible: input_text.telephone_parent_1_notify
+              titre: "🍽 ECS – Vaisselle en cours"
+              message: >
+                Cycle ECS (mode vaisselle) lancé à {{ now().strftime('%H:%M') }}.
+                Le bouclage sera effectué après la fin du cycle.
 
     # ======================================================
     # 2️⃣ Attente de fin de cycle ECS (moteur unifié)

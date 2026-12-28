@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — CLIMATISATION
 ## 08 — Sécurité — Guards & Watchdog
 
-**Version contrat :** v1.6
+**Version contrat :** v1.7
 
 ---
 
@@ -237,6 +237,31 @@ décision canonique et l'état réel, en ré-appliquant la décision canonique.
 (id `10030000000106`). L'automation est déclenchée par le passage à `on` de
 `binary_sensor.clim_incoherence_decision_reel` (incohérence persistante
 ≥ 60 s) et relance `script.clim_execution` sans modifier `clim_target_mode`.
+
+**Reprise à la levée des gardes (v1.7).** Le Watchdog s'abstient avant la stabilité
+du système et pendant un épisode de panne secteur. Un front d'incohérence tombé
+pendant cette abstention est perdu, alors que l'écart demeure. Le Watchdog relit
+donc l'incohérence **courante** :
+
+- **2 min après la fin de l'épisode** (`binary_sensor.panne_secteur_en_cours`,
+  `on` → `off`) ;
+- **2 min après** le passage de `input_boolean.systeme_stable` à `on`.
+
+Ce délai laisse la réconciliation d'admissibilité réviser la décision restaurée : la
+réappliquer aussitôt pourrait démarrer l'unité pour l'arrêter quelques secondes plus
+tard. Il vaut aussi pour la fin de l'épisode : si le courant est revenu pendant un
+arrêt de Home Assistant, l'épisode se clôt dès la stabilité. Il ne retient pas le front
+d'incohérence lui-même : une décision révisée 15 s ou plus après la stabilité peut encore
+provoquer un démarrage inutile.
+
+Sans incohérence, il ne fait rien. En fin d'épisode, si un échec d'exécution est
+latché, il laisse la main au **réarmement après récupération**
+([`08_execution.md`](08_execution.md)), seul à rendre le budget de reprise et à ignorer
+les microcoupures. Après un redémarrage, les deux peuvent se croiser : le compteur relu
+à la conclusion du script garantit que le budget rendu n'est pas perdu.
+
+Cette reprise suppose un écart **constaté**. Elle ne couvre pas un état rapporté
+faussement `off`, que rien ne contredit : ce cas reste suivi par le chantier C30.
 
 ---
 

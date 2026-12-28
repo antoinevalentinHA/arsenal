@@ -44,12 +44,9 @@
 #     4. `measurements[<rôle>].fresh` vaut VRAI
 #        → fraîcheur de la grandeur commandée
 #
-#   Pourquoi `online` ne suffit pas : l'écrivain souverain N'IMPLÉMENTE
-#   AUCUNE POLITIQUE DE RECONNEXION. Après une déconnexion inattendue, le
-#   testament fait passer le retenu à `offline` ; si la bibliothèque se
-#   reconnecte seule, le composant ne le voit pas, et le retenu RESTE
-#   `offline` alors que le service est vivant. Une garde fondée sur ce seul
-#   signal produirait un refus DURABLE sur un système disponible.
+#   Pourquoi `online` ne suffit pas : il atteste que l'écrivain souverain
+#   est connecté au courtier MQTT, et rien d'autre. Il vaut encore
+#   `online` quand la chaudière n'est plus lue.
 #
 #   La condition 4 est INDIVIDUELLE, et c'est délibéré : une chaîne saine
 #   n'autorise pas à commander un rôle dont la mesure est périmée.
