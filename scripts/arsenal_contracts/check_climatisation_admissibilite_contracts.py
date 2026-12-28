@@ -1671,9 +1671,9 @@ def ecarts_transit(automation):
 
     from jinja2 import Environment
 
-    def rendu(gabarit, script="off", minuterie="idle", avant="cool", apres="heat", **variables):
+    def rendu(gabarit, script="off", echec="off", avant="cool", apres="heat", **variables):
         """Valeur d'un gabarit pour un état du monde et un changement de décision."""
-        etats = {"script.clim_execution": script, "timer.clim_retry": minuterie}
+        etats = {"script.clim_execution": script, "input_boolean.clim_execution_echec": echec}
         texte = Environment().from_string(str(gabarit)).render(
             **variables,
             is_state=lambda e, v: etats.get(e, "?") == v,
@@ -1712,7 +1712,7 @@ def ecarts_transit(automation):
     if not accepte(apres="cool"):
         ecarts.append("hors exécution, un changement d'attribut n'est plus relayé")
     if accepte(script="on", apres="cool"):
-        ecarts.append("un changement d'attribut pendant une exécution est relayé")
+        ecarts.append("un changement d'attribut pendant une exécution en entraîne une seconde")
 
     if (
         len(actions) != 4
@@ -1722,19 +1722,19 @@ def ecarts_transit(automation):
     ):
         ecarts.append(
             "action attendue : noter si une exécution est en cours, attendre sa fin, "
-            "céder à une reprise armée, relancer"
+            "s'arrêter si elle a échoué, relancer"
         )
         return ecarts
     en_cours, garde = actions[0]["variables"]["en_cours"], actions[2].get("value_template")
     attente, relance = actions[1], actions[3]
     if not rendu(en_cours, script="on") or rendu(en_cours):
         ecarts.append("`en_cours` doit dire si script.clim_execution s'exécute")
-    if rendu(garde, en_cours=True, minuterie="active"):
-        ecarts.append("la relance devance la reprise armée par l'exécution qui a échoué")
-    if not (rendu(garde, en_cours=True) and rendu(garde, en_cours=True, minuterie="?")):
-        ecarts.append("sans reprise armée, la décision changée pendant l'exécution est perdue")
-    if not rendu(garde, en_cours=False, minuterie="active"):
-        ecarts.append("hors exécution, la décision doit être appliquée sans attendre la reprise")
+    if rendu(garde, en_cours=True, echec="on"):
+        ecarts.append("relance après une exécution qui a échoué : retry immédiat interdit")
+    if not rendu(garde, en_cours=True):
+        ecarts.append("la décision changée pendant une exécution réussie est perdue")
+    if not rendu(garde, en_cours=False, echec="on"):
+        ecarts.append("hors exécution, un échec passé ne doit pas bloquer la décision")
     if rendu(attente["wait_template"], script="on") or not rendu(attente["wait_template"]):
         ecarts.append("l'attente ne porte pas sur la fin de script.clim_execution")
     borne = re.fullmatch(r"(\d+):(\d+):(\d+)", str(attente.get("timeout", "")))
@@ -1752,7 +1752,7 @@ def test_transit_pendant_execution():
     """
     Contrat 08 (§ Décision changée pendant une exécution) : le script ignore un
     appel reçu pendant qu'il s'exécute. Le transit attend sa fin, puis le relance,
-    sauf si une reprise est déjà armée : elle relira la décision.
+    sauf si elle a échoué : ce serait un retry immédiat.
     """
     import yaml
 

@@ -53,10 +53,9 @@
       entity_id: input_boolean.systeme_stable
       state: "on"
 
-    # Le déclencheur part aussi sur un changement d'attribut (icône, mode
-    # théorique). Pendant une exécution, il n'apporte aucune décision nouvelle :
-    # l'écouter ajouterait une commande après la dernière tentative, face à une
-    # unité qui refuse.
+    # Chaque changement de décision est suivi d'un changement d'attribut (l'icône
+    # suit l'état). Relayé pendant l'exécution, il en entraînerait une seconde,
+    # inutile, qui retarderait la décision suivante.
     - condition: template
       value_template: >
         {{ is_state('script.clim_execution', 'off')
@@ -69,9 +68,9 @@
   # la demande, et la nouvelle décision serait perdue. On attend donc sa fin.
   # Il relit alors la décision courante : la dernière l'emporte.
   #
-  # Si cette exécution a échoué, elle a armé `timer.clim_retry` avant de finir.
-  # La reprise relira elle aussi la décision. La devancer épuiserait en une
-  # minute un budget prévu pour deux minutes et demie.
+  # Si cette exécution a échoué, on ne relance rien : ce serait un retry
+  # immédiat. Le script a marqué l'échec avant de finir ; les reprises différées
+  # reliront elles aussi la décision.
   # ======================================================
   action:
     - variables:
@@ -82,7 +81,7 @@
 
     - condition: template
       value_template: >
-        {{ not en_cours or not is_state('timer.clim_retry', 'active') }}
+        {{ not en_cours or is_state('input_boolean.clim_execution_echec', 'off') }}
 
     - service: script.turn_on
       target:

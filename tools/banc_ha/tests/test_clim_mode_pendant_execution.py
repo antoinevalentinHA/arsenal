@@ -143,49 +143,94 @@ async def test_rechargement_des_modeles_pendant_une_execution(banc):
     assert _bilan(b, unite) == ("heat", "off", "off", "0")
 
 
-@pytest.mark.parametrize("obeit", [True, False])
-async def test_geste_pendant_la_derniere_tentative(banc, obeit):
-    """Plus aucune reprise n'est armée : seul le relais peut appliquer la décision."""
+async def test_echec_ancien_puis_execution_reussie(banc):
+    """L'échec resté marqué est levé par l'exécution réussie avant sa fin : le relais agit."""
     b, unite = await _monter(banc)
     unite.refuse = True
     await _manuel(b, "cool")
-    await b.avancer(seconds=165)
-    assert (b.lire(SCRIPT), unite.commandes()) == ("on", ["cool"] * 3)
-    unite.refuse = not obeit
+    await b.avancer(hours=1)
+    unite.refuse = False
     await _manuel(b, "heat")
-    await b.avancer(hours=24)
-    assert unite.commandes() == ["cool"] * 3 + ["heat"], "une seule commande de plus"
-    assert (unite.mode, b.lire(ECHEC)) == (("heat", "off") if obeit else ("off", "on"))
+    await b.avancer(seconds=5)
+    assert (b.lire(SCRIPT), b.lire(ECHEC), b.lire(COMPTEUR)) == ("on", "on", "3")
+    await _manuel(b, "dry")
+    await b.avancer(hours=6)
+    assert _bilan(b, unite) == ("dry", "off", "off", "0")
+    assert unite.commandes()[-2:] == ["heat", "dry"]
 
 
 # -- ce qui ne change pas ------------------------------------------------------
+
+async def _changer(b, forme):
+    """Changement de décision pendant une exécution, sous trois formes."""
+    assert b.lire(SCRIPT) == "on"
+    if forme == "modeles":
+        await b.recharger("template")
+        return
+    await _manuel(b, "heat")
+    if forme == "aller_retour":
+        await b.avancer(seconds=2)
+        await _manuel(b, "cool")
+
+
+def _instants(unite, depart):
+    return [(i - depart).total_seconds() for i in unite.instants]
+
 
 @pytest.mark.parametrize("duree", [50, 90, 150])
 @pytest.mark.parametrize("forme", ["geste", "aller_retour", "modeles"])
 async def test_refus_passager(banc, forme, duree):
     """L'unité refuse `duree` secondes, puis obéit. La décision a changé dès 11 s.
 
-    La reprise armée l'applique à son heure : aucune tentative n'est avancée.
+    La reprise différée l'applique à son heure : aucune tentative n'est avancée.
     """
     b, unite = await _monter(banc)
     unite.refuse, depart = True, b.maintenant
     await _manuel(b, "cool")
     await b.avancer(seconds=11)
-    assert b.lire(SCRIPT) == "on"
-    if forme == "modeles":
-        await b.recharger("template")
-    else:
-        await _manuel(b, "heat")
-    if forme == "aller_retour":
-        await b.avancer(seconds=2)
-        await _manuel(b, "cool")
+    await _changer(b, forme)
     await b.avancer(seconds=duree - (b.maintenant - depart).total_seconds())
     unite.refuse = False
     await b.avancer(hours=6)
     attendu = "heat" if forme == "geste" else "cool"
     assert _bilan(b, unite) == (attendu, "off", "off", "0")
-    instants = [(i - depart).total_seconds() for i in unite.instants]
-    assert instants == pytest.approx(TENTATIVES[:2 if duree == 50 else 3], abs=2)
+    assert _instants(unite, depart) == pytest.approx(TENTATIVES[:2 if duree == 50 else 3], abs=2)
+
+
+@pytest.mark.parametrize("pendant", [11, 58, 165])
+@pytest.mark.parametrize("forme", ["geste", "aller_retour", "modeles"])
+async def test_refus_durable_sans_retry_immediat(banc, forme, pendant):
+    """Un changement pendant l'une des trois tentatives n'en ajoute ni n'en avance aucune.
+
+    Pendant la dernière, la décision attend le changement suivant, l'échec marqué.
+    """
+    b, unite = await _monter(banc)
+    unite.refuse, depart = True, b.maintenant
+    await _manuel(b, "cool")
+    await b.avancer(seconds=pendant)
+    await _changer(b, forme)
+    await b.avancer(hours=24)
+    instants = _instants(unite, depart)
+    assert instants == pytest.approx(TENTATIVES, abs=2)
+    refusees = list(zip(instants, unite.commandes()))
+    assert all(t2 - t1 >= 30 for (t1, m1), (t2, m2) in zip(refusees, refusees[1:]) if m1 == m2)
+    assert b.lire(ECHEC) == "on"
+    unite.refuse = False
+    await _manuel(b, "dry")
+    await b.avancer(minutes=1)
+    assert (unite.mode, b.lire(ECHEC)) == ("dry", "off")
+
+
+async def test_geste_entre_deux_tentatives(banc):
+    """Aucune exécution en cours : le geste part aussitôt, l'échec marqué ne le retient pas."""
+    b, unite = await _monter(banc)
+    unite.refuse, depart = True, b.maintenant
+    await _manuel(b, "cool")
+    await b.avancer(seconds=40)
+    await _manuel(b, "heat")
+    await b.avancer(hours=24)
+    assert _instants(unite, depart)[:2] == pytest.approx([10, 40], abs=2)
+    assert (unite.commandes(), b.lire(ECHEC)) == (["cool", "heat", "heat"], "on")
 
 
 async def test_plusieurs_gestes_une_seule_relance(banc):
@@ -210,18 +255,6 @@ async def test_arret_demande_pendant_une_execution(banc, secondes):
     assert unite.mode == "off"
     await b.avancer(hours=1)
     assert (_bilan(b, unite), unite.commandes()) == (("off", "off", "off", "0"), ["cool"])
-
-
-@pytest.mark.parametrize("secondes", [5, 20, 40])
-async def test_refus_durable_reste_borne(banc, secondes):
-    """Avec un geste en cours de série : trois commandes en tout, puis l'échec reste marqué."""
-    b, unite = await _monter(banc)
-    unite.refuse = True
-    await _manuel(b, "cool")
-    await b.avancer(seconds=secondes)
-    await _manuel(b, "heat")
-    await b.avancer(hours=24)
-    assert (len(unite.commandes()), b.lire(ECHEC), b.lire(COMPTEUR)) == (3, "on", "3")
 
 
 async def test_attribut_seul_pendant_une_execution(banc):
@@ -251,10 +284,12 @@ async def test_attribut_seul_face_a_un_refus(banc):
     assert unite.commandes() == ["cool"] * 3
 
 
-async def test_hors_execution_application_immediate(banc):
+@pytest.mark.parametrize("secondes", [30, 300])
+async def test_hors_execution_application_immediate(banc, secondes):
+    """Une décision donne une seule exécution : 30 s après, rien ne retarde la suivante."""
     b, unite = await _monter(banc)
     await _manuel(b, "cool")
-    await b.avancer(minutes=5)
+    await b.avancer(seconds=secondes)
     await _manuel(b, "heat")
     await b.avancer(seconds=1)
     assert unite.mode == "heat"
