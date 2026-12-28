@@ -584,7 +584,8 @@ Checkers existants à exécuter et garder verts :
   validé en L4 ; chemin d'erreur non établi (réserve opportuniste). D7 et le reste de l'architecture cible restent soumis au
   GO des Lots 1 et 2.
 - **Réparation du retry existant (2026-12-28, §14)** : trois modifications acceptées par le
-  propriétaire. Correctif livré, non déployé. Les Lots 1 et 2 restent soumis à son accord.
+  propriétaire. Correctif déployé et chargé le 2026-12-28, non constaté en conditions
+  réelles. Les Lots 1 et 2 restent soumis à son accord.
 - **Hors périmètre, signalé** :
   - AR-4 et AR-5 ;
   - la durée maximale des cycles face au watchdog : **instruite au §12.4** (EX-D1).

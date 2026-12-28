@@ -454,15 +454,15 @@ Outil : `tools/autonomie/bilan_autonomie.py` (#935, [mode d'emploi](../../../../
 
 | Mesure | Où la lire dans le JSON | Avant | Après |
 |---|---|---|---|
-| Durée couverte (jours) | `base.jours_couverts` | | |
-| Incidents détectés | `synthese.episodes` + `synthese.pannes_franches_sans_tentative` | | |
-| Remédiations entreprises | somme de `chaines.*.tentatives.total` ; `campagnes.*.essais` ; `transactions.*.declenchees` | | |
-| Rétablissements constatés | somme de `retour_dans_la_fenetre_d_action` et `retour_hors_fenetre` | | |
-| Faux rétablissements | `synthese.clotures_a_tort` (et `clotures_non_mesurables`) | | |
-| Reprises perdues | `synthese.inhibes_sans_reprise` (et `inhibes_indetermines`) | | |
-| Blocages | `synthese.bloques` (dont `bloques_en_silence`) | | |
-| Récidives | somme de `recidives_24h` | | |
-| Interventions humaines | `interventions.total`, par nature ; somme de `remise_a_zero_manuelle` | | |
+| Durée couverte (jours) | `base.jours_couverts` | 30,7 | |
+| Incidents détectés | `synthese.episodes` + `synthese.pannes_franches_sans_tentative` | 55 (55 + 0) | |
+| Remédiations entreprises | somme de `chaines.*.tentatives.total` ; `campagnes.*.essais` ; `transactions.*.declenchees` | 56 (54 + 2 + 0) | |
+| Rétablissements constatés | somme de `retour_dans_la_fenetre_d_action` et `retour_hors_fenetre` | 55 (55 + 0) | |
+| Faux rétablissements | `synthese.clotures_a_tort` (et `clotures_non_mesurables`) | 0 (9 non mesurables) | |
+| Reprises perdues | `synthese.inhibes_sans_reprise` (et `inhibes_indetermines`) | 0 (1 indéterminée) | |
+| Blocages | `synthese.bloques` (dont `bloques_en_silence`) | 0 (0) | |
+| Récidives | somme de `recidives_24h` | 31 | |
+| Interventions humaines | `interventions.total`, par nature ; somme de `remise_a_zero_manuelle` | 0 ; 0 | |
 
 **Comment lire.**
 
@@ -502,15 +502,28 @@ Le détail est dans chaque PR ; les décisions sont au §4 du rapport de campagn
 
 | Lot | Point de retour | Clone au commit (état 2) | Chargé le, preuve (état 3) | Contrôle après | Constaté en réel (état 4) |
 |---|---|---|---|---|---|
-| 0 | | | | | |
-| A | | | | | |
-| B | | | | | |
-| C | | | | | |
-| D | | | | | |
-| E | | | | | |
+| 0 | sans objet | `94635b0b`, déjà présent | déjà chargé ; 15 automatisations et 2 scripts identiques aux fichiers | sans objet | non relevé |
+| A | `94635b0b` | `5c8ec068` | 2026-12-28 ; 5 blocs sur 5 identiques, modèles rechargés | `CONFORME` | non constaté |
+| B | `5c8ec068` | `b9144533` | 2026-12-28 ; 8 blocs sur 8 identiques | `CONFORME` | non constaté |
+| C | `b9144533` | `684f15c5` | 2026-12-28 ; 8 blocs sur 8 identiques | `CONFORME` | non constaté |
+| D | `684f15c5` | `7ac81a4d` | 2026-12-28 ; 17 blocs sur 17 identiques, minuterie restaurable | `CONFORME` | non constaté |
+| E | `7ac81a4d` | `1a1063dd` | 2026-12-28 ; 9 blocs sur 9 identiques, modèles rechargés | `CONFORME` | non constaté |
 
-Reliquats levés (§3.4) : —
-Écarts et décisions : —
+Commit final dans le clone : `7f231306` (textes seuls après le lot E). Vérification globale sur ce commit : 47 blocs chargés sur 47 identiques aux fichiers, cinq contrôles après `CONFORME`, configuration valide.
+
+**Reliquats levés (§3.4)** : aucun ; il n'y en avait pas. Aucun redémarrage de Home Assistant.
+
+**Écarts et décisions**
+
+- **Cinq lots le même jour.** Le propriétaire a levé l'écart d'une nuit (§2) et le suivi d'un quart d'heure (§4.3) : ils servaient à attribuer un changement à un lot, aucun contrat ne les impose. L'ordre, les contrôles avant et après et la comparaison des configurations ont été tenus. **Conséquence** : un écart apparu plus tard s'attribue par la trace du bloc en cause, plus par la date du lot.
+- **Contrôle après lu sans attendre deux minutes** pour B à E, puis relu pour les cinq lots à la fin.
+- **`automation.reload` des lots A et E lancé séparément**, juste après le contrôle qui suit `template.reload`.
+- **Version** : Home Assistant 2026.12.3 sur l'installation, 2026.10.4 dans la répétition simulée.
+- **Seule erreur nouvelle au journal** : la connexion du navigateur utilisé pour déployer, coupée par Home Assistant pendant `template.reload` (trop de mises à jour d'un coup). Elle ne vient d'aucun bloc du lot.
+
+**Pour refaire la comparaison du §4.3, point 6** : Home Assistant rend `action:` là où le fichier écrit `service:`. Normaliser les deux côtés, sinon des blocs identiques paraissent différents.
+
+**Acceptation (§7)** : points 1 et 2 acquis le 2026-12-28 ; point 3 (sept jours sans condition d'arrêt) au plus tôt le 2027-01-04 ; points 4 et 5 ouverts. Second bilan : première sauvegarde lisible datée du 2027-01-27 ou après.
 
 ## 12. Instruction d'amorçage, à copier dans la session locale
 
