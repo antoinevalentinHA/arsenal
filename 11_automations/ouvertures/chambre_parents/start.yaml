@@ -30,6 +30,12 @@
 #         • timer.fenetre_chambre_parents_grace
 #       via le script dédié
 #
+#     - Reprise à la stabilisation du système : une fenêtre
+#       restée ouverte pendant un redémarrage ne produit
+#       aucun passage off → on, et le marqueur de grâce
+#       échue est remis à OFF au démarrage. Une grâce
+#       complète est alors relancée.
+#
 #  🚫 CE QUE CETTE AUTOMATION NE FAIT PAS
 #
 #     - Ne décide pas d’éteindre le chauffage
@@ -63,6 +69,30 @@
     - platform: state
       entity_id: binary_sensor.contact_chambre_parents
       to: "on"
+      id: ouverture
+
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      id: systeme_stable
+
+  condition:
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: ouverture
+        # Fenêtre encore ouverte, sans grâce en cours ni grâce échue
+        - condition: and
+          conditions:
+            - condition: state
+              entity_id: binary_sensor.contact_chambre_parents
+              state: "on"
+            - condition: state
+              entity_id: timer.fenetre_chambre_parents_grace
+              state: "idle"
+            - condition: state
+              entity_id: input_boolean.chambre_parents_grace_echue
+              state: "off"
 
   action:
     - action: script.timer_ouverture_chambre_parents_start

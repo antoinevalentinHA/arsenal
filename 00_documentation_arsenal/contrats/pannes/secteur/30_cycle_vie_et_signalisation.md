@@ -1,12 +1,13 @@
 # 🔁🔔 Contrat Arsenal — Panne secteur (Cycle de vie & signalisation)
 
-**Version :** 1.1
+**Version :** 1.2
 **Compatible :** Arsenal v6+
 **Statut :** Contrat actif
 
 **Historique :**
 - v1.0 : création — cycle de vie, idempotence, signalisation persistante, persistance inter-redémarrage
 - v1.1 : réalignement runtime — confort conditionné (veto), ECS de secours `desinfection` bornée SOC, réconciliation de sortie, signal canonique `binary_sensor.panne_secteur_en_cours` pour l'inhibition des remédiations
+- v1.2 : sortie garantie quel que soit l'état précédent du signal canonique ; clôture de l'épisode avant tout appel de script
 
 ---
 
@@ -160,6 +161,16 @@ La sortie de panne (retour secteur confirmé) :
 - réinitialise l'ECS à sa valeur de sécurité (cf. [`20_chauffage_et_ecs.md`](20_chauffage_et_ecs.md), sortie ECS)
 - supprime la notification persistante
 
+### 🔒 Invariant — Sortie garantie
+
+Un épisode ouvert se referme dès que `binary_sensor.coupure_secteur` vaut `off` pendant la durée de confirmation ([`11_temporalite.md`](11_temporalite.md)), **quel que soit l'état précédent du signal**. Les témoins peuvent devenir muets pendant la coupure ou au redémarrage : le signal passe alors par `unavailable`, et exiger une transition `on → off` laisserait l'épisode ouvert.
+
+Cette sortie respecte la monotonicité du socle : `off` est une confirmation positive, puisque le signal devient `unavailable`, et non `off`, quand aucun témoin n'est informatif.
+
+La clôture de l'épisode est la **première action** de la sortie, avant tout appel de script. Un script en erreur ne doit pas retenir l'épisode ouvert : tant qu'il l'est, toutes les remédiations automatiques sont inhibées.
+
+### Réconciliation
+
 Un **mécanisme de réconciliation** garantit qu'un épisode resté actif alors que le secteur est revenu (par exemple transition manquée pendant un redémarrage HA) est clôturé : à la stabilisation système, si `binary_sensor.coupure_secteur == off` et que l'épisode est encore actif, la sortie est rejouée.
 
 ---
@@ -201,5 +212,5 @@ binary_sensor.panne_secteur_en_cours
 | Absence de notification résiduelle | Interdiction explicite + suppression à la sortie |
 | Cohérence avec le socle | Dépendance normative déclarée |
 | Non-redéfinition des effets métier | Subordination au contrat thermique déclarée |
-| Clôture d'un épisode resté actif | Mécanisme de réconciliation à la stabilisation système |
+| Clôture d'un épisode resté actif | Invariant de sortie garantie + réconciliation à la stabilisation système |
 | Inhibition des remédiations en panne | Signal canonique `binary_sensor.panne_secteur_en_cours` |

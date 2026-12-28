@@ -26,13 +26,19 @@
 #     station muette ET toutes les gardes vraies, en continu pendant
 #     30 min. Borné à une impulsion par 24 h.
 #
+#     Une coupure par silence (§9.1, v1.8) : après une impulsion,
+#     l'exécution reste en attente jusqu'à ce que la station ait
+#     redonné des mesures pendant 2 min. D'ici là, un ping qui
+#     disparaît et revient ne la coupe pas de nouveau.
+#
 #     Cette automation :
 #     - consomme un diagnostic externe dédié
 #     - vérifie l'absence de campagne de remédiation réseau
 #     - n'agit que sur une prise ALLUMÉE (une prise éteinte est une
 #       coupure volontaire : elle n'est jamais rallumée ici)
 #     - exécute un redémarrage électrique ciblé
-#     - notifie l'événement par canal mobile
+#     - notifie l'événement par canal mobile, selon le cycle
+#       réellement constaté sur la prise
 #
 # 🧱 CONTRAT
 #
@@ -41,13 +47,14 @@
 #     - action uniquement en état réseau nominal
 #     - muet_ping_ok temporisé (débounce) ; muet_ping_ko immédiat
 #     - rattrapage sur état, au plus une impulsion par 24 h
-#     - aucune boucle ni retry
+#     - une coupure par silence ; aucune boucle ni retry
 # ==========================================================
 
 - id: "10160000000008"
   alias: "Météo - Netatmo - Redémarrage Salle de Jeux"
-  mode: single
-  max_exceeded: silent
+  # `restart` ne sert qu'au rattrapage, qui remplace alors une attente de plus
+  # de 24 h. Une transition est refusée en condition tant qu'une attente court.
+  mode: restart
 
   trigger:
     # Boîtier mort / injoignable : redémarrage immédiat.
@@ -116,10 +123,12 @@
     # Borne du rattrapage : au plus une impulsion par 24 h, quel que
     # soit le déclencheur qui a agi en dernier. Une station qui reste
     # muette après un power-cycle n'est pas relancée en boucle.
+    # Une transition n'agit que si aucune impulsion n'attend le retour
+    # de la station : une seule coupure par silence.
     - condition: template
       value_template: >
         {% if trigger.id != 'rattrapage' %}
-          true
+          {{ state_attr(this.entity_id, 'current') | int(0) == 0 }}
         {% else %}
           {% set dernier = state_attr(this.entity_id, 'last_triggered') %}
           {{ dernier is none
@@ -130,14 +139,30 @@
     - action: script.reboot_netatmo
       data:
         switch_entity: "switch.prise_salle_de_jeux"
+      response_variable: reboot
+
+    # Annoncé seulement si le script a vu la prise à `off` puis à `on`.
+    - variables:
+        cycle_constate: "{{ reboot.cycle_constate | default(false) }}"
 
     - action: script.notification_envoyer
+      continue_on_error: true
       data:
         cible: input_text.telephone_parent_1_notify
-        titre: "🔧 Netatmo – Redémarrage"
+        titre: "🔧 Netatmo – Redémarrage{{ '' if cycle_constate else ' non confirmé' }}"
         message: >
-          Station Netatmo Salle de Jeux redémarrée après détection
+          Station Netatmo Salle de Jeux
+          {% if cycle_constate %}redémarrée{% else %}: redémarrage non confirmé, prise à
+          vérifier (état : {{ states('switch.prise_salle_de_jeux') }}),{% endif %} après détection
           {% if trigger.id == 'ping_ok' %}d'une station muette
           joignable (service figé, ping OK){% elif trigger.id == 'rattrapage' %}d'une
           station restée muette sans remédiation (rattrapage){% else %}d'une station
           muette sans ping{% endif %}.
+
+    # Fin du silence : mesures revenues depuis 2 min (relu chaque minute). Sans
+    # limite de durée : d'ici là, seul le rattrapage peut agir, si une garde
+    # tombe puis revient plus de 24 h après la coupure. Une coupure restée sans
+    # effet compte aussi : le message l'a signalée.
+    - wait_template: >
+        {{ is_state('sensor.diagnostic_netatmo_salle_de_jeux', 'ok')
+           and now() - states.sensor.diagnostic_netatmo_salle_de_jeux.last_changed >= timedelta(minutes=2) }}

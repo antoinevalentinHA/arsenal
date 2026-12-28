@@ -1,0 +1,121 @@
+# ==========================================================
+# 🧠 ARSENAL — AUTOMATISATION
+#     ECS — Alerte : consigne restée haute
+#
+#  ID : 10250000000035
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Prévenir, en dernier recours, quand la consigne reste haute
+#   depuis 30 minutes hors chauffe : le retour à 10 °C et le
+#   gardien 10250000000006 ont échoué. Observation seule :
+#   aucune commande, aucune remédiation.
+#
+# 📐 CONTRAT
+#   contrats/ecs/07_gardiens_et_securite_active.md §8
+#
+# 🆔 IDENTIFIANT
+#   - Domaine propriétaire : 1025 - ecs.
+#   - Suffixe suivant celui de l'alerte « chauffe sans effet »,
+#     créée dans le même lot (10250000000034). Donc 35.
+#   - Observation faite dans le dépôt, toutes branches et tout
+#     l'historique disponible.
+#
+# ⚙️ COMPORTEMENT
+#   Une exécution suit une panne, jusqu'au retour à 10 °C :
+#   - 30 min hors chauffe sans lire 10 °C : persistante, puis mobile ;
+#   - retour à 10 °C : persistante retirée, sans message.
+#
+# 🧱 GARDE-FOUS
+#   - Panne secteur : silence. La consigne de secours est voulue.
+#   - Pont non commandable : l'alerte 10120000000036 prévient. On
+#     attend son retour, puis 5 min : le gardien réessaie après 1 min.
+#     Même délai s'il vient de revenir quand les 30 min s'achèvent.
+#   - Une consigne illisible n'est pas une consigne haute : on attend
+#     de la lire avant de conclure.
+#   - `ecs_pipeline_en_cours` n'est pas lu : resté à `on`, il fait
+#     taire le gardien, et c'est là que l'alerte est utile.
+#   - Persistante avant mobile : un envoi en échec ne la supprime pas,
+#     et n'interrompt pas le suivi.
+# ==========================================================
+
+- id: "10250000000035"
+  alias: "ECS - Alerte consigne restée haute"
+  description: >
+    Prévient une seule fois quand la consigne reste haute depuis 30 minutes hors
+    chauffe et hors panne secteur. Observation seule.
+
+  mode: single
+  max_exceeded: silent
+
+  trigger:
+    - platform: template
+      value_template: >
+        {{ is_state('input_boolean.systeme_stable', 'on')
+           and is_state('input_boolean.panne_secteur_active', 'off')
+           and is_state('input_boolean.ecs_cycle_en_cours', 'off')
+           and is_state('script.chauffage_ecs_cycle', 'off')
+           and states('sensor.boiler_dhw_setpoint') | float(0) != 10 }}
+      for: "00:30:00"
+
+  condition: []
+
+  action:
+    # ======================================================
+    # 1. Pont non commandable ou consigne illisible, maintenant ou il y
+    #    a moins de 5 min : attendre le retour, puis laisser le gardien
+    #    réessayer
+    # ======================================================
+    - if:
+        - condition: template
+          value_template: >
+            {% set p = states.binary_sensor.boiler_commandable_dhw_setpoint %}
+            {% set c = states.sensor.boiler_dhw_setpoint %}
+            {{ p is none or c is none or p.state != 'on' or not is_number(c.state)
+               or (now() - [p.last_changed, c.last_changed] | max).total_seconds() < 300 }}
+      then:
+        - wait_template: >
+            {{ is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')
+               and is_number(states('sensor.boiler_dhw_setpoint')) }}
+        - wait_template: >
+            {{ states('sensor.boiler_dhw_setpoint') | float(0) == 10 }}
+          timeout: "00:05:00"
+          continue_on_timeout: true
+
+    - condition: template
+      value_template: >
+        {{ is_state('input_boolean.panne_secteur_active', 'off')
+           and is_state('input_boolean.ecs_cycle_en_cours', 'off')
+           and is_state('script.chauffage_ecs_cycle', 'off')
+           and states('sensor.boiler_dhw_setpoint') | float(0) != 10 }}
+
+    # ======================================================
+    # 2. Prévenir une fois, puis suivre jusqu'au rétablissement
+    # ======================================================
+    - service: persistent_notification.create
+      data:
+        notification_id: ecs_consigne_restee_haute
+        title: "🚿 ECS – Consigne restée haute"
+        message: >
+          La consigne d'eau chaude n'est pas revenue à 10 °C après la chauffe.
+          La régler sur la chaudière.
+
+    # Envoi détaché : absent ou bloqué, il n'interrompt pas le suivi.
+    - service: script.turn_on
+      target:
+        entity_id: script.notification_envoyer
+      data:
+        variables:
+          cible: input_text.telephone_parent_1_notify
+          titre: "🚿 ECS – Consigne restée haute"
+          message: >
+            {% set consigne = states('sensor.boiler_dhw_setpoint') %}
+            La consigne est {{ 'à ' ~ consigne ~ ' °C' if is_number(consigne) else 'haute' }}
+            depuis au moins 30 minutes, hors chauffe. Arsenal n'a pas pu la ramener à 10 °C.
+            La régler sur la chaudière.
+
+    - wait_template: >
+        {{ states('sensor.boiler_dhw_setpoint') | float(0) == 10 }}
+
+    - service: persistent_notification.dismiss
+      data:
+        notification_id: ecs_consigne_restee_haute

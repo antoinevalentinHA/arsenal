@@ -42,6 +42,13 @@
 #     trois états, pas davantage. Tout autre valeur — y compris
 #     l'indisponibilité de la source — est traitée comme inconnue.
 #
+#     Il est lu dans l'attribut `chain`, pas dans l'état du
+#     capteur : la valeur publiée `unavailable` (chaîne hors
+#     service, publiée par un service vivant) s'y confondrait
+#     avec l'état réservé `unavailable` de Home Assistant
+#     (source muette). La première est une panne connue
+#     → `degraded` ; la seconde → `unknown`.
+#
 # ⚠️ CONTRAINTE
 #     Ce capteur est un résumé de santé.
 #     Il ne remplace pas le diagnostic détaillé, ni la garde
@@ -55,12 +62,13 @@
       state: >
         {% set online_raw = states('binary_sensor.boiler_bridge_online') %}
         {% set degraded_raw = states('binary_sensor.boiler_bridge_degraded') %}
-        {% set chain = states('sensor.boiler_telemetry_status') | lower %}
+        {% set bloc = state_attr('sensor.boiler_telemetry_status', 'chain') %}
+        {% set chain = bloc.get('status') if bloc is mapping else none %}
         {% set indisponible = ['unknown', 'unavailable', 'none', ''] %}
 
         {% if online_raw in indisponible
               or degraded_raw in indisponible
-              or chain in indisponible %}
+              or chain not in ['ok', 'degraded', 'unavailable'] %}
           unknown
         {% elif online_raw == 'off' %}
           down
