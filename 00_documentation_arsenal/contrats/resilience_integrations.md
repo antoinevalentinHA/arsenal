@@ -41,8 +41,8 @@ Les trois axes doivent exister **séparément**. Aucun ne peut servir de substit
 | **Fraîcheur** | Âge des données, dérivé du `last_reported` le plus récent des membres exploitables du groupe source, plafonné. Mesure la *liveness* (l'intégration rapporte-t-elle encore ?), pas la stabilité de la valeur. `last_reported` se rafraîchit à chaque écriture du coordinateur même valeur identique ; `last_updated`/`last_changed` ne bougent qu'au changement de valeur et feraient passer une intégration saine mais « calme » pour gelée. |
 | **Disponibilité** | Présence d'au moins un membre exploitable du groupe source. L'**indisponibilité franche** = « 0 membre exploitable » maintenu sur une temporisation. Mesure la disparition. |
 | **Échec de configuration** | État de l'**entrée** elle-même : elle n'est pas chargée et ne se charge pas. Porte sur l'entrée, jamais sur ses entités (§13). |
-| **Recovery** | Procédure de relance déléguée au script canon `resilience_integration_recover` (attempt / reprise / reset ; blocage au plafond intégré depuis la v3.5), bornée par backoff et plafond, inhibée en panne secteur. |
-| **Épisode de recovery** | Séquence ouverte à la première tentative et fermée par un **retour constaté**. Un épisode reste ouvert tant que le backoff tourne **ou** que le compteur de tentatives est non nul. **N'est pas** synonyme de « backoff actif » : l'expiration du backoff est un événement *interne* à l'épisode (§4.1). |
+| **Recovery** | Procédure de relance déléguée au script canon `resilience_integration_recover` (attempt / reprise / reset ; blocage au plafond intégré depuis la v3.5), bornée par backoff et plafond, inhibée en panne secteur ou WAN — une tentative inhibée est **reportée**, jamais perdue (R-RECOV-8). |
+| **Épisode de recovery** | Séquence ouverte à la première tentative, **faite ou reportée** (R-RECOV-8), et fermée par un **retour constaté**. Un épisode reste ouvert tant que le backoff tourne **ou** que le compteur de tentatives est non nul. **N'est pas** synonyme de « backoff actif » : l'expiration du backoff est un événement *interne* à l'épisode (§4.1). |
 | **Chaîne complète** | Entrée possédant tous les maillons des couches diagnostic, décision, action, UI (§4), câblant **les trois** axes applicables à son mode. |
 | **Chaîne orpheline** | Infrastructure de diagnostic et/ou d'action présente, mais **aucune automation de décision** ne la consomme. L'incident est diagnostiqué, jamais traité. **Non conforme.** |
 | **Chaîne aveugle** | Automation de décision présente mais ne déclenchant que sur **un seul** axe (typiquement la fraîcheur), ignorant les autres axes applicables. **Non conforme.** |
@@ -118,8 +118,8 @@ périmètre parfaitement sain**.
 
 ### 4.1 Cycle de vie d'un épisode de recovery
 
-Un épisode s'ouvre à la première tentative et ne se ferme que d'une seule
-façon : un **retour constaté**. Entre les deux, le backoff démarre et expire
+Un épisode s'ouvre à la première tentative, faite ou reportée (R-RECOV-8), et
+ne se ferme que d'une seule façon : un **retour constaté**. Entre les deux, le backoff démarre et expire
 autant de fois qu'il y a de tentatives — ces expirations sont **internes** à
 l'épisode, elles ne le referment pas.
 
@@ -209,6 +209,32 @@ l'épisode, elles ne le referment pas.
 > l'exclusivité : il garantit seulement qu'une chaîne ne bloque pas les
 > tentatives des autres.
 
+> **R-RECOV-8 (opposable) — report d'une tentative inhibée.** Une tentative
+> arrêtée par une garde d'inhibition (invariants 8 et 11) est **reportée sous
+> bail** : le timer de backoff de la chaîne est armé pour **10 minutes**, puis le
+> script s'arrête. À l'expiration, l'incident est réévalué ; la garde tenant
+> toujours, la tentative est reportée de nouveau. La chaîne reprend donc sans
+> intervention au plus tard 10 minutes après la levée de la garde.
+>
+> 1. **Seule une tentative qui aurait eu lieu est reportée** : l'inhibition
+>    s'évalue après le plafond et après la confirmation de l'incident, avant tout
+>    effet. Une chaîne bloquée ou sans incident n'arme rien.
+> 2. **Un report n'est pas une tentative** : aucune action, compteur inchangé
+>    (R-RECOV-6), aucune notification — le KO est attendu.
+> 3. **Un timer actif n'est jamais prolongé** par un report.
+> 4. Un retour constaté pendant l'inhibition referme l'épisode normalement
+>    (`reset` n'est jamais inhibé), en silence si aucune tentative n'a été faite.
+>
+> Motif : l'axe en incident reste `on`, donc **sans nouvelle transition**, et
+> rien d'autre ne réveille la chaîne à la levée de la garde. Avant v3.9, trois
+> tentatives se perdaient ainsi jusqu'au redémarrage suivant : l'expiration d'un
+> backoff sous garde, un incident né sous la garde, la reprise au démarrage
+> (R-RECOV-5) quand l'épisode secteur est encore latché.
+>
+> L'échéance peut tomber juste après la levée de la garde : ce délai ne laisse
+> donc pas à l'équipement le temps de revenir seul. Cette marge vient de l'épisode
+> secteur, refermé 5 minutes après le retour du courant.
+
 ---
 
 ## 5. Invariants obligatoires
@@ -220,10 +246,10 @@ l'épisode, elles ne le referment pas.
 5. **Retour OK** — détecté explicitement, conditionné à un **épisode de recovery ouvert** (§4.1, R-RECOV-1) — et non au seul backoff actif —, débouncé, et **notifié** (R-RECOV-3).
 6. **Backoff** — borné par un cap.
 7. **Plafond tentatives** — au 5ᵉ échec, blocage immédiat et notifié, arrêt des relances (R-RECOV-6). Le blocage borne les relances **sans être terminal** : un retour constaté referme l'épisode, réarme la chaîne et le notifie (R-RECOV-2).
-8. **Inhibition panne secteur** — aucune tentative pendant `panne_secteur_en_cours = on` ; le reset reste autorisé.
+8. **Inhibition panne secteur** — aucune tentative pendant `panne_secteur_en_cours = on` : elle est **reportée** (R-RECOV-8) ; le reset reste autorisé.
 9. **Observabilité** — état des axes, compteur, backoff exposables ; notifications **effectivement émises** sur échec, blocage par épuisement, refus pour anomalie de domaine et retour OK ; une ligne de journal par issue (§13.3).
 10. **Absence de boucle agressive** — `mode: single`, `max_exceeded: silent`, déclenchement sur transition, garde `systeme_stable`. **En couche décision uniquement** : le réveil périodique de la couche observation autorisé par R-AXE3-5 ne déroge pas à cet invariant (§13.3).
-11. **Support WAN disponible** — une intégration de classe `cloud_wan` ne tente aucun recovery (`op` `attempt` ou `reprise`) tant que le contexte WAN est indisponible (`binary_sensor.contexte_wan_indisponible = on`). Cette inhibition ne concerne **que** les intégrations `cloud_wan` ; les intégrations `local_lan` n'y sont jamais soumises. Comme pour l'inhibition panne secteur (invariant 8), seules les tentatives (`attempt`, `reprise`) sont inhibées ; `reset` reste autorisé.
+11. **Support WAN disponible** — une intégration de classe `cloud_wan` ne tente aucun recovery (`op` `attempt` ou `reprise`) tant que le contexte WAN est indisponible (`binary_sensor.contexte_wan_indisponible = on`). Cette inhibition ne concerne **que** les intégrations `cloud_wan` ; les intégrations `local_lan` n'y sont jamais soumises. Comme pour l'inhibition panne secteur (invariant 8), seules les tentatives (`attempt`, `reprise`) sont inhibées, et **reportées** (R-RECOV-8) ; `reset` reste autorisé.
 12. **Maille entrée de configuration** — la couverture se déclare, se câble et se vérifie **par entrée**, jamais par domaine ni par nom commercial (§12).
 13. **Ancrage détection ↔ action** — le périmètre observé appartient à l'entrée que l'action répare (§12.3).
 14. **Axe échec de configuration** — troisième axe, observé sur l'état de l'entrée, débouncé, soumis aux gardes communes (§13).
@@ -322,7 +348,7 @@ Une intégration peut déroger au canon d'âge si elle dispose d'un signal de di
 >
 > Le délai de 5 min ne s'applique **qu'aux gardes de convenance**. Il ne constitue **pas** une dérogation générale aux protections d'Arsenal. Une garde non classée est traitée comme une garde de sécurité.
 
-> **R-Z2M-8 (opposable) — reprise à la levée d'une garde.** Une tentative arrêtée par une garde de sécurité, ou reportée par une garde de convenance, **est reprise à la levée de la garde ou à l'échéance du report**. Elle ne dépend ni d'une nouvelle transition de N2, ni de l'expiration d'un backoff qui n'a pas été réarmé. Ce défaut est celui de la dette [C56](../audits/04_chantiers/transverses/c56_dette_inhibition_tentative_sans_reprise.md) pour les chaînes du script canon : R-Z2M-8 l'exclut pour la chaîne Zigbee2MQTT, sans modifier le script canon ni le périmètre de C56.
+> **R-Z2M-8 (opposable) — reprise à la levée d'une garde.** Une tentative arrêtée par une garde de sécurité, ou reportée par une garde de convenance, **est reprise à la levée de la garde ou à l'échéance du report**. Elle ne dépend ni d'une nouvelle transition de N2, ni de l'expiration d'un backoff qui n'a pas été réarmé. Ce défaut est celui de la dette [C56](../audits/04_chantiers/transverses/c56_dette_inhibition_tentative_sans_reprise.md) pour les chaînes du script canon : R-Z2M-8 l'exclut pour la chaîne Zigbee2MQTT, sans modifier le script canon ni le périmètre de C56. Pour les chaînes du script canon, il est corrigé par R-RECOV-8 (v3.9).
 
 #### 7.1.5 Convergence des domaines
 
@@ -426,7 +452,7 @@ La conformité est vérifiée par `scripts/arsenal_contracts/check_resilience_in
 
 Le registre type chaque maillon par un statut fermé : `present`, `absent_non_conforme_temporaire` (dette tolérée en report-only via les exceptions du registre), ou `non_applicable` (hors périmètre pour le mode de l'intégration, jamais une dette). Une dérogation légitime n'est pas un statut de maillon mais un bloc `exception_documentee` au niveau de l'intégration. Le checker lit ces statuts tels quels, sans inférence.
 
-La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible dans le runtime ; rechargement par `entry_id` dans une boucle aux erreurs isolées ; pas de `mode: single` ni d'auto-appel ; `max` suffisant pour toutes les chaînes ; garde d'appelant en première étape ; décision sans lecture du plan, du résultat technique ni de l'observation ; journal sans `entity_id` ; reprise câblée ; tout champ du script que l'un au moins des appels ne transmet pas, lu sous `| default(` avant tout autre filtre (R20-champs) ; et, par chaîne, appelant transmis, compteur et timer propres, domaine attendu égal au registre, périmètre plat, script canon cité par les seules chaînes. Son `--selftest` prouve par mutation que chaque contrôle détecte l'écart qu'il vise.
+La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible dans le runtime ; rechargement par `entry_id` dans une boucle aux erreurs isolées ; pas de `mode: single` ni d'auto-appel ; `max` suffisant pour toutes les chaînes ; garde d'appelant en première étape ; décision sans lecture du plan, du résultat technique ni de l'observation ; journal sans `entity_id` ; reprise câblée ; tentative inhibée reportée sous bail, après le plafond et la confirmation de l'incident (R-RECOV-8, v3.9) ; tout champ du script que l'un au moins des appels ne transmet pas, lu sous `| default(` avant tout autre filtre (R20-champs) ; et, par chaîne, appelant transmis, compteur et timer propres, domaine attendu égal au registre, périmètre plat, script canon cité par les seules chaînes. Son `--selftest` prouve par mutation que chaque contrôle détecte l'écart qu'il vise.
 
 Le contrat s'applique en **mode report-only** : les écarts connus inscrits au registre n'échouent pas la CI ; tout écart **nouveau ou non documenté** échoue dès `STRICT_ON_NEW=1`.  La résorption d'une dette se traduit par la suppression de sa ligne d'exception au registre.
 
@@ -568,7 +594,7 @@ Il est `on` si une campagne de remédiation réseau est active (`input_boolean.r
 
 - Pour une intégration **`cloud_wan`** avec automation active, l'appel `op: attempt` à `script.resilience_integration_recover` transmet `wan_entity: binary_sensor.contexte_wan_indisponible`.
 - Pour une intégration **`local_lan`**, l'appel `op: attempt` ne transmet **jamais** `wan_entity`.
-- Dans le script canon, la garde WAN est **optionnelle et paramétrée** : elle ne s'arme que si `wan_entity` est défini, inhibe uniquement les tentatives (`attempt`, `reprise`), bloque si l'entité transmise est `on`, et ne bloque jamais `reset`. Elle ne code jamais le binaire en dur.
+- Dans le script canon, la garde WAN est **optionnelle et paramétrée** : elle ne s'arme que si `wan_entity` est défini, ne concerne que les tentatives (`attempt`, `reprise`), les reporte si l'entité transmise est `on` (R-RECOV-8), et ne bloque jamais `reset`. Elle ne code jamais le binaire en dur.
 
 **Classification :**
 
@@ -1075,6 +1101,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 ## 16. Historique de version
 
 - **v3.10** — **Un retour constaté referme l'épisode sur toutes les chaînes.** La garde de cohérence des axes, introduite avec `axe_fraicheur: false` (v2.3), arrêtait aussi `op: reset`. SwitchBot BLE et le pont iDiamant, seules chaînes concernées, ne remettaient leur compteur à zéro que si le retour survenait dans le délai d'attente d'une tentative. Le reset étant désormais accepté, le retour OK de ces deux chaînes exige aussi qu'un membre réponde pendant toute la temporisation : un retour d'une seconde ne referme plus rien. R-RECOV-2 et R-AXE1-3 précisés, contrôles **R20-reset** et **R22-retour** ajoutés. Aucun seuil, délai ni plafond ne change.
+- **v3.9** — **Report d'une tentative inhibée** (chantier C56). Ajout de **R-RECOV-8** : une garde d'inhibition (panne secteur, WAN) arme le timer de backoff de la chaîne au lieu d'arrêter la tentative sans suite ; §2, invariants 8 et 11, §11.4 et R20 alignés. Les bornes ne changent pas : même backoff, même plafond, aucune action sous garde. La chaîne Zigbee2MQTT, hors script canon, n'est pas concernée (R-Z2M-8, chantier C60).
 - **v3.8** — **Observation N2 : précisions et moyen d'essai** (chantier C60, lot 3a). R-Z2M-3 : la notion de **sonde concluante** comble un manque normatif de la v3.6 (aucun état n'était défini après un échec isolé suivant une réponse corrélée) : un échec isolé ne change pas l'état, `indeterminee` n'est atteint que par forçage. **R-Z2M-3 bis** : l'état N2 est enregistré au recorder, avec des attributs à faible fréquence de changement seulement ; les informations écrites à chaque sonde (dernière réponse, horodatage de la dernière réponse corrélée) sont portées par des entités non enregistrées. **R-Z2M-11** (§7.1.7) : moyen d'essai unique (transaction volontairement non corrélée), non persistant, expirant à 8 min, sans réarmement automatique, qualifié dans les journaux, sans aucune dérogation aux gardes et aux bornes ; l'écho de la transaction non corrélée distingue un échec simulé d'un échec réel, si bien que la fin de la simulation n'est jamais confondue avec la fin d'un incident ; la sûreté repose sur la borne, l'absence de réarmement et des bornes indépendantes de la cause, la garantie temporelle (un essai oublié produit au plus un épisode simulé) ne valant que si la communication réelle fonctionne. R-Z2M-10 : les échecs simulés sont journalisés comme tels. Runtime livré avec cette version : couche observation seule (sonde, état N2, journal, moyen d'essai, carte de diagnostic) ; la chaîne `10120000000010` reste conforme à son seul axe N1 jusqu'au lot 3b.
 - **v3.7** — **Cohérence avec les contrats de domaine** (chantier C60, lot 2 ; contrat bouclage v2.4.0). R-Z2M-9 : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee` (N2 étant forcé à `indeterminee` au démarrage, R-Z2M-3, la condition `verifiee` sur `systeme_stable` était inopérante) ; une resynchronisation post-démarrage préexistante et idempotente reste admise sans condition sur N2. Le contrat de domaine peut borner dans le temps le rattrapage sur `automation_reloaded` ; la borne est un compromis, non une garantie de rattrapage exhaustif. Une conformité constatée sans commande émise ne démontre pas la commandabilité (N3). Aucun changement de runtime.
 - **v3.6** — **Communication effective avec le pont Zigbee2MQTT** (chantier C60, lot 1). Ajout du **§7.1** et des règles **R-Z2M-1 à R-Z2M-10**. Les incidents du 2026-11-24→26 et du 2026-12-02→03 ont montré un pont déclaré en ligne qui ne recevait plus aucune requête : les commandes étaient perdues sans erreur, et aucun axe du contrat ne pouvait le voir. Le contrat distingue désormais disponibilité déclarée (N1), communication effective avec le pont (N2) et commandabilité d'un équipement (N3), et ne prend en charge que N1 et N2 ; N3 relève des contrats de domaine. Il définit une sonde `health_check` corrélée toutes les 60 s, seule dérogation motivée à la cadence grossière de R-AXE3-5 ; un état N2 à trois valeurs, jamais prouvé par restauration ; une reprise sur `automation_reloaded` ; une échelle unique (Mosquitto, puis Zigbee2MQTT) qui remédie sans prétendre diagnostiquer ; des gardes de sécurité opposables, distinctes des gardes de convenance reportables au plus 5 min ; la reprise à la levée d'une garde, qui exclut pour cette chaîne le défaut de la dette C56 ; et une convergence des domaines fondée sur l'état N2, l'événement dédié n'étant qu'une trace d'épisode. Il fixe aussi le journal exhaustif et des notifications proportionnées. **Aucun runtime n'est modifié par cette version** : la chaîne actuelle reste conforme à son seul axe N1 jusqu'au lot 3 de C60.
