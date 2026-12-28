@@ -10,7 +10,10 @@ reste active tant que la panne persiste,
 et se referme uniquement au retour de l'état nominal.
 
 Elle se base exclusivement sur l'état du capteur canonique
-de disponibilité Internet défini par le système.
+de disponibilité Internet défini par le système :
+l'accès externe (`binary_sensor.acces_externe`).
+La poursuite des cycles consulte en plus Internet lui-même
+(voir « Nom d'accès seul en panne »).
 
 ---
 
@@ -46,7 +49,8 @@ au sens de ce contrat.
 - Toute campagne ouverte se referme au retour de l'état nominal.
 - Aucune action physique n'est autorisée hors campagne active.
 - Une campagne active implique l'existence d'un mécanisme actif
-  de remédiation conforme à la cadence définie par contrat.
+  de remédiation conforme à la cadence définie par contrat,
+  sauf tant qu'Internet répond (voir « Nom d'accès seul en panne »).
 
 La cadence de remédiation est définie exclusivement
 par le contrat [`20_execution_remediation_internet.md`](20_execution_remediation_internet.md).
@@ -74,6 +78,31 @@ et le premier cycle la rallume.
 
 ---
 
+## 🌐 Nom d'accès seul en panne
+
+*Décision du propriétaire du 2026-12-28.*
+
+L'accès externe peut ne plus répondre alors qu'Internet fonctionne
+(`binary_sensor.internet_disponible = on`) : service de nom en panne,
+adresse pas encore mise à jour, ou résolution de noms bloquée dans la box.
+Seul ce dernier cas se répare par un redémarrage.
+
+- La campagne s'ouvre et exécute le cycle 1, comme pour toute panne.
+- Elle attend ensuite, sans cadence, le retour du nom :
+  ni nouveau cycle, ni message.
+- Les cycles N ≥ 2 exigent qu'Internet lui-même ne réponde plus
+  depuis 5 minutes, durée égale au seuil d'ouverture.
+  Le démarrage de la box après le cycle 1 n'est donc pas pris
+  pour une panne d'Internet.
+- Si Internet tombe pendant l'attente, la campagne est reprise.
+- Un signal Internet inconnu, illisible ou absent ne prouve pas
+  qu'Internet répond : la cadence s'applique.
+
+Limite : la règle vaut par campagne. Un nom qui revient, puis retombe
+au-delà du seuil, ouvre une nouvelle campagne et un nouveau cycle 1.
+
+---
+
 ## 🔁 Reprise d'une campagne
 
 Un arrêt de Home Assistant ou une panne secteur peut faire perdre
@@ -82,6 +111,8 @@ elle n'est ni refermée, ni rouverte, ni comptée une seconde fois.
 
 - La reprise n'a lieu que si la panne persiste,
   hors panne secteur et système stabilisé.
+- La cadence n'est réarmée que si Internet lui-même est perdu.
+  Le rallumage d'une prise restée coupée n'attend pas cette condition.
 - La reprise ne coupe jamais la box.
 - Pendant une campagne active, une prise de la box restée coupée
   est rallumée : elle est tenue pour coupée par la remédiation.

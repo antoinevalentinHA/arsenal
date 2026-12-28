@@ -13,10 +13,12 @@
 #     - calcule le délai suivant selon la table canonique
 #     - redémarre le timer
 #     - reprend une campagne figée en réarmant ce même délai
+#     - laisse la box en marche tant qu'Internet répond
 #
 # 🧱 CONTRAT
 #
 #     - exécution uniquement si campagne active et panne persistante
+#     - nom d'accès seul en panne : le cycle 1 suffit, aucun cycle N ≥ 2
 #     - compteur incrémenté après exécution
 #     - cadence déterminée par le numéro de cycle
 #     - arrêt implicite via conditions si retour nominal
@@ -27,6 +29,11 @@
 #       post-action lancé par l'automation d'ouverture
 #     - le délai suivant est calculé après incrément,
 #       conformément au numéro réel du cycle exécuté
+#     - Internet est tenu pour perdu après 5 min sans réponse, comme
+#       à l'ouverture : le démarrage de la box, muette elle aussi
+#       après le cycle 1, ne déclenche pas le cycle 2
+#     - un signal Internet illisible ou absent ne prouve pas
+#       qu'Internet répond : la cadence s'applique
 # ==========================================================
 
 - id: "10120000000024"
@@ -45,15 +52,19 @@
 
     # Campagne figée : échéance perdue (arrêt de HA, panne secteur) ou prise
     # restée coupée. Un cycle normal dure 10 s : 1 min l'exclut.
+    # La cadence n'est réarmée que si Internet lui-même est perdu.
     - platform: template
       value_template: >
+        {% set internet = states.binary_sensor.internet_disponible %}
+        {% set internet_perdu = internet is none or (internet.state != 'on'
+             and now() - internet.last_changed >= timedelta(minutes=5)) %}
         {{ is_state('input_boolean.reboot_box_en_cours', 'on')
            and is_state('binary_sensor.acces_externe', 'off')
            and is_state('binary_sensor.panne_secteur_en_cours', 'off')
            and is_state('input_boolean.systeme_stable', 'on')
            and is_state('script.cycle_alimentation_box', 'off')
-           and (is_state('timer.reboot_box', 'idle')
-                or is_state('switch.prise_box', 'off')) }}
+           and (is_state('switch.prise_box', 'off')
+                or (is_state('timer.reboot_box', 'idle') and internet_perdu)) }}
       for: "00:01:00"
       id: reprise
 
@@ -70,6 +81,17 @@
     - condition: state
       entity_id: binary_sensor.panne_secteur_en_cours
       state: "off"
+
+    # Nom d'accès seul en panne : ne pas couper de nouveau une box qui marche.
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: reprise
+        - condition: template
+          value_template: >
+            {% set internet = states.binary_sensor.internet_disponible %}
+            {{ internet is none or (internet.state != 'on'
+               and now() - internet.last_changed >= timedelta(minutes=5)) }}
 
   action:
     - choose:

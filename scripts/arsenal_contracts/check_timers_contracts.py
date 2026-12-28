@@ -174,27 +174,63 @@ ENTITES = {
     "cycle": "script.cycle_alimentation_box",
     "timer": "timer.reboot_box",
     "prise": "switch.prise_box",
+    "internet": "binary_sensor.internet_disponible",
 }
 
 # Campagne figée : panne en cours, campagne ouverte, plus aucune cadence.
 CAMPAGNE_FIGEE = {ENTITES[nom]: etat for nom, etat in (
     ("campagne", "on"), ("acces", "off"), ("secteur", "off"), ("stable", "on"),
-    ("cycle", "off"), ("timer", "idle"), ("prise", "on"))}
+    ("cycle", "off"), ("timer", "idle"), ("prise", "on"), ("internet", "off"))}
+
+# Âge du dernier changement d'état d'Internet, en minutes (clé du monde simulé).
+AGE_INTERNET = "âge du signal Internet"
 
 DELAIS_CANONIQUES = {0: "00:02:00", 1: "00:02:00", 2: "01:00:00", 3: "02:00:00",
                      4: "04:00:00", 5: "24:00:00", 6: "24:00:00"}
 
 
 def _rendre(gabarit, monde, **variables):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
     from jinja2 import Environment
+
+    maintenant = datetime(2026, 1, 1)
+    internet = ENTITES["internet"]
+
+    class Etats:
+        """`states('x.y')` et `states.binary_sensor.internet_disponible`."""
+
+        binary_sensor = {internet.split(".")[1]: None if monde.get(internet) is None else (
+            SimpleNamespace(state=monde[internet], last_changed=maintenant
+                            - timedelta(minutes=monde.get(AGE_INTERNET, 60))))}
+
+        def __call__(self, entite):
+            return monde.get(entite, "unknown")
 
     moteur = Environment()
     moteur.filters["int"] = lambda valeur, defaut=0: int(valeur or defaut)
     return moteur.from_string(str(gabarit)).render(
         **variables,
-        states=lambda e: monde.get(e, "unknown"),
+        states=Etats(),
+        now=lambda: maintenant,
+        timedelta=timedelta,
         is_state=lambda e, v: monde.get(e, "unknown") == v,
     ).strip()
+
+
+def _vraie(condition, monde, declencheur):
+    if "enabled" in condition:
+        raise ValueError(f"condition désactivable : {condition}")
+    if condition.get("condition") == "trigger":
+        return condition.get("id") == declencheur
+    if condition.get("condition") == "state":
+        return monde.get(condition.get("entity_id")) == condition.get("state")
+    if condition.get("condition") == "template":
+        return _rendre(condition["value_template"], monde) == "True"
+    if condition.get("condition") == "or":
+        return any(_vraie(c, monde, declencheur) for c in condition["conditions"])
+    raise ValueError(f"condition non reconnue : {condition}")
 
 
 def _jouer(actions, monde, declencheur):
@@ -202,11 +238,7 @@ def _jouer(actions, monde, declencheur):
     faits, variables = [], {}
 
     def vraie(condition):
-        if condition.get("condition") == "trigger":
-            return condition.get("id") == declencheur
-        if condition.get("condition") == "state":
-            return monde.get(condition.get("entity_id")) == condition.get("state")
-        raise ValueError(f"condition non reconnue : {condition}")
+        return _vraie(condition, monde, declencheur)
 
     def suite(etapes):
         """Faux si la séquence s'arrête."""
@@ -251,7 +283,7 @@ def ecarts_campagne_internet(ouverture, cadence):
 
     def tenu(automatisation, duree, **ecart):
         """Un déclencheur sur l'état, tenu `duree`, est-il vrai dans ce monde ?"""
-        monde = {**CAMPAGNE_FIGEE, **{ENTITES[nom]: valeur for nom, valeur in ecart.items()}}
+        monde = {**CAMPAGNE_FIGEE, **{ENTITES.get(nom, nom): v for nom, v in ecart.items()}}
         return any(t.get("platform") == "template" and str(t.get("for")) == duree
                    and "enabled" not in t and _rendre(t["value_template"], monde) == "True"
                    for t in automatisation.get("trigger") or [])
@@ -272,6 +304,30 @@ def ecarts_campagne_internet(ouverture, cadence):
     if any(tenu(cadence, "00:01:00", **ecart)
            for ecart in hors_panne + [{"campagne": "off"}, {"timer": "active"}, {"cycle": "on"}]):
         ecarts.append("reprise sans campagne figée")
+
+    # Nom d'accès seul en panne : Internet répond, ou ne manque que depuis le
+    # démarrage de la box. Un signal illisible ou absent ne prouve rien.
+    internet_perdu = [{"internet": v, AGE_INTERNET: age} for v, age in (
+        ("off", 5), ("off", 600), ("unknown", 5), ("unavailable", 5), (None, 0))]
+    internet_repond = [{"internet": v, AGE_INTERNET: age} for v, age in (
+        ("on", 0), ("on", 600), ("off", 0), ("off", 4.9), ("unavailable", 4.9))]
+    if (not all(tenu(cadence, "00:01:00", **ecart) for ecart in internet_perdu)
+            or any(tenu(cadence, "00:01:00", **ecart) for ecart in internet_repond)):
+        ecarts.append("cadence réarmée alors qu'Internet répond, ou jamais réarmée sans Internet")
+    if not all(tenu(cadence, "00:01:00", prise="off", **ecart) for ecart in internet_repond):
+        ecarts.append("prise restée coupée non rallumée tant qu'Internet n'est pas tenu pour perdu")
+
+    def admis(declencheur, **ecart):
+        monde = {**CAMPAGNE_FIGEE, **{ENTITES.get(nom, nom): v for nom, v in ecart.items()}}
+        return all(_vraie(c, monde, declencheur) for c in cadence.get("condition") or [])
+
+    if (not all(admis("echeance", **ecart) for ecart in internet_perdu)
+            or any(admis("echeance", **ecart) for ecart in internet_repond)):
+        ecarts.append("cycle N ≥ 2 alors qu'Internet répond, ou aucun cycle sans Internet")
+    if any(admis("echeance", **ecart) for ecart in hors_panne[:-1] + [{"campagne": "off"}]):
+        ecarts.append("cycle N ≥ 2 sans campagne active ou hors panne avérée")
+    if not all(admis("reprise", prise="off", **ecart) for ecart in internet_repond):
+        ecarts.append("rallumage d'une prise restée coupée refusé quand Internet répond")
     if {t.get("platform"): t.get("id") for t in cadence.get("trigger") or []} != {
             "event": "echeance", "template": "reprise"}:
         ecarts.append("échéance et reprise non distinguées par leur id")
@@ -320,6 +376,17 @@ CAS_NEGATIFS_CAMPAGNE = {
     "rallumage non compté": ("10120000000024", 'state: "active"', 'state: "idle"'),
     "reprise pendant un cycle": (
         "10120000000024", "is_state('script.cycle_alimentation_box', 'off')", "true"),
+    "cycle N ≥ 2 sur le nom seul": (
+        "10120000000024", "{{ internet is none or", "{{ true or"),
+    "cadence réarmée sur le nom seul": (
+        "10120000000024", "internet_perdu = internet is none or", "internet_perdu = true or"),
+    "démarrage de la box pris pour une panne": (
+        "10120000000024", "timedelta(minutes=5)", "timedelta(minutes=2)"),
+    "signal Internet illisible tenu pour bon": (
+        "10120000000024", "internet.state != 'on'", "internet.state == 'off'"),
+    "prise coupée laissée coupée si Internet répond": (
+        "10120000000024", "(is_state('switch.prise_box', 'off')\n                or",
+        "(is_state('switch.prise_box', 'off') and internet_perdu\n                or"),
     "cadence sourde à la fin du timer": (
         "10120000000024", "event_type: timer.finished", "event_type: timer.started"),
     "délai raccourci à la reprise": ("10120000000024", "cycle_en_cours <= 1", "cycle_en_cours <= 2"),

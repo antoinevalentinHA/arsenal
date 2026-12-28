@@ -84,6 +84,11 @@ au sein d'une campagne active.
 - Le numéro du cycle utilisé pour déterminer la cadence correspond
   exactement à la valeur du compteur après comptabilisation du cycle en cours.
 - La cadence longue commence uniquement après le cycle 2.
+- Un cycle N ≥ 2 exige qu'Internet lui-même
+  (`binary_sensor.internet_disponible`) ne réponde plus depuis 5 minutes.
+  Une échéance qui tombe sans cette condition n'exécute aucun cycle
+  et n'est pas reportée : la campagne attend, puis est reprise
+  selon les règles ci-dessous.
 - À partir du cycle 6, la cadence est plafonnée à 24 heures.
 - La cadence de remédiation repose sur un mécanisme unique de temporisation.
 - Le délai avant le cycle suivant est armé avant la notification du cycle :
@@ -124,8 +129,8 @@ Ce délai :
 ### 📌 Principe
 
 Une campagne active peut perdre sa cadence : l'échéance tombe
-pendant un arrêt de Home Assistant ou pendant une panne secteur,
-ou l'arrêt interrompt un cycle.
+pendant un arrêt de Home Assistant, pendant une panne secteur
+ou alors qu'Internet répond, ou l'arrêt interrompt un cycle.
 
 L'automation de cadence reprend alors la campagne.
 La reprise n'est pas un cycle physique : elle ne coupe jamais la box.
@@ -134,6 +139,9 @@ La reprise n'est pas un cycle physique : elle ne coupe jamais la box.
 
 - La reprise exige une situation stable pendant une minute,
   durée supérieure à celle d'un cycle normal.
+- **Internet perdu** : le réarmement de la cadence exige qu'Internet lui-même
+  ne réponde plus depuis 5 minutes. Une prise restée coupée est rallumée
+  sans attendre cette condition.
 - **Prise alimentée** : le compteur ne change pas. Le délai de la table
   est réarmé en entier à partir de la reprise, car l'instant
   de l'échéance perdue n'est pas connu.
