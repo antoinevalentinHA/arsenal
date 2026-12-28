@@ -2,7 +2,7 @@
 **Domaine :** Infrastructure  
 **Version :** v1.0  
 **Statut :** Projet  
-**Dernière révision :** 2026-04-24
+**Dernière révision :** 2026-12-28 (§3.2, §6 et §6.1 : textes ; critères et règle de décision inchangés)
 
 ---
 
@@ -51,8 +51,9 @@ encodé en template sensor — conforme au contrat Template Sensors UPS v1.0.
 > `sensor.ups_autonomie_de_la_batterie` **< 600 s** (< 10 min)
 
 Seuil jugé insuffisant pour garantir un fonctionnement sûr du Raspberry Pi.
-Il est volontairement inférieur au seuil ANC (1 800 s) du contrat NAS,
-ce qui assure que le NAS est arrêté en premier lors d'une coupure longue.
+Il est volontairement inférieur au seuil ANC (1 800 s) du contrat NAS :
+l'intention est que le NAS s'arrête en premier lors d'une coupure longue.
+Conséquence sur l'arrêt de Home Assistant : §6.1.
 
 ### 3.3 Batterie faible UPS (SBF)
 
@@ -101,13 +102,44 @@ La cohérence entre les deux contrats repose sur l'écart de seuils :
 | UPS / Arrêt NAS v1.1 | ANC | < 1 800 s (< 30 min) |
 | UPS / Arrêt HA v1.0 | AHC | < 600 s (< 10 min) |
 
-Cet écart de 1 200 s garantit que, dans le cas nominal, le NAS est arrêté
+Cet écart de 1 200 s vise à ce que, dans le cas nominal, le NAS soit arrêté
 bien avant que HA n'atteigne son propre seuil critique.
+
+> **CORRIGÉ le 2026-12-28.** Ce texte disait que l'écart « garantit » cet ordre.
+> Le contrat UPS / Arrêt NAS n'est pas dans le dépôt, et aucune automatisation
+> du dépôt n'arrête le NAS : le délai réel dépend des réglages du NAS et n'est
+> pas connu ici.
 
 SBF étant partagé entre les deux contrats, un déclenchement SBF simultané
 est possible. L'ordre d'exécution NAS → HA n'est garanti que si le NAS a
 eu le temps de s'arrêter entre les deux décisions. Ce risque est documenté
 comme résiduel — il n'est pas géré par ce contrat.
+
+### 6.1 Onduleur relié au NAS — limite acceptée (2026-12-28)
+
+**Fait déclaré par le propriétaire le 2026-12-28** : l'onduleur est relié au NAS.
+Une fois le NAS arrêté, Home Assistant perd donc probablement la lecture de
+l'onduleur.
+
+| Le NAS s'arrête… | Conséquence pour Home Assistant | Preuve |
+|---|---|---|
+| **avant** les 10 dernières minutes d'autonomie | Mesures indisponibles : l'arrêt propre n'est jamais demandé (I-3). La machine est coupée net quand l'onduleur est vide, puis devrait redémarrer seule au retour du courant. | Absence de demande d'arrêt : simulée. Le reste : déduit. |
+| **après** | Arrêt propre demandé. Si le courant revient avant l'épuisement de l'onduleur, la machine peut rester éteinte : rien dans le dépôt ne la rallume (§7). | Demande d'arrêt : simulée. Le reste : déduit. |
+
+La détection de coupure n'est pas touchée : `binary_sensor.coupure_secteur`
+reste alimenté par la Bluetti.
+
+**Décision du propriétaire, 2026-12-28** : ne rien changer dans Arsenal. I-3
+reste entier : une mesure absente ne déclenche jamais un arrêt. Sur le NAS,
+l'option « Redémarrer automatiquement après une panne d'alimentation » est à
+vérifier.
+
+**Option écartée** : arrêter le NAS en dernier et lui faire couper l'onduleur.
+Un mauvais ordre d'arrêt couperait Home Assistant en plein fonctionnement ;
+elle demanderait un essai réel de coupure.
+
+Répond à ARB-3 de
+[`audit_transverse_domaines_20261224.md`](../audits/01_rapports/transverses/audit_transverse_domaines_20261224.md).
 
 ---
 
