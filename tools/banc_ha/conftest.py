@@ -12,6 +12,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 DEPART = datetime.fromisoformat(os.environ.get("ARSENAL_DEPART", "2026-12-28T17:40:30"))  # UTC
 
 
+def pytest_collection_modifyitems(config, items):
+    """`ARSENAL_PART=2/3` ne joue que la deuxième part : la CI les joue toutes, en parallèle."""
+    if part := os.environ.get("ARSENAL_PART"):
+        rang, total = map(int, part.split("/"))
+        config.hook.pytest_deselected(items=[e for i, e in enumerate(items) if i % total != rang - 1])
+        items[:] = items[rang - 1::total]
+
+
 @pytest.fixture(autouse=True)
 def _journal_sobre():
     for nom in ("", "homeassistant", "asyncio"):
