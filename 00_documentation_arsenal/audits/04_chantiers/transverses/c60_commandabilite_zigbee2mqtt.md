@@ -253,7 +253,7 @@ Ce barème doit être confronté au contrat Notifications et à l'invariant 9 du
 | Défaut | Aucune reprise à la levée de la garde | **Exclu par construction** : reprise à la levée de toute garde et à l'échéance d'un report (R-Z2M-8) |
 | Script canon | Concerné | **Non modifié** |
 
-C60 ne résorbe donc **pas** C56 : la dette reste ouverte pour les chaînes du script canon. Le mécanisme de reprise retenu au lot 3 de C60 pourra servir de précédent si C56 est ordonnancée. Le lot 3 doit vérifier, scénario S4 à l'appui, que la reprise fonctionne pour chaque garde, y compris la retombée de `binary_sensor.panne_secteur_en_cours`.
+C60 ne résorbe donc **pas** C56, ordonnancé séparément le 2026-12-27 : pour les chaînes du script canon, la reprise est portée par **R-RECOV-8** (contrat v3.9, report sous bail). Ce mécanisme peut servir de précédent au lot 3 de C60, sans le préjuger. Le lot 3 doit vérifier, scénario S4 à l'appui, que la reprise fonctionne pour chaque garde, y compris la retombée de `binary_sensor.panne_secteur_en_cours`.
 
 ### 5.9 Analyse alarme — préalable du lot 3 (conclue le 2026-12-03)
 
