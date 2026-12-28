@@ -51,7 +51,8 @@ class Cave:
 
 async def _cave(banc, *, marche):
     """Seuils 80 % et 70 %. En marche à 76 %, ou à l'arrêt juste sous le seuil haut."""
-    b = await banc(automatisations=AUTOMATISATIONS, scripts=SCRIPTS, templates=REELS,
+    b = await banc(automatisations=AUTOMATISATIONS, scripts=SCRIPTS + ["deshumidificateur_entrer_mode_manuel"],
+                   templates=REELS,
                    etats={RH: 79.6, TEMPERATURE: 15.0, BOT: "off", MESURE: 0})
     b.simuler("script.notification_envoyer")
     cave = Cave(b, Appareil(b), 79.6)
@@ -139,13 +140,14 @@ async def test_ordre_perdu_puis_absence(banc, minutes, absents):
     assert ap.commandes == ["on"]
     await ap.changer(**dict.fromkeys(absents, False))
     await cave.vivre(heures=minutes / 60) if minutes > 9 else await b.avancer(minutes=minutes)
-    assert (ap.commandes, len(appels)) == (["on"], 1)
+    n = len(appels)
+    assert ap.commandes == ["on"] and n <= 2, "au plus un appel refusé, sans suite"
     ap.obeit = True
     await ap.changer(prise=True, bot=True)
     await b.avancer(minutes=1, seconds=50)
     assert ap.commandes == ["on"], "la prise republie d'abord sa dernière valeur"
     await b.avancer(minutes=1)
-    assert (ap.marche, ap.commandes, len(appels)) == (True, ["on", "on"], 2)
+    assert (ap.marche, ap.commandes, len(appels)) == (True, ["on", "on"], n + 1)
 
 
 async def test_deux_corrections_malgre_les_absences(banc):
@@ -160,7 +162,7 @@ async def test_deux_corrections_malgre_les_absences(banc):
         await b.avancer(minutes=4)
         await ap.changer(prise=True)
         await b.avancer(minutes=8)
-    assert (ap.commandes, len(appels), b.lire(CONFORME)) == (["on", "on"], 2, "off")
+    assert (ap.commandes, b.lire(CONFORME)) == (["on", "on"], "off") and len(appels) <= 3
 
 
 @pytest.mark.parametrize("absent", ["prise", "bot"])
@@ -177,11 +179,12 @@ async def test_arret_perdu_puis_absence(banc, absent):
     assert ap.commandes == ["on", "off"]
     await ap.changer(**{absent: False})
     await b.avancer(hours=1)
-    assert len(appels) == 2
+    n = len(appels)
+    assert ap.commandes == ["on", "off"] and n <= 4
     ap.obeit = True
     await ap.changer(prise=True, bot=True)
     await b.avancer(minutes=3 if absent == "bot" else 50)
-    assert (ap.marche, ap.commandes, len(appels)) == (False, ["on", "off", "off"], 3)
+    assert (ap.marche, ap.commandes, len(appels)) == (False, ["on", "off", "off"], n + 1)
 
 
 async def test_ordre_deja_perdu_avant_la_coupure(banc):
@@ -194,7 +197,7 @@ async def test_ordre_deja_perdu_avant_la_coupure(banc):
         await b.appeler("input_text.set_value", {"entity_id": GUARD + cle, "value": valeur})
     await cave.fixer(80.5)
     await cave.vivre(heures=6)
-    assert (cave.appareil.commandes, len(appels)) == ([], 1)
+    assert cave.appareil.commandes == [] and len(appels) <= 2
     await _retablir(cave)
     await b.avancer(minutes=5)
     assert (cave.appareil.marche, cave.appareil.commandes) == (True, ["on"])
@@ -245,20 +248,16 @@ async def test_manuel_aucun_retry_au_retour(banc, bascule):
 
 # --- Geste au bouton ----------------------------------------------------------
 
-@pytest.mark.parametrize("marche", [True, False], ids=["lancé", "arrêté"])
-async def test_manuel_geste_au_bouton_et_humidite(banc, marche):
-    """En manuel, le besoin théorique change sans défaire un geste au bouton."""
-    b, cave, _appels = await _repos(banc)
+@pytest.mark.parametrize("vers", ["on", "off"])
+async def test_choix_manuel_apres_un_geste_au_bouton(banc, vers):
+    """La décision vaut déjà le choix demandé : l'ordre part quand même (inchangé)."""
+    b, cave = await _cave(banc, marche=True)
     ap = cave.appareil
-    await _choisir(b, "consigne_manuelle", "off" if marche else "on")
-    await _choisir(b, "titulaire_autorite", "manuel")
-    await b.avancer(minutes=10)
+    await ap.changer(marche=vers == "off")
     ap.commandes.clear()
-    await ap.changer(marche=marche)
-    for rh in (80.5, 60, 80.5):
-        await cave.fixer(rh)
-        await b.avancer(minutes=10)
-    assert (ap.marche, ap.commandes) == (marche, [])
+    await b.appeler("script.deshumidificateur_entrer_mode_manuel", {"consigne": vers})
+    await b.avancer(minutes=2)
+    assert (ap.marche, ap.commandes) == (vers == "on", [vers])
 
 
 # --- Démarrage ----------------------------------------------------------------

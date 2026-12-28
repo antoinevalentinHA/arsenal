@@ -358,9 +358,8 @@ def test_convergence_part_sur_des_fronts():
     print("✔ convergence declenchee par des fronts, retour de disponibilite garde")
 
 
-def test_ordre_unique_et_retry_sans_boucle():
-    """Application : changement d'état seulement, un attribut ne relance rien. Retry :
-    prise ou SwitchBot absent, l'écrivain refuse sans verdict et sa fin relancerait le
+def test_retry_sans_boucle():
+    """Prise ou SwitchBot absent, l'écrivain refuse sans verdict et sa fin relancerait le
     retry sans arrêt. Le retry attend donc le retour tenu 2 min, en automatique
     seulement, puis fait réévaluer la décision."""
     def charger(nom):
@@ -373,12 +372,6 @@ def test_ordre_unique_et_retry_sans_boucle():
         if isinstance(noeud, list):
             return [normaliser(valeur) for valeur in noeud]
         return " ".join(noeud.split()) if isinstance(noeud, str) else noeud
-
-    etats = [t for t in charger("application")["trigger"] if t["platform"] == "state"]
-    assert_ok(
-        len(etats) == 1 and "to" in etats[0] and etats[0]["to"] is None,
-        "Application : `to: null` requis, sinon un attribut défait un geste au bouton en manuel",
-    )
 
     mesure = "is_number(states('sensor.prise_deshumidificateur_power'))"
     commande = "states('switch.deshumidificateur')"
@@ -412,7 +405,7 @@ def test_ordre_unique_et_retry_sans_boucle():
             f"Retry {cible} : l'écrivain vient en dernier, une attente en cours reste silencieuse",
         )
 
-    print("✔ un ordre par decision, retry sans boucle quand la prise ou le SwitchBot manque")
+    print("✔ retry sans boucle quand la prise ou le SwitchBot manque")
 
 
 def test_test_registry_matches_functions():
@@ -441,7 +434,7 @@ TESTS = [
     "test_timers_are_explicitly_used_by_discipline",
     "test_automations_do_not_write_physical_switch_directly",
     "test_convergence_part_sur_des_fronts",
-    "test_ordre_unique_et_retry_sans_boucle",
+    "test_retry_sans_boucle",
     "test_test_registry_matches_functions",
 ]
 

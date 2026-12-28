@@ -188,9 +188,7 @@ lui-même.
   conservent la discipline de timing auto — stabilité, min-on/min-off en catégorie B — et **publient**
   la décision auto, branche « auto » de la décision exécutoire) et **cessent d'appeler l'écrivain**.
 - L'**automation d'application** est le **consommateur exécutoire unique** de la décision exécutoire et
-  l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). Elle réagit au changement
-  d'**état** de cette décision, jamais à celui d'un attribut (besoin théorique, icône) : en manuel, une
-  variation d'humidité ne défait pas un geste au bouton. `reconciliation_demarrage`
+  l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). `reconciliation_demarrage`
   est **absorbée** par la convergence boot de l'application.
 - La **convergence** (démarrage et retour de disponibilité, §4) n'appelle pas l'écrivain : elle fait
   réévaluer la décision par le producteur, puis signale l'application.
