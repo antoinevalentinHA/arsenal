@@ -121,9 +121,14 @@ def _configuration(depot: str, inverse: bool) -> dict[str, Any]:
         )
 
 
+def _chemin(p: Any) -> str:
+    """Chemin comparable : le chargeur HA mêle les séparateurs sous Windows."""
+    return os.path.normcase(os.path.normpath(str(p)))
+
+
 def _origine(bloc: Any) -> str:
     """Fichier d'origine d'un bloc YAML (annotation du chargeur HA)."""
-    return str(getattr(bloc, "__config_file__", ""))
+    return _chemin(getattr(bloc, "__config_file__", ""))
 
 
 class Banc:
@@ -187,8 +192,8 @@ class Banc:
         if templates == "*":
             cfg["template"] = copy.deepcopy(source["template"])
         else:
-            racines = [str(self.depot / "12_template_sensors" / t) if not str(t).startswith("12_")
-                       else str(self.depot / t) for t in templates]
+            racines = [_chemin(self.depot / "12_template_sensors" / t) if not str(t).startswith("12_")
+                       else _chemin(self.depot / t) for t in templates]
             for r in racines:
                 if not pathlib.Path(r).exists():
                     raise LookupError(f"template absent du dépôt : {r}")
