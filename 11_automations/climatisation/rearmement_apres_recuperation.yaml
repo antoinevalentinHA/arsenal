@@ -21,7 +21,8 @@
 #   - Ne s'active QUE si un échec est encore latché (sinon inerte)
 #   - Déclenchement sur FRONT de récupération uniquement
 #     (entité d'exécution qui revient de unavailable/unknown,
-#      ou retour_ok canonique Airstage), jamais en continu
+#      retour_ok canonique Airstage, ou fin d'une panne secteur
+#      d'au moins 30 s), jamais en continu
 #   - Un device disponible mais qui refuse durablement la commande
 #     (échec post-condition sans indisponibilité) N'EST PAS réarmé :
 #     il n'y a pas de front de récupération → la borne d'origine tient
@@ -79,10 +80,31 @@
       entity_id: binary_sensor.retour_ok_airstage
       to: "on"
 
+    # Fin de l'épisode secteur. Il se clôt 5 min après le retour du courant :
+    # une unité revenue avant a déjà consommé son front, refusé par la garde.
+    # 2 min : si le courant est revenu pendant un arrêt de Home Assistant,
+    # l'épisode se clôt dès la stabilité, avant que la réconciliation
+    # d'admissibilité ait révisé la décision restaurée.
+    - platform: state
+      entity_id: binary_sensor.panne_secteur_en_cours
+      from: "on"
+      to: "off"
+      for: "00:02:00"
+      id: fin_panne
+
   # ======================================================
   # 🛑 Conditions — uniquement si réellement bloqué et exécutable
   # ======================================================
   condition:
+    # Une microcoupure fait aussi passer le signal de `on` à `off`, mais elle
+    # n'ouvre pas d'épisode : elle ne rend pas de budget. Seuil de 30 s :
+    # contrat pannes/secteur/11_temporalite.md (« Confirmation d'entrée en
+    # panne »), appliqué par l'automatisation 10040000000001.
+    - condition: template
+      value_template: >
+        {{ trigger.id != 'fin_panne'
+           or (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 30 }}
+
     # Un échec d'exécution est encore latché
     - condition: state
       entity_id: input_boolean.clim_execution_echec

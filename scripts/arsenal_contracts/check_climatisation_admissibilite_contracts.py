@@ -15,6 +15,8 @@ Phases couvertes (doctrine Arsenal contracts) :
   5. Absence des reliques supprimées au chantier
   6. Consommation runtime — clim_target_mode et clim_raison_decision sur admissibles
   7. Documentation présente
+  8. Reprise à la levée des gardes — watchdog, réarmement et script d'exécution
+     (contrats 08_execution.md v1.6 et 09_securite.md v1.7)
 
 Position du script dans le repo :
   homeassistant/scripts/arsenal_contracts/
@@ -32,6 +34,8 @@ Retourne :
 import sys
 import re
 from pathlib import Path
+
+import yaml
 
 # ---------------------------------------------------------------------------
 # ROOT — homeassistant/
@@ -103,6 +107,20 @@ AUTOMATION_NOTIF_ECHEC = (
     ROOT / "11_automations" / "climatisation" / "notification_echec_execution.yaml"
 )
 AUTOMATION_NOTIF_ECHEC_ID = "10030000000121"
+
+# Reprise à la levée des gardes (contrats 08 et 09)
+AUTOMATION_WATCHDOG = ROOT / "11_automations" / "climatisation" / "watchdog.yaml"
+AUTOMATION_REARMEMENT = (
+    ROOT / "11_automations" / "climatisation" / "rearmement_apres_recuperation.yaml"
+)
+SCRIPT_EXECUTION = ROOT / "10_scripts" / "climatisation" / "execution_mode_cible.yaml"
+INCOHERENCE = "binary_sensor.clim_incoherence_decision_reel"
+PANNE_EN_COURS = "binary_sensor.panne_secteur_en_cours"
+SYSTEME_STABLE = "input_boolean.systeme_stable"
+ECHEC_EXECUTION = "input_boolean.clim_execution_echec"
+COMPTEUR_REPRISES = "counter.clim_execution_retry_count"
+DELAI_LEVEE = 120  # secondes : la réconciliation révise d'abord la décision
+SEUIL_EPISODE = 30  # secondes : contrat pannes/secteur/11_temporalite.md
 
 # Sources de blocage STRUCTUREL figées de clim_bloquee (voyant de survol F2/D3)
 CLIM_BLOQUEE_SOURCES = [
@@ -1231,6 +1249,159 @@ def test_notification_echec_execution_persistant():
 
 
 # ---------------------------------------------------------------------------
+# Tests — Résilience : reprise à la levée des gardes
+# ---------------------------------------------------------------------------
+
+def _en_liste(valeur):
+    if valeur is None:
+        return []
+    return valeur if isinstance(valeur, list) else [valeur]
+
+
+def _secondes(duree):
+    """Durée YAML `"HH:MM:SS"` en secondes ; 0 pour toute autre forme."""
+    m = re.fullmatch(r"(\d+):(\d+):(\d+)", str(duree or ""))
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else 0
+
+
+def _declencheurs_etat(automation, entite, vers):
+    """Déclencheurs `state` actifs de `entite` vers `vers`."""
+    return [
+        t
+        for t in _en_liste(automation.get("trigger", automation.get("triggers")))
+        if entite in _en_liste(t.get("entity_id"))
+        and _en_liste(t.get("to")) == [vers]
+        and t.get("enabled", True) is True
+    ]
+
+
+def _differes(declencheurs):
+    """Au moins un déclencheur, et tous attendent le délai de levée."""
+    return bool(declencheurs) and all(
+        _secondes(t.get("for")) >= DELAI_LEVEE for t in declencheurs
+    )
+
+
+def _gabarits(automation):
+    """Conditions `template` actives de premier niveau."""
+    return [
+        str(c.get("value_template", ""))
+        for c in _en_liste(automation.get("condition", automation.get("conditions")))
+        if isinstance(c, dict)
+        and c.get("condition") == "template"
+        and c.get("enabled", True) is True
+    ]
+
+
+def _duree_de_panne_exigee(gabarit, identifiant):
+    """`gabarit` refuse-t-il une panne plus courte que le seuil d'épisode ?"""
+    m = re.fullmatch(
+        r"\{\{ trigger\.id != '([^']+)' or "
+        r"\(trigger\.to_state\.last_changed - trigger\.from_state\.last_changed\)"
+        r"\.total_seconds\(\) >= (\d+) \}\}",
+        " ".join(gabarit.split()),
+    )
+    return bool(m) and m[1] == identifiant and int(m[2]) >= SEUIL_EPISODE
+
+
+def _sequences(noeud):
+    """Toutes les listes d'actions d'un script, imbriquées comprises."""
+    if isinstance(noeud, list):
+        yield noeud
+        for element in noeud:
+            yield from _sequences(element)
+    elif isinstance(noeud, dict):
+        for valeur in noeud.values():
+            yield from _sequences(valeur)
+
+
+def _reprise_selon_compteur_relu(script):
+    """Le choix de la reprise lit-il le compteur juste après son incrément ?"""
+    for sequence in _sequences(script):
+        for i, etape in enumerate(sequence[:-2]):
+            if not isinstance(etape, dict) or (
+                etape.get("service", etape.get("action")) != "counter.increment"
+            ):
+                continue
+            variables = sequence[i + 1].get("variables") or {}
+            relues = {
+                nom
+                for nom, valeur in variables.items()
+                if str(valeur) == f"{{{{ states('{COMPTEUR_REPRISES}') | int(0) }}}}"
+            }
+            testes = {
+                str(c.get("value_template"))
+                for branche in _en_liste(sequence[i + 2].get("choose"))
+                for c in _en_liste(branche.get("conditions"))
+            }
+            return any(
+                testes == {f"{{{{ {nom} == 1 }}}}", f"{{{{ {nom} == 2 }}}}"}
+                for nom in relues
+            )
+    return False
+
+
+def test_reprise_a_la_levee_des_gardes():
+    """
+    Contrats 08 (§ Réarmement après récupération) et 09 (§ Watchdog) :
+    un front refusé par une garde est perdu. La levée de la garde doit donc
+    relancer la lecture de l'écart courant.
+    - watchdog : chaque garde d'état a son déclencheur de levée ;
+      l'incohérence courante est exigée en condition ;
+    - watchdog : délai d'au moins 2 min après la stabilité et la fin de panne ;
+    - watchdog : s'efface en fin de panne devant un échec latché ;
+    - réarmement : part au moins 2 min après la fin de l'épisode de panne ;
+    - réarmement : ignore une panne trop courte pour ouvrir un épisode ;
+    - script : choisit la reprise d'après le compteur relu après incrément, pour
+      ne pas perdre un budget rendu pendant l'exécution.
+    """
+    for chemin in (AUTOMATION_WATCHDOG, AUTOMATION_REARMEMENT, SCRIPT_EXECUTION):
+        if not chemin.is_file():
+            fail(f"levée des gardes : fichier absent : {chemin.relative_to(ROOT)}")
+            return
+    watchdog = yaml.safe_load(read(AUTOMATION_WATCHDOG))[0]
+    rearmement = yaml.safe_load(read(AUTOMATION_REARMEMENT))[0]
+    script = yaml.safe_load(read(SCRIPT_EXECUTION))
+
+    conditions = _en_liste(watchdog.get("condition", watchdog.get("conditions")))
+    gardes = {
+        c.get("entity_id"): c.get("state")
+        for c in conditions
+        if isinstance(c, dict) and c.get("condition") == "state"
+    }
+    fins_panne = _declencheurs_etat(watchdog, PANNE_EN_COURS, "off")
+    fins_rearmement = _declencheurs_etat(rearmement, PANNE_EN_COURS, "off")
+    stables = _declencheurs_etat(watchdog, SYSTEME_STABLE, "on")
+    ids_panne = {t.get("id") for t in fins_panne}
+
+    for libelle, conforme in (
+        ("watchdog : incohérence courante exigée en condition",
+         gardes.get(INCOHERENCE) == "on"),
+        ("watchdog : abstention avant la stabilité et pendant la panne",
+         gardes.get(SYSTEME_STABLE) == "on" and gardes.get(PANNE_EN_COURS) == "off"),
+        ("watchdog : relecture au moins 2 min après la fin de la panne secteur",
+         _differes(fins_panne)),
+        ("watchdog : relecture au moins 2 min après la stabilité", _differes(stables)),
+        ("watchdog : s'efface en fin de panne devant un échec latché",
+         None not in ids_panne and any(
+             ECHEC_EXECUTION in g and all(f"'{i}'" in g for i in ids_panne)
+             for g in _gabarits(watchdog))),
+        ("réarmement : relance au moins 2 min après la fin de la panne secteur",
+         _differes(fins_rearmement)),
+        (f"réarmement : panne d'au moins {SEUIL_EPISODE} s exigée",
+         bool(fins_rearmement) and all(
+             any(_duree_de_panne_exigee(g, t.get("id")) for g in _gabarits(rearmement))
+             for t in fins_rearmement)),
+        ("script : reprise choisie d'après le compteur relu après incrément",
+         _reprise_selon_compteur_relu(script)),
+    ):
+        if conforme:
+            print(f"  ✔ {libelle}")
+        else:
+            fail(f"levée des gardes — {libelle} : non respecté (contrats 08 et 09)")
+
+
+# ---------------------------------------------------------------------------
 # Tests — Documentation
 # ---------------------------------------------------------------------------
 
@@ -1698,6 +1869,8 @@ TESTS = [
     test_notification_echec_message_neutre,
     # Résilience — notification d'échec persistant (C13 — D5)
     test_notification_echec_execution_persistant,
+    # Résilience — reprise à la levée des gardes
+    test_reprise_a_la_levee_des_gardes,
     # Documentation
     test_doc_admissibilite_presente,
 ]
