@@ -595,6 +595,162 @@ def test_no_guard_data_in_boiler_logic() -> None:
     ok("T15 — données guard absentes des scripts métier boiler")
 
 
+# ──────────────────────────────────────────────────────────────
+# T20 — Alerte « commande impossible »
+#
+# Le YAML réel est joué, pas relu : gabarits des déclencheurs rendus sur tous
+# les états des gardes, séquence déroulée pour chaque déclencheur.
+# Une étape que ce lecteur ne connaît pas est un écart, jamais un silence.
+# ──────────────────────────────────────────────────────────────
+
+FILE_ALERTE_COMMANDE = DIR_AUTOMATIONS / "system" / "pont_chaudiere_alerte.yaml"
+ALERTE_GARDES = (
+    "binary_sensor.boiler_commandable_heating_setpoint",
+    "binary_sensor.boiler_commandable_dhw_setpoint",
+)
+ALERTE_DUREE = "00:30:00"
+CREER, RETIRER = "persistent_notification.create", "persistent_notification.dismiss"
+MOBILE = "script.notification_envoyer"
+
+
+def _rendre(gabarit: str, etats: dict, **variables) -> str:
+    return Environment().from_string(str(gabarit)).render(
+        is_state=lambda entite, valeur: etats.get(entite, "unknown") == valeur, **variables
+    ).strip()
+
+
+def _condition(condition: dict, etats: dict, declencheur: str) -> bool:
+    genre = condition.get("condition")
+    if genre == "template":
+        return _rendre(condition["value_template"], etats) == "True"
+    if genre == "trigger":
+        ids = condition["id"]
+        return declencheur in (ids if isinstance(ids, list) else [ids])
+    if genre == "state":
+        entites = condition["entity_id"]
+        entites = entites if isinstance(entites, list) else [entites]
+        return all(etats.get(e, "unknown") == condition["state"] for e in entites)
+    raise ValueError(f"condition non reconnue : {condition}")
+
+
+def derouler_alerte(sequence: list, etats: dict, declencheur: str, pendant_attente: dict,
+                    journal: list) -> None:
+    """
+    Déroule la séquence et relève ses appels. `pendant_attente` : états qui
+    changent pendant l'attente. Comme dans Home Assistant, une condition fausse
+    arrête sa branche, pas la séquence qui la contient.
+    """
+    for etape in sequence:
+        if "choose" in etape:
+            branche = next(
+                (c["sequence"] for c in etape["choose"]
+                 if all(_condition(x, etats, declencheur) for x in c["conditions"])),
+                etape.get("default", []),
+            )
+            derouler_alerte(branche, etats, declencheur, pendant_attente, journal)
+        elif "if" in etape:
+            vrai = all(_condition(x, etats, declencheur) for x in etape["if"])
+            derouler_alerte(etape["then"] if vrai else etape.get("else", []),
+                            etats, declencheur, pendant_attente, journal)
+        elif "wait_template" in etape:
+            journal.append(("attente", etape.get("timeout")))
+            etats.update(pendant_attente)
+            if (_rendre(etape["wait_template"], etats) != "True"
+                    and etape.get("continue_on_timeout") is False):
+                raise ValueError("l'expiration de l'attente arrête la séquence")
+        elif "condition" in etape:
+            if not _condition(etape, etats, declencheur):
+                return
+        elif "service" in etape:
+            donnees = etape.get("data", {})
+            journal.append((etape["service"], donnees.get("notification_id")))
+        else:
+            raise ValueError(f"étape non reconnue : {sorted(etape)}")
+
+
+def verifier_alerte_commande(texte: str) -> list[str]:
+    """Écarts entre l'automatisation et le socle, § « Alerte — commande impossible »."""
+    try:
+        bloc = yaml.safe_load(texte)[0]
+        declencheurs = {d["id"]: d for d in bloc["trigger"]}
+        panne, retour = declencheurs["panne"], declencheurs["retour"]
+        rechargement, sequence = declencheurs["rechargement"], bloc["action"]
+        if not all(isinstance(d.get("value_template"), str) for d in (panne, retour)):
+            raise KeyError("value_template")
+    except (yaml.YAMLError, KeyError, TypeError, IndexError) as exc:
+        return [f"automatisation absente ou illisible ({exc!r})"]
+
+    ecarts = []
+    if panne.get("for") != ALERTE_DUREE:
+        ecarts.append(f"délai de {panne.get('for')}, attendu {ALERTE_DUREE}")
+    if "for" in retour:
+        ecarts.append("le retour doit être immédiat")
+    if rechargement.get("event_type") != "automation_reloaded":
+        ecarts.append("aucune reprise sur `automation_reloaded`")
+    if bloc.get("mode") != "restart":
+        ecarts.append("`mode: restart` requis : un retour interrompt une attente ou un envoi")
+    if bloc.get("condition") or "conditions" in bloc:
+        ecarts.append("une condition globale peut empêcher le retrait de la persistante")
+    if re.search(r"^\s*(- )?enabled\s*:", texte, re.MULTILINE):
+        ecarts.append("aucun déclencheur ni étape ne peut être désactivé (`enabled`)")
+
+    try:
+        muets = ("on", "off", "unknown", "unavailable")
+        for stable in ("on", "off"):
+            for chauffage in muets:
+                for ecs in muets:
+                    etats = dict(zip(ALERTE_GARDES, (chauffage, ecs)))
+                    etats["input_boolean.systeme_stable"] = stable
+                    possible = chauffage == ecs == "on"
+                    cas = f"stable={stable}, chauffage={chauffage}, ecs={ecs}"
+                    if (_rendre(panne["value_template"], etats) == "True") != (
+                            stable == "on" and not possible):
+                        ecarts.append(f"déclencheur `panne` faux pour {cas}")
+                    if (_rendre(retour["value_template"], etats) == "True") != possible:
+                        ecarts.append(f"déclencheur `retour` faux pour {cas}")
+
+        sain = dict.fromkeys(ALERTE_GARDES, "on")
+        ident = None
+        for garde in ALERTE_GARDES:
+            en_panne = {**sain, garde: "off"}
+            attendus = [
+                ("panne", en_panne, {}, [CREER, MOBILE]),
+                ("rechargement", en_panne, {}, ["attente", CREER]),
+                ("rechargement", en_panne, sain, ["attente"]),
+                ("retour", sain, {}, [RETIRER]),
+                ("rechargement", sain, {}, [RETIRER]),
+            ]
+            for declencheur, etats, pendant_attente, attendu in attendus:
+                journal: list = []
+                derouler_alerte(sequence, dict(etats), declencheur, pendant_attente, journal)
+                obtenu = [nom for nom, _ in journal]
+                if obtenu != attendu:
+                    ecarts.append(f"`{declencheur}` → {obtenu}, attendu {attendu}")
+                for nom, detail in journal:
+                    if nom == "attente" and detail != ALERTE_DUREE:
+                        ecarts.append(f"attente de {detail} après rechargement")
+                    if nom in (CREER, RETIRER):
+                        ident = ident or detail
+                        if not detail or detail != ident:
+                            ecarts.append(f"notification_id instable : {detail} / {ident}")
+    except Exception as exc:  # gabarit ou étape illisible : non conforme, jamais ignoré
+        ecarts.append(f"lecture impossible ({exc})")
+    return ecarts
+
+
+def test_alerte_commande_impossible() -> None:
+    """
+    T20 — Une impossibilité de commander de 30 minutes est signalée une fois
+    (mobile) et tant qu'elle dure (persistante).
+    Contrat : socle_transactionnel.md, § « Alerte — commande impossible ».
+    """
+    ecarts = verifier_alerte_commande(read(FILE_ALERTE_COMMANDE))
+    for ecart in ecarts:
+        error(f"T20: {ecart} (socle, alerte « commande impossible »)")
+    if not ecarts:
+        ok("T20 — Alerte « commande impossible » : persistante, puis un seul mobile")
+
+
 def test_retry_helpers_declared() -> None:
     """
     T16 — Les helpers retry transactionnels déclarés dans leurs dossiers canoniques.
@@ -760,6 +916,40 @@ def _selftest() -> int:
     expect("C5" not in c5, "N5-C5-satisfait-ailleurs")
     expect("C6" in c5, "N5-succes-non-correle-C6")
 
+    # T20 — l'automatisation réelle est conforme ; chaque mutation est refusée.
+    alerte = read(FILE_ALERTE_COMMANDE)
+    expect(verifier_alerte_commande(alerte) == [], "T20-yaml-reel-conforme")
+    expect(verifier_alerte_commande("") != [], "T20-fichier-absent-non-detecte")
+    for ancien, nouveau in (
+        ("is_state('input_boolean.systeme_stable', 'on')\n           and ", ""),
+        ("and not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')\n"
+         "                    and ",
+         "and not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')\n"
+         "                    or "),
+        ("not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')\n"
+         "                    and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on'))",
+         "(is_state('binary_sensor.boiler_commandable_heating_setpoint', 'off')\n"
+         "                    or is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'off'))"),
+        ("{{ not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')\n"
+         "                        and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')) }}",
+         "{{ true }}"),
+        ('for: "00:30:00"', 'for: "00:05:00"'),
+        ('timeout: "00:30:00"', 'timeout: "00:01:00"'),
+        ("mode: restart", "mode: single"),
+        ("event_type: automation_reloaded", "event_type: autre"),
+        ("      id: retour", "      id: retour\n      enabled: false"),
+        ("condition: []", "condition: [{condition: trigger, id: panne}]"),
+        ("persistent_notification.dismiss", "persistent_notification.dismiss_all"),
+        ("                - condition: trigger\n                  id: panne",
+         "                - condition: trigger\n                  id: [panne, rechargement]"),
+        ("service: script.notification_envoyer", "service: logbook.log"),
+        ("notification_id: chaudiere_commande_impossible\n                title",
+         "notification_id: autre\n                title"),
+    ):
+        expect(alerte.count(ancien) == 1, f"T20-motif-absent {ancien}")
+        expect(verifier_alerte_commande(alerte.replace(ancien, nouveau)) != [],
+               f"T20-mutation-non-detectee {ancien}")
+
     # Faux positifs à éviter.
     expect(verifier_correlation_role(ROLE_T, _FP_ORDRE_INVERSE) == [], "fp-ordre-inverse")
     expect(verifier_correlation_role(ROLE_T, _FP_VIA_HELPER) == [], "fp-via-helper")
@@ -849,6 +1039,7 @@ TESTS = [
     test_guard_stale_declared,
     test_guard_stale_based_on_last_run,
     test_no_guard_data_in_boiler_logic,
+    test_alerte_commande_impossible,
     test_retry_helpers_declared,
     test_retry_chauffage_qualification_timeout,
 ]

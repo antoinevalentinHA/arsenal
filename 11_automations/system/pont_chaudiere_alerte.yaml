@@ -1,0 +1,140 @@
+# ==========================================================
+# 🧠 ARSENAL — AUTOMATISATION
+#     Système — Pont chaudière : commande impossible
+#
+#  ID : 10120000000036
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Prévenir quand Arsenal ne peut plus commander le chauffage
+#   ou l'eau chaude depuis 30 minutes. Observation seule :
+#   aucune commande, aucune remédiation.
+#
+# 📐 CONTRAT
+#   contrats/boiler/socle_transactionnel.md
+#   § « Alerte — commande impossible »
+#
+# 🆔 IDENTIFIANT
+#   - Domaine propriétaire : 1012 - system. Le pont sert à la fois
+#     le chauffage (1024) et l'ECS (1025) : aucun des deux n'en est
+#     seul propriétaire, et aucun préfixe « chaudière » n'existe.
+#     Même choix que la sonde Zigbee2MQTT (10120000000033).
+#   - Calcul de script.generate_next_id_from_prefix : plus grand
+#     suffixe observé + 1. Observé : 10120000000035. Donc 36.
+#   - Observation faite dans le dépôt, toutes branches et tout
+#     l'historique disponible. Le script, lui, lit les
+#     automatisations chargées dans Home Assistant.
+#
+# ⚙️ COMPORTEMENT
+#   - commande impossible pendant 30 min : persistante, puis mobile ;
+#   - retour des deux commandes          : persistante retirée ;
+#   - redémarrage de Home Assistant      : les 30 min repartent de la
+#     stabilisation (`systeme_stable` fait partie du gabarit : il
+#     repasse à `off` au démarrage, puis à `on`) ;
+#   - rechargement des automatisations   : la persistante est retirée
+#     si tout est revenu ; sinon elle est reposée après 30 min, sans
+#     message mobile.
+#
+# 🧱 GARDE-FOUS
+#   - Seul `on` vaut « commande possible » : `off`, `unknown` et
+#     `unavailable` comptent comme une panne.
+#   - Persistante avant mobile : un envoi en échec ne la supprime pas.
+#   - `restart` : un retour interrompt une attente ou un envoi bloqué.
+# ==========================================================
+
+- id: "10120000000036"
+  alias: "Système - Pont chaudière commande impossible"
+  description: >
+    Après 30 minutes sans pouvoir commander le chauffage ou l'eau chaude, pose
+    une notification persistante puis envoie un message mobile. Retire la
+    persistante au retour. Observation seule.
+
+  mode: restart
+
+  trigger:
+    - platform: template
+      value_template: >
+        {{ is_state('input_boolean.systeme_stable', 'on')
+           and not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')
+                    and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')) }}
+      for: "00:30:00"
+      id: panne
+
+    - platform: template
+      value_template: >
+        {{ is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')
+           and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on') }}
+      id: retour
+
+    # Un bloc modifié perd son décompte au rechargement, et un gabarit déjà
+    # vrai ne déclenche pas : la persistante est reposée par ce chemin.
+    - platform: event
+      event_type: automation_reloaded
+      id: rechargement
+
+  condition: []
+
+  action:
+    - choose:
+        - conditions:
+            - condition: state
+              entity_id:
+                - binary_sensor.boiler_commandable_heating_setpoint
+                - binary_sensor.boiler_commandable_dhw_setpoint
+              state: "on"
+          sequence:
+            - service: persistent_notification.dismiss
+              data:
+                notification_id: chaudiere_commande_impossible
+
+        - conditions:
+            - condition: trigger
+              id:
+                - panne
+                - rechargement
+          sequence:
+            # Rechargement : 30 minutes complètes avant de conclure. Si le
+            # décompte d'origine a survécu, il aboutit avant et interrompt
+            # cette attente.
+            - if:
+                - condition: trigger
+                  id: rechargement
+              then:
+                - wait_template: >
+                    {{ is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')
+                       and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on') }}
+                  timeout: "00:30:00"
+                  continue_on_timeout: true
+
+            - condition: template
+              value_template: >
+                {{ not (is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on')
+                        and is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on')) }}
+
+            - service: persistent_notification.create
+              data:
+                notification_id: chaudiere_commande_impossible
+                title: "🔥 Chaudière – Commande impossible"
+                message: >
+                  Le chauffage ou l'eau chaude ne peut pas être commandé.
+                  Vérifier le pont chaudière et son alimentation.
+
+            # Message mobile : seulement au franchissement des 30 minutes.
+            - if:
+                - condition: trigger
+                  id: panne
+              then:
+                - service: script.notification_envoyer
+                  data:
+                    cible: input_text.telephone_parent_1_notify
+                    titre: "🔥 Chaudière – Commande impossible"
+                    message: >
+                      {% set roles = [] %}
+                      {% if not is_state('binary_sensor.boiler_commandable_heating_setpoint', 'on') %}
+                        {% set roles = roles + ['chauffage'] %}
+                      {% endif %}
+                      {% if not is_state('binary_sensor.boiler_commandable_dhw_setpoint', 'on') %}
+                        {% set roles = roles + ['eau chaude'] %}
+                      {% endif %}
+                      Aucune commande possible depuis au moins 30 minutes :
+                      {{ roles | join(' et ') }}.
+                      Vérifier le pont chaudière et son alimentation.
