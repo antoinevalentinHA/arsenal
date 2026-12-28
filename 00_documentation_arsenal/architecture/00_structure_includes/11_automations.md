@@ -107,10 +107,10 @@ Le type réel doit être explicité dans l’en-tête du fichier.
 
 ## Invariants
 
-- ID fourni par Arsenal
+- ID attribué avant l’écriture, selon [`id_automatisations.md`](../03_doctrines/id_automatisations.md)
 - L’ID doit être une chaîne (`string`)
 - Les guillemets autour de l’ID sont obligatoires
-- Pas d’auto-génération d’ID
+- Pas d’ID créé hors du calcul canonique défini par cette doctrine
 - Pas de dépendance par alias
 - Toute condition importante doit être explicitement visible
 - Toute automation doit posséder une responsabilité identifiable

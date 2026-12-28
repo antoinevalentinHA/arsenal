@@ -116,6 +116,18 @@ binary_sensor.boiler_bridge_degraded
 sensor.boiler_bridge_sante
 ```
 
+**Synthèse globale — lecture de `chain.status`** : `sensor.boiler_bridge_sante`
+lit l'attribut `chain` de `sensor.boiler_telemetry_status`, pas son état. La
+valeur publiée `unavailable` y serait confondue avec l'état réservé
+`unavailable` de Home Assistant.
+
+| Situation | Synthèse (pont en ligne, battement frais) |
+|---|---|
+| `chain.status` = `ok` | `ok` |
+| `chain.status` = `degraded` | `degraded` |
+| `chain.status` = `unavailable` : chaîne hors service, publiée par un service vivant | `degraded` |
+| attribut absent, valeur hors vocabulaire, source muette | `unknown` |
+
 ---
 
 ### 3.3 Télémétrie chaudière

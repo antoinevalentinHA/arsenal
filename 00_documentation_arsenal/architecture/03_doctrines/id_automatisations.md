@@ -93,7 +93,7 @@ Un ID Arsenal est composé de :
 Le préfixe d’ID :
 
 - représente un **DOMAINE FONCTIONNEL Arsenal**
-- est sélectionné **EXPLICITEMENT** par l’utilisateur  
+- est choisi **EXPLICITEMENT**, d’après le domaine fonctionnel propriétaire  
 
 Le lien domaine ↔ préfixe :
 
@@ -153,9 +153,33 @@ il est considéré comme **NON AUTORISÉ** à produire des automatisations.
 
 L’attribution d’un nouvel ID repose sur :
 
-- un choix utilisateur explicite du préfixe actif  
+- un choix explicite du préfixe  
 - une observation de l’existant réel (automations déclarées)  
 - un calcul externe au YAML (outil dédié)  
+
+### Calcul canonique
+
+Le calcul est celui de `script.generate_next_id_from_prefix`, disponible dans
+le tableau de bord « ID Automatisations » :
+
+1. **Préfixe** : celui du domaine fonctionnel propriétaire, parmi les options
+   de `input_select.prefix_id_select`.
+2. **Suffixe** : le plus grand suffixe existant pour ce préfixe, plus un
+   (1 si le préfixe n’a encore aucun ID).
+3. **ID** : préfixe suivi du suffixe sur 10 chiffres.
+
+### Vérification avant écriture
+
+Le générateur ne voit que les automatisations chargées dans Home Assistant.
+Le dépôt ne montre que celles qui y sont écrites. Avant toute écriture YAML,
+l’ID calculé doit donc être absent :
+
+- du dépôt, sur `main`  
+- des autres branches et des pull requests ouvertes  
+- de l’historique, car un ID supprimé n’est jamais réutilisé  
+
+S’il est déjà pris, on retient le premier suffixe supérieur à tous ceux
+trouvés.
 
 Aucun ID n’est :
 
@@ -167,10 +191,10 @@ Aucun ID n’est :
 
 ## 🔒 INVARIANTS ABSOLUS
 
-- Un ID est fourni **AVANT** toute écriture YAML  
+- Un ID est attribué **AVANT** toute écriture YAML  
 - Un ID ne change jamais après création  
-- Un ID n’est jamais généré par ChatGPT  
-- Un ID n’est jamais modifié par ChatGPT  
+- Un ID résulte toujours du calcul canonique, quel que soit celui qui l’applique  
+- Un ID existant n’est jamais modifié par un outil externe  
 - Un ID ne dépend pas :
   - du nom de l’automatisation  
   - de son contenu  
@@ -208,8 +232,8 @@ Cet invariant est opposable à tout outil externe (ChatGPT inclus).
 Il est strictement interdit :
 
 - de générer un ID « temporaire »  
-- de déduire un préfixe à partir d’un domaine  
-- d’incrémenter un ID existant manuellement  
+- de déduire un préfixe d’un dossier ou d’un nom de fichier  
+- d’incrémenter un ID existant hors du calcul canonique  
 - de réutiliser un ID supprimé  
 - de modifier un ID pour des raisons de lisibilité  
 
@@ -217,16 +241,26 @@ Il est strictement interdit :
 
 ## 🤖 OUTILS EXTERNES (ChatGPT, IA, générateurs)
 
-Les outils externes :
+Un outil externe peut créer un ID, **à condition** d’appliquer les règles de
+ce document. *(Règle précisée par le propriétaire le 2026-12-28 ; auparavant,
+toute génération par un outil externe était exclue.)*
 
-- consomment un ID fourni  
-- ou s’arrêtent si l’ID n’est pas fourni  
+Il doit :
 
-Ils n’ont **AUCUN** droit de :
+- utiliser l’ID qui lui est fourni, s’il y en a un  
+- sinon, appliquer le calcul canonique et faire la vérification avant écriture  
+- justifier le préfixe choisi selon
+  [`prefixe_domaine_automatisations.md`](./prefixe_domaine_automatisations.md)  
+- écrire dans la pull request ce calcul, cette justification et ce qu’il n’a pas
+  pu vérifier (par exemple Home Assistant, s’il n’y a pas accès)  
+- s’arrêter et demander si le domaine propriétaire est ambigu, ou si aucun
+  préfixe déclaré ne convient  
 
-- génération  
-- suggestion  
-- correction d’ID  
+Il n’a **AUCUN** droit :
+
+- d’inventer un ID ou de le choisir sans ce calcul  
+- de créer un préfixe : cette décision reste au propriétaire du système  
+- de modifier ou de corriger un ID existant  
 
 Toute production YAML via un outil externe  
 sans ID explicite est **INVALIDE**.

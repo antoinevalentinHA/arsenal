@@ -109,6 +109,8 @@ jobs:
             check_aspirateur_contracts.py
             # --- electromenager (1) ---
             check_electromenager_contracts.py
+            # --- panne (1) ---
+            check_panne_secteur_contracts.py
             # --- presence_maison (15) ---
             check_alarme_contracts.py
             check_babysitting_contracts.py

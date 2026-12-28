@@ -178,7 +178,8 @@ binary_sensor.blocage_armement_incoherent
 
 Condition de déclenchement :
 
-- passage `off → on`
+- passage `off → on`, ou diagnostic déjà `on` lorsque `input_boolean.systeme_stable`
+  passe à `on` (anomalie présente dès le démarrage)
 - persistance ≥ 500 ms
 
 ---

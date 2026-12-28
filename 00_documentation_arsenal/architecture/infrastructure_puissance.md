@@ -65,8 +65,11 @@ Alimentées directement par le secteur, **sans secours UPS ni Bluetti**. Pendant
 
 ## 🛠️ MAINTENANCE & MONITORING
 L'état de l'onduleur et des batteries est intégré à Arsenal :
-- **Entité** : `sensor.ups_status` / `binary_sensor.on_battery`.
-- **Action de sécurité** : Si la batterie de l'onduleur passe sous 20%, Arsenal ordonne l'arrêt propre (Graceful Shutdown) du NAS et de HA pour protéger les données.
+- **Entités** : `sensor.ups_code_d_etat`, `sensor.ups_autonomie_de_la_batterie`, `binary_sensor.critere_ups_sur_batterie` et `binary_sensor.ups_arret_ha_recommande`.
+- **Action de sécurité** : Home Assistant demande son propre arrêt propre lorsque l'onduleur est sur batterie depuis au moins 60 s et qu'il reste moins de 10 min d'autonomie, ou que son seuil de batterie faible est atteint. Contrat propriétaire : [`contrats/ups_arret_ha.md`](../contrats/ups_arret_ha.md).
+- **NAS** : aucune automatisation du dépôt ne l'arrête ; son arrêt relève de ses propres réglages. L'onduleur lui est relié, ce qui limite l'arrêt propre de Home Assistant (§6.1 du même contrat).
+
+> **CORRIGÉ le 2026-12-28.** Cette section citait deux entités absentes du dépôt, un seuil de 20 % et un arrêt du NAS ordonné par Arsenal. Aucun des trois ne correspondait au YAML.
 
 ---
 

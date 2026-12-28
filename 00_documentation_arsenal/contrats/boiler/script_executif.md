@@ -110,9 +110,9 @@ façon opposable par
 [`30_decision_centrale__amendement_garde_execution.md`](../chauffage/30_decision_centrale__amendement_garde_execution.md)
 §2 — le présent contrat n'en duplique pas la définition, il en consomme le
 résultat composé. **`<prefix>/bridge/online` seul reste nécessaire, jamais
-suffisant** : l'écrivain souverain n'implémente aucune politique de
-reconnexion, et son retenu peut demeurer `offline` alors que le service est
-vivant (même amendement §1).
+suffisant** : il atteste la connexion au courtier MQTT, pas la lecture de la
+chaudière ni la fraîcheur de la mesure du rôle (même amendement §1, corrigé le
+2026-12-28).
 
 ### 4.2 Aucune transaction résiduelle
 

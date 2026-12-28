@@ -25,6 +25,8 @@
 #  ⚙️ PRINCIPE
 #
 #     - Déclenchement sur fin du timer de réarmement
+#     - Rattrapage à la stabilisation du système : une échéance
+#       tombée pendant un arrêt de HA n'est jamais notifiée
 #     - Vérification de l’état courant du booléen :
 #         • ON  → extinction normale
 #         • OFF → aucune action, simple journalisation
@@ -58,7 +60,7 @@
   mode: single
 
   # ======================================================
-  # 🔔 Déclencheur — Fin du timer
+  # 🔔 Déclencheurs — Fin du timer, ou système stabilisé
   # ======================================================
   trigger:
     - platform: event
@@ -66,10 +68,19 @@
       event_data:
         entity_id: timer.pluie_zigbee_rearm
 
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+
   # ======================================================
   # ✅ Condition — Timer valide et capteur exploitable
   # ======================================================
   condition:
+    # Un timer encore actif se terminera de lui-même.
+    - condition: state
+      entity_id: timer.pluie_zigbee_rearm
+      state: "idle"
+
     - condition: template
       value_template: >
         {{ states('input_boolean.pluie_zigbee_virtuel') not in ['unknown','unavailable','none'] }}
