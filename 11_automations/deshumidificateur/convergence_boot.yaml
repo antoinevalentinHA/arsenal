@@ -1,6 +1,7 @@
 # ==========================================================
 #  🧠 ARSENAL — AUTOMATION :
-#     Déshumidificateur – Convergence au démarrage
+#     Déshumidificateur – Convergence au démarrage et au retour
+#     de disponibilité
 #
 #  ID : 10060000000012
 # ----------------------------------------------------------
@@ -11,21 +12,36 @@
 #     `reconciliation_demarrage` : après `systeme_stable`, republie une décision
 #     QUALIFIÉE et déclenche UNE seule impulsion d'application.
 #
+#     Même convergence quand le SwitchBot ou la prise de mesure revient : sans
+#     lui, l'écrivain s'arrête avant toute commande et rien ne reprenait la
+#     décision. Elle est RÉÉVALUÉE, jamais rejouée.
+#
 #     Cette automation N'APPELLE JAMAIS l'écrivain `set_deshumidificateur_state`
 #     (hors numerus clausus §2). Elle publie via `converger_auto` (producteur pur)
 #     et signale l'application — qui reste le consommateur exécutoire unique.
 #
 #  🧭 SÉQUENCE
-#     1. attendre `systeme_stable` (sinon abstention totale) ;
+#     1. partir 5 min après le passage de `systeme_stable` à `on` : c'est la
+#        stabilité exigée du besoin (contrat deshumidificateur.md). Un besoin
+#        restauré puis démenti par la première mesure ne lance pas de cycle.
+#        Ou partir 2 min après le retour de la commande ou de la mesure, hors de
+#        ces 5 min : la prise republie d'abord sa dernière valeur connue.
+#        Sans mesure lisible : abstention dans les deux cas ; son retour prend
+#        le relais. Au retour : abstention aussi si la commande manque, si une
+#        transaction est en cours, si l'état est conforme, ou si un échec est
+#        déjà qualifié sur cette cible. Un clignotement ne rend donc jamais de
+#        budget (deux corrections au plus) ;
 #     2. titulaire AUTO :
 #          avant = decision_auto RESTAURÉ (scalaire connu, lu AVANT) ;
-#          converger_auto(boot) publie D et le retourne ;
+#          converger_auto publie D et le retourne (boot : conservateur ;
+#          retour : politique complète, durées minimales comprises) ;
 #          exclusivité A/B sur valeurs connues (aucune relecture du template sensor) :
 #            D ∉ {on,off}  → abstention (etat_commande indisponible) ;
 #            D != avant    → le changement d'état portera l'impulsion (trigger A) ;
 #            D == avant     → aucun changement → émettre `application_requise` (B).
-#     3. titulaire MANUEL : aucune convergence auto ; la consigne restaurée est
-#        l'exécutoire → émettre `application_requise` (impulsion unique).
+#     3. titulaire MANUEL, au démarrage seulement : aucune convergence auto ;
+#        la consigne restaurée est l'exécutoire → émettre `application_requise`
+#        (impulsion unique). Au retour de disponibilité : aucune action.
 #
 #     Une valeur `decision_auto` restaurée n'est JAMAIS appliquée avant d'avoir
 #     été republiée/qualifiée ici (§4, INV-AUT-6).
@@ -34,21 +50,96 @@
 - id: "10060000000012"
   alias: "Déshumidificateur - Convergence au démarrage"
   description: >
-    Convergence ordonnée au boot (absorbe reconciliation). Republie une décision
-    qualifiée via converger_auto (producteur pur) puis déclenche une impulsion
-    d'application unique. N'appelle jamais l'écrivain.
+    Convergence ordonnée au boot et au retour du SwitchBot ou de la mesure.
+    Republie une décision qualifiée via converger_auto (producteur pur) puis
+    déclenche une impulsion d'application unique. N'appelle jamais l'écrivain.
   mode: single
 
   trigger:
-    - platform: homeassistant
-      event: start
+    # Le FRONT vers `on`, et non l'événement de démarrage suivi d'une attente :
+    # `systeme_stable` est restauré à `on`, une attente passerait aussitôt et
+    # l'application refuserait l'impulsion pendant les 45 s de stabilisation.
+    - platform: state
+      entity_id: input_boolean.systeme_stable
+      to: "on"
+      for: "00:05:00"
+      id: demarrage
+
+    # Commande (SwitchBot) ou mesure (prise) de nouveau disponible.
+    - platform: state
+      entity_id:
+        - switch.deshumidificateur
+        - sensor.prise_deshumidificateur_power
+      from: ["unavailable", "unknown"]
+      not_to: ["unavailable", "unknown"]
+      for: "00:02:00"
+      id: retour_disponibilite
+
+  condition:
+    - condition: state
+      entity_id: input_boolean.systeme_stable
+      state: "on"
+
+    # Sans mesure, `binary_sensor.deshumidificateur_actif` vaut `off` : l'état
+    # réel est inconnu. Aucune convergence, y compris au démarrage.
+    - condition: template
+      value_template: "{{ is_number(states('sensor.prise_deshumidificateur_power')) }}"
+
+    - condition: or
+      conditions:
+        - condition: trigger
+          id: demarrage
+
+        # Retour de disponibilité, en régime AUTOMATIQUE seulement : en manuel,
+        # rien ne distingue une consigne non appliquée d'un geste au bouton de
+        # l'appareil, qui doit être respecté. Commande présente, aucune
+        # transaction en cours (son verdict n'est écrit qu'après 2 min). Un
+        # retour pendant les 5 min du démarrage est laissé au déclencheur
+        # ci-dessus.
+        - condition: and
+          conditions:
+            - condition: state
+              entity_id: input_boolean.systeme_stable
+              state: "on"
+              for: "00:05:00"
+            - condition: state
+              entity_id: input_select.deshumidificateur_titulaire_autorite
+              state: automatique
+            - condition: template
+              value_template: >
+                {{ states('switch.deshumidificateur') not in ['unavailable', 'unknown']
+                   and is_state('script.set_deshumidificateur_state', 'off') }}
+            - condition: or
+              conditions:
+                # Décision connue et non réalisée, sans échec déjà qualifié sur
+                # cette cible (deux corrections au plus).
+                - condition: template
+                  value_template: >
+                    {% set cible = states('sensor.deshumidificateur_etat_commande') %}
+                    {{ cible in ['on', 'off']
+                       and cible != states('binary_sensor.deshumidificateur_actif')
+                       and not (is_state('input_text.deshum_guard_last_verdict', 'not_confirmed')
+                                and is_state('input_text.deshum_guard_last_expected_state', cible)) }}
+                # Besoin apparu pendant l'arrêt, mesure absente au démarrage :
+                # aucune décision n'a été prise. Mêmes exigences que
+                # l'activation ordinaire (besoin tenu 5 min, gel échu).
+                - condition: and
+                  conditions:
+                    - condition: state
+                      entity_id: binary_sensor.deshumidificateur_cave_demarrage_recommande
+                      state: "on"
+                      for: "00:05:00"
+                    - condition: state
+                      entity_id: timer.deshumidificateur_blocage_redemarrage
+                      state: "idle"
+                    - condition: template
+                      value_template: >
+                        {{ not is_state('sensor.deshumidificateur_etat_commande', 'on')
+                           and is_state('binary_sensor.deshumidificateur_actif', 'off')
+                           and not (is_state('input_text.deshum_guard_last_verdict', 'not_confirmed')
+                                    and is_state('input_text.deshum_guard_last_expected_state', 'on')) }}
 
   action:
-    # Gate de stabilité : aucune convergence avant stabilisation (sinon abstention).
-    - wait_template: "{{ is_state('input_boolean.systeme_stable', 'on') }}"
-      timeout: "00:03:00"
-      continue_on_timeout: false
-
     - choose:
         # ── Titulaire AUTOMATIQUE : converger puis impulsion unique ──
         - conditions:
@@ -60,7 +151,10 @@
                 avant: "{{ states('input_select.deshumidificateur_decision_auto') }}"
             - service: script.deshumidificateur_converger_auto
               data:
-                contexte: boot
+                # Boot : conservateur (recopie l'état réel, sauf besoin non
+                # servi : un arrêt en attente n'est pas repris). Retour de disponibilité : politique
+                # complète, durées minimales de marche et d'arrêt comprises.
+                contexte: "{{ 'boot' if trigger.id == 'demarrage' else 'restitution' }}"
               response_variable: conv
             # Exclusivité A/B : événement SEULEMENT si l'exécutoire ne change pas.
             - choose:

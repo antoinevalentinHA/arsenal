@@ -2,10 +2,13 @@
 """
 Arsenal — Validation contractuelle : Déshumidificateur — Métier
 Contrat (source normative) : 00_documentation_arsenal/contrats/deshumidificateur/deshumidificateur.md
+Convergence : 00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md (§4)
 """
 from pathlib import Path
 import re
 import sys
+
+import yaml
 
 DOMAIN = "DESHUMIDIFICATEUR METIER"
 ROOT = Path(__file__).resolve().parents[2]
@@ -199,6 +202,148 @@ def test_automations_do_not_write_physical_switch_directly():
     print("✔ automations metier sans pilotage direct du switch physique")
 
 
+def test_convergence_part_sur_des_fronts():
+    """Démarrage : passage de `systeme_stable` à `on` tenu 5 min, jamais une attente
+    lancée au démarrage (l'entité est restaurée à `on`). Retour de disponibilité, tenu
+    2 min : commande présente, aucune transaction en cours, écart constaté, aucun échec
+    déjà qualifié, politique complète. Mesure lisible exigée dans les deux cas. Le gel
+    survit au redémarrage. L'écrivain conclut toujours par le guard."""
+    path = require_file("11_automations/deshumidificateur/convergence_boot.yaml")
+    if not path.is_file():
+        return
+    auto = yaml.safe_load(read(path))[0]
+
+    def liste(valeur):
+        return valeur if isinstance(valeur, list) else [] if valeur is None else [valeur]
+
+    def actif(noeud):
+        return noeud.get("enabled", True) is True
+
+    def sous(noeud):
+        return [c for c in liste((noeud or {}).get("conditions")) if actif(c)]
+
+    def choisir(conditions, genre):
+        return [c for c in conditions if c.get("condition") == genre]
+
+    def gabarits(conditions):
+        return " ".join(str(c.get("value_template", "")) for c in choisir(conditions, "template"))
+
+    def etat(conditions, entite, valeur, duree=None):
+        return any(
+            c.get("entity_id") == entite and c.get("state") == valeur and c.get("for") == duree
+            for c in choisir(conditions, "state"))
+
+    def sans_echec(cible):
+        return (r"and not \(is_state\('input_text\.deshum_guard_last_verdict', 'not_confirmed'\)"
+                r"\s+and is_state\('input_text\.deshum_guard_last_expected_state', " + cible + r"\)\)")
+
+    declencheurs = [t for t in liste(auto.get("trigger", auto.get("triggers"))) if actif(t)]
+    communes = [c for c in liste(auto.get("condition", auto.get("conditions"))) if actif(c)]
+    actions = str(auto.get("action", auto.get("actions")))
+
+    assert_ok(
+        any(liste(t.get("entity_id")) == ["input_boolean.systeme_stable"]
+            and t.get("to") == "on" and t.get("for") == "00:05:00" for t in declencheurs)
+        and not any(t.get("event") == "start" for t in declencheurs)
+        and "input_boolean.systeme_stable" not in actions,
+        "Convergence : le démarrage doit partir du passage de systeme_stable à on, tenu 5 min",
+    )
+
+    retours = [
+        t for t in declencheurs
+        if {"unavailable", "unknown"} <= set(liste(t.get("from")))
+        and {"unavailable", "unknown"} <= set(liste(t.get("not_to")))
+    ]
+    assert_ok(
+        {e for t in retours for e in liste(t.get("entity_id"))}
+        == {"switch.deshumidificateur", "sensor.prise_deshumidificateur_power"},
+        "Convergence : le retour de la commande ET de la mesure doit la déclencher",
+    )
+    assert_ok(
+        all(t.get("for") == "00:02:00" for t in retours),
+        "Convergence : le retour doit tenir 2 min (la prise republie sa dernière valeur)",
+    )
+
+    # Gardes communes aux deux déclencheurs.
+    assert_ok(
+        etat(communes, "input_boolean.systeme_stable", "on"),
+        "Convergence : garde systeme_stable absente",
+    )
+    assert_ok(
+        any(str(c.get("value_template", "")).strip()
+            == "{{ is_number(states('sensor.prise_deshumidificateur_power')) }}"
+            for c in choisir(communes, "template")),
+        "Convergence : aucune action sans mesure lisible, y compris au démarrage",
+    )
+
+    # Démarrage, OU retour de disponibilité avec toutes ses gardes.
+    voies = [v for c in choisir(communes, "or") for v in sous(c)]
+    retour = [v for v in voies if v.get("condition") == "and"]
+    assert_ok(
+        len(voies) == 2 and len(retour) == 1
+        and [v.get("id") for v in choisir(voies, "trigger")] == ["demarrage"],
+        "Convergence : seules voies admises, le démarrage et le retour de disponibilité gardé",
+    )
+    gardes = sous(retour[0]) if retour else []
+    assert_ok(
+        etat(gardes, "input_boolean.systeme_stable", "on", "00:05:00"),
+        "Convergence : un retour pendant les 5 min du démarrage ne doit pas agir",
+    )
+    for motif, sens in (
+        (r"\{\{ states\('switch\.deshumidificateur'\) not in \['unavailable', 'unknown'\]",
+         "commande disponible"),
+        (r"and is_state\('script\.set_deshumidificateur_state', 'off'\)",
+         "aucune transaction en cours"),
+    ):
+        assert_ok(
+            re.search(motif, gabarits(gardes)) is not None,
+            f"Convergence : garde absente au retour de disponibilité : {sens}",
+        )
+
+    assert_ok(
+        etat(gardes, "input_select.deshumidificateur_titulaire_autorite", "automatique"),
+        "Convergence : en manuel, un retour ne doit rien commander (geste au bouton respecté)",
+    )
+
+    motifs = [m for c in choisir(gardes, "or") for m in sous(c)]
+    besoin = [m for m in motifs if m.get("condition") == "and"]
+    assert_ok(
+        len(motifs) == 2 and len(besoin) == 1
+        and re.search(
+            r"cible in \['on', 'off'\]\s+and cible != states\('binary_sensor\.deshumidificateur_actif'\)"
+            r"\s+" + sans_echec("cible"), gabarits(motifs)) is not None,
+        "Convergence : au retour, agir sur un écart constaté et sans échec déjà qualifié",
+    )
+    besoin = sous(besoin[0]) if besoin else []
+    assert_ok(
+        etat(besoin, "binary_sensor.deshumidificateur_cave_demarrage_recommande", "on", "00:05:00")
+        and etat(besoin, "timer.deshumidificateur_blocage_redemarrage", "idle")
+        and re.search(
+            r"is_state\('binary_sensor\.deshumidificateur_actif', 'off'\)\s+" + sans_echec("'on'"),
+            gabarits(besoin)) is not None,
+        "Convergence : un besoin sans décision suit les exigences de l'activation ordinaire",
+    )
+    assert_ok(
+        "'boot' if trigger.id == 'demarrage' else 'restitution'" in actions,
+        "Convergence : le retour de disponibilité doit appliquer la politique complète",
+    )
+
+    gel = yaml.safe_load(read(require_file("08_timers/deshumidificateur/blocage.yaml")))
+    assert_ok(
+        gel["deshumidificateur_blocage_redemarrage"].get("restore") is True,
+        "Timer de blocage : restore: true requis (le gel doit survivre au redémarrage)",
+    )
+
+    ecrivain = without_full_line_comments(
+        read(require_file("10_scripts/deshumidificateur/forcer_etat.yaml")))
+    assert_ok(
+        len(re.findall(r"action: switch\.turn_(?:on|off)\n\s+continue_on_error: true", ecrivain)) == 2,
+        "Ecrivain : une erreur de commande doit atteindre le guard (continue_on_error)",
+    )
+
+    print("✔ convergence declenchee par des fronts, retour de disponibilite garde")
+
+
 def test_test_registry_matches_functions():
     defined = {
         name for name, value in globals().items()
@@ -224,6 +369,7 @@ TESTS = [
     "test_no_last_changed_in_temporal_decision_scope",
     "test_timers_are_explicitly_used_by_discipline",
     "test_automations_do_not_write_physical_switch_directly",
+    "test_convergence_part_sur_des_fronts",
     "test_test_registry_matches_functions",
 ]
 

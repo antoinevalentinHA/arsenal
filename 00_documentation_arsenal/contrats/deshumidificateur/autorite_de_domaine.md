@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — DÉSHUMIDIFICATEUR CAVE
 ## Autorité de domaine — régimes automatique et manuel
 
-**Version contrat :** v1.0
+**Version contrat :** v1.1
 
 | Champ | Valeur |
 |---|---|
@@ -95,7 +95,32 @@ jusqu'à restitution explicite**. **Aucune expiration** dans ce contrat : l'expi
 
 **Redémarrage.** Déterministe, conforme au titulaire restauré, **sans reprise silencieuse** ; après le
 gate de stabilité, application **unique** de la décision exécutoire du titulaire restauré (convergence
-boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`.
+boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`. La convergence attend **5 min après** ce
+gate (v1.1), durée de stabilité déjà exigée du besoin ([`deshumidificateur.md`](deshumidificateur.md),
+§ Activation différée) : un besoin restauré puis démenti par la première mesure ne lance aucun cycle.
+
+En automatique, la convergence au démarrage recopie l'état réel, sauf besoin non servi, qu'elle publie `on` :
+elle ne reprend donc pas un **arrêt** en attente au moment du redémarrage. Un redémarrage relance
+l'application même après un échec déjà qualifié : le plafond de deux corrections vaut pour **chaque**
+démarrage.
+
+**Retour de disponibilité (v1.1), régime automatique seulement.** Une décision prise pendant que le
+SwitchBot est absent n'émet aucune commande. Au retour du SwitchBot ou de la mesure, tenu 2 min, une
+convergence **réévalue** la décision par le producteur, durées minimales de marche et d'arrêt comprises.
+Elle n'agit que si le SwitchBot **et** la mesure sont disponibles, si aucune transaction n'est en cours, si
+un écart est constaté (ou si un besoin tenu 5 min n'a reçu aucune décision) et si aucun échec n'est déjà
+qualifié sur la même cible, même ancien. Elle ne rejoue aucune commande passée. **Un clignotement de
+disponibilité ne rend jamais un budget de corrections.**
+
+**Régime manuel : aucune reprise au retour (v1.1).** Rien ne distingue une consigne non appliquée d'un
+appareil arrêté ou lancé à son propre bouton, et ce geste prime. **Une consigne donnée pendant que le
+SwitchBot ou la mesure est absent peut donc rester sans effet**, comme celle qu'une coupure de courant a
+interrompue ou qu'un redémarrage n'a pas pu appliquer. Pour l'appliquer : choisir l'autre état, puis de
+nouveau l'état voulu. Le redémarrage suivant l'applique aussi, si les deux sont alors présents.
+
+**Mesure absente (v1.1).** La convergence n'agit jamais sans mesure lisible, au démarrage comme au retour.
+Cette garde ne couvre qu'elle : sans mesure, l'état réel vaut `off` (repli retenu, C34 vague 1, § 10.5), et
+une décision ordinaire ou un retry peut encore émettre une commande.
 
 ---
 
@@ -152,6 +177,10 @@ Le retry (`retry_on`/`retry_off`) **relit la décision exécutoire courante avan
 - L'**automation d'application** est le **consommateur exécutoire unique** de la décision exécutoire et
   l'**unique appelant fonctionnel** de `set_deshumidificateur_state` (hors retry, §7). `reconciliation_demarrage`
   est **absorbée** par la convergence boot de l'application.
+- La **convergence** (démarrage et retour de disponibilité, §4) n'appelle pas l'écrivain : elle fait
+  réévaluer la décision par le producteur, puis signale l'application.
+- L'écrivain **conclut toujours** par le guard, y compris quand l'émission lève une erreur (v1.1). Sans
+  verdict, l'échec resterait invisible et ne compterait pas dans les deux corrections.
 
 ---
 
@@ -203,7 +232,11 @@ L'invariant I1 « aucun appel direct à `switch.deshumidificateur` » est **migr
     (`mode: queued` sans perte, relecture live, abstention si invalide/conforme ; impulsion unique
     état-OU-événement) ;
   - **convergence au démarrage** `deshumidificateur_convergence_boot` + primitive `converger_auto`
-    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4) ;
+    (producteur pur ; absorbe `reconciliation_demarrage`) ; restitution déterministe (§4). Elle part au
+    **passage** de `input_boolean.systeme_stable` à `on`, tenu 5 min : cette entité étant restaurée à `on`,
+    une attente lancée au démarrage passerait aussitôt. Elle part aussi 2 min après le retour de
+    `switch.deshumidificateur` ou de `sensor.prise_deshumidificateur_power` (la prise peut d'abord
+    republier sa dernière valeur) ;
   - **retry souverain** `retry_on`/`retry_off` (§7) ;
   - **garde CI** `R-CALL-DESHUM` : numerus clausus {application, retry_on, retry_off} + anti-routage
     switchbot (§2/§9).
