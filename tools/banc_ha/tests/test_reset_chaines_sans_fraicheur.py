@@ -1,5 +1,7 @@
 """Un retour constaté referme l'épisode, y compris sur les chaînes sans axe fraîcheur.
 
+Un retour trop bref n'est pas un retour : il ne referme rien et ne rend aucun budget.
+
 Chaînes jouées sur le YAML réel, capteurs d'état compris : SwitchBot BLE et pont
 iDiamant (`axe_fraicheur: false`), Synology comme témoin à axe fraîcheur.
 """
@@ -166,3 +168,71 @@ async def test_retour_dans_le_delai_d_attente_inchange(banc, nom):
     await c.revenir()
     assert c.fermee and b.compte(RELOAD) == 1
     assert [t for t in b.notifications() if "OK" in t] and not [t for t in b.notifications() if "échec" in t]
+
+
+# -- un retour trop bref n'est pas un retour --------------------------------------
+
+async def _bref(c, secondes, membres=None):
+    """Des équipements répondent `secondes`, puis tous disparaissent de nouveau."""
+    for m in membres or c.membres:
+        c.b.etat(m, "1")
+    await c.b.avancer(seconds=secondes)
+    c.equipements("unavailable")
+
+
+async def _clignoter(c):
+    """Une seconde sur deux pendant 5 min."""
+    for _ in range(150):
+        await _bref(c, 1)
+        await c.b.avancer(seconds=1)
+
+
+RETOURS_BREFS = {
+    "1_s": lambda c: _bref(c, 1),
+    "90_s": lambda c: _bref(c, 90),
+    "119_s": lambda c: _bref(c, 119),
+    "un_seul_membre": lambda c: _bref(c, 1, c.membres[:1]),
+    "une_seconde_sur_deux": _clignoter,
+}
+
+
+@pytest.mark.parametrize("tentatives", [1, 5])
+@pytest.mark.parametrize("retour", RETOURS_BREFS)
+@pytest.mark.parametrize("nom", SANS_FRAICHEUR)
+async def test_retour_trop_bref_ne_referme_rien(banc, nom, retour, tentatives):
+    """L'équipement n'a pas répondu 2 min d'affilée : compteur gardé, aucune clôture notifiée."""
+    b, c = await _monter(banc, nom)
+    await c.tomber()
+    await b.avancer(hours=6) if tentatives == 5 else await b.avancer(minutes=4)
+    avant = b.notifications()
+    await RETOURS_BREFS[retour](c)
+    assert c.compteur == f"{tentatives}.0"
+    await b.avancer(minutes=4)
+    assert (c.compteur, b.notifications()) == (f"{tentatives}.0", avant)
+
+
+@pytest.mark.parametrize("nom", SANS_FRAICHEUR)
+async def test_retour_tenu_deux_minutes_referme(banc, nom):
+    b, c = await _monter(banc, nom)
+    await c.tomber()
+    await b.avancer(minutes=4)
+    await _bref(c, 60)
+    await b.avancer(seconds=1)
+    c.equipements("1")
+    await b.avancer(seconds=118)
+    assert c.compteur == "1.0", "la temporisation repart à chaque disparition"
+    await b.avancer(seconds=4)
+    assert c.fermee
+
+
+@pytest.mark.parametrize("nom", SANS_FRAICHEUR)
+async def test_clignotement_ne_rend_pas_de_budget(banc, nom):
+    """24 h d'absence, une seconde de retour toutes les 30 min : un seul épisode, borné."""
+    b, c = await _monter(banc, nom, *([ESCALADE] if nom == "pont" else []))
+    for _ in range(48):
+        c.equipements("unavailable")
+        await b.avancer(minutes=30)
+        await _bref(c, 1)
+    assert (b.compte(RELOAD), c.compteur) == (5, "5.0")
+    assert b.compte(COUPURE) == (1 if nom == "pont" else 0)
+    assert len([t for t in b.notifications() if "blocage" in t]) == 1

@@ -272,7 +272,14 @@ le débounce de 2 minutes a été coupé à environ 90 secondes. Le compteur est
 > - compteur à 5 : plus aucune relance.
 >
 > Corrigé par [`resilience_integrations.md`](resilience_integrations.md) **v3.10**
-> (R-RECOV-2, contrôle CI R20-reset).
+> (R-RECOV-2, contrôles CI R20-reset et R22-retour).
+>
+> **Portée du tir unique (R-PONT-4).** Un pont qui répond moins de 2 minutes
+> d'affilée reste dans le même épisode : pas de nouveau power-cycle. Seule
+> exception, déjà en place : un retour dans les 3 minutes qui suivent un
+> rechargement, même bref, vaut succès de la tentative. Un pont qui tient
+> 2 minutes puis se fige ouvre un nouvel épisode, avec son propre power-cycle.
+> Aucun plafond journalier ne borne ces épisodes successifs.
 
 > **R-PONT-9 (opérationnel).** Tant que R-PONT-8 n'est pas levée, un compteur
 > laissé à une valeur non nulle après un épisode clos **doit être remis à zéro**
@@ -357,8 +364,9 @@ configuration — qui sont exactement les deux qui ont détecté l'incident du
 - **v1.3** — 2026-12-27. **Levée de R-PONT-8 rectifiée** (§8.2) : la remise à zéro
   du compteur restait refusée pour ce pont hors retour rapide, ce qui pouvait
   supprimer l'échelon 2 aux incidents suivants. Corrigé dans le script canon
-  (`resilience_integrations.md` v3.10). Aucune modification de la politique
-  d'escalade.
+  (`resilience_integrations.md` v3.10). Portée du tir unique précisée : un retour
+  de moins de 2 minutes ne referme pas l'épisode. Aucune modification de la
+  politique d'escalade.
 
 ---
 

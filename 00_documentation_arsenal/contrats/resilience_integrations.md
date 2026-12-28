@@ -146,6 +146,20 @@ l'épisode, elles ne le referment pas.
 > authentifié (R-RECOV-7). Un retour constaté mais refusé laisse le compteur
 > ouvert : les incidents suivants, même distincts et espacés, s'y ajoutent
 > jusqu'au plafond.
+>
+> **Un retour trop bref n'est pas un retour constaté.** Sur une chaîne à
+> `axe_fraicheur: false`, le binaire « retour OK » exige qu'au moins un membre
+> du groupe source réponde, sans interruption, pendant toute sa temporisation.
+> Lire le seul binaire d'indisponibilité ne suffit pas : sa temporisation est
+> plus longue, il reste donc à `off` après une nouvelle disparition. L'épisode
+> se refermerait équipement absent, avec un budget neuf à chaque clignotement.
+>
+> Deux limites connues :
+> - les chaînes à axe fraîcheur ne lisent pas encore leurs membres directement ;
+>   l'âge des données reste bas quelques minutes après un retour bref et ne les en
+>   protège pas ;
+> - sur toutes les chaînes, un retour pendant l'attente qui suit un rechargement
+>   (3 minutes) vaut succès de la tentative, même s'il est bref.
 
 > **R-RECOV-3.** La fermeture d'un épisode ayant comporté au moins une tentative
 > infructueuse **DOIT** être notifiée. Un épisode ouvert par une notification
@@ -421,6 +435,8 @@ La règle **R20** (v3.5) vérifie l'action canon : aucun rechargement par cible 
 Le contrat s'applique en **mode report-only** : les écarts connus inscrits au registre n'échouent pas la CI ; tout écart **nouveau ou non documenté** échoue dès `STRICT_ON_NEW=1`.  La résorption d'une dette se traduit par la suppression de sa ligne d'exception au registre.
 
 Le contrôle **R20-reset** (v3.10) rejoue le script canon avec les données de chaque appel `op: reset` : compteur remis à zéro et timer arrêté, quel que soit l'état des gardes (R-RECOV-2).
+
+Le contrôle **R22-retour** (v3.10) rend le binaire « retour OK » réel des chaînes à `axe_fraicheur: false` : jamais de retour si aucun membre du groupe ne répond, un seul membre suffit, temporisation présente (R-RECOV-2).
 
 ### 10.1 Dette de migration vers la maille « entrée » (v2.0)
 
@@ -1062,7 +1078,7 @@ Cette leçon **ne désigne aucune remédiation** pour le pont concerné. Elle é
 
 ## 16. Historique de version
 
-- **v3.10** — **Un retour constaté referme l'épisode sur toutes les chaînes.** La garde de cohérence des axes, introduite avec `axe_fraicheur: false` (v2.3), arrêtait aussi `op: reset`. SwitchBot BLE et le pont iDiamant, seules chaînes concernées, ne remettaient leur compteur à zéro que si le retour survenait dans le délai d'attente d'une tentative. R-RECOV-2 et R-AXE1-3 précisés, contrôle **R20-reset** ajouté. Aucun seuil, délai ni plafond ne change.
+- **v3.10** — **Un retour constaté referme l'épisode sur toutes les chaînes.** La garde de cohérence des axes, introduite avec `axe_fraicheur: false` (v2.3), arrêtait aussi `op: reset`. SwitchBot BLE et le pont iDiamant, seules chaînes concernées, ne remettaient leur compteur à zéro que si le retour survenait dans le délai d'attente d'une tentative. Le reset étant désormais accepté, le retour OK de ces deux chaînes exige aussi qu'un membre réponde pendant toute la temporisation : un retour d'une seconde ne referme plus rien. R-RECOV-2 et R-AXE1-3 précisés, contrôles **R20-reset** et **R22-retour** ajoutés. Aucun seuil, délai ni plafond ne change.
 - **v3.8** — **Observation N2 : précisions et moyen d'essai** (chantier C60, lot 3a). R-Z2M-3 : la notion de **sonde concluante** comble un manque normatif de la v3.6 (aucun état n'était défini après un échec isolé suivant une réponse corrélée) : un échec isolé ne change pas l'état, `indeterminee` n'est atteint que par forçage. **R-Z2M-3 bis** : l'état N2 est enregistré au recorder, avec des attributs à faible fréquence de changement seulement ; les informations écrites à chaque sonde (dernière réponse, horodatage de la dernière réponse corrélée) sont portées par des entités non enregistrées. **R-Z2M-11** (§7.1.7) : moyen d'essai unique (transaction volontairement non corrélée), non persistant, expirant à 8 min, sans réarmement automatique, qualifié dans les journaux, sans aucune dérogation aux gardes et aux bornes ; l'écho de la transaction non corrélée distingue un échec simulé d'un échec réel, si bien que la fin de la simulation n'est jamais confondue avec la fin d'un incident ; la sûreté repose sur la borne, l'absence de réarmement et des bornes indépendantes de la cause, la garantie temporelle (un essai oublié produit au plus un épisode simulé) ne valant que si la communication réelle fonctionne. R-Z2M-10 : les échecs simulés sont journalisés comme tels. Runtime livré avec cette version : couche observation seule (sonde, état N2, journal, moyen d'essai, carte de diagnostic) ; la chaîne `10120000000010` reste conforme à son seul axe N1 jusqu'au lot 3b.
 - **v3.7** — **Cohérence avec les contrats de domaine** (chantier C60, lot 2 ; contrat bouclage v2.4.0). R-Z2M-9 : la réconciliation post-démarrage sous N2 vérifiée est portée par la transition `indeterminee → verifiee` (N2 étant forcé à `indeterminee` au démarrage, R-Z2M-3, la condition `verifiee` sur `systeme_stable` était inopérante) ; une resynchronisation post-démarrage préexistante et idempotente reste admise sans condition sur N2. Le contrat de domaine peut borner dans le temps le rattrapage sur `automation_reloaded` ; la borne est un compromis, non une garantie de rattrapage exhaustif. Une conformité constatée sans commande émise ne démontre pas la commandabilité (N3). Aucun changement de runtime.
 - **v3.6** — **Communication effective avec le pont Zigbee2MQTT** (chantier C60, lot 1). Ajout du **§7.1** et des règles **R-Z2M-1 à R-Z2M-10**. Les incidents du 2026-11-24→26 et du 2026-12-02→03 ont montré un pont déclaré en ligne qui ne recevait plus aucune requête : les commandes étaient perdues sans erreur, et aucun axe du contrat ne pouvait le voir. Le contrat distingue désormais disponibilité déclarée (N1), communication effective avec le pont (N2) et commandabilité d'un équipement (N3), et ne prend en charge que N1 et N2 ; N3 relève des contrats de domaine. Il définit une sonde `health_check` corrélée toutes les 60 s, seule dérogation motivée à la cadence grossière de R-AXE3-5 ; un état N2 à trois valeurs, jamais prouvé par restauration ; une reprise sur `automation_reloaded` ; une échelle unique (Mosquitto, puis Zigbee2MQTT) qui remédie sans prétendre diagnostiquer ; des gardes de sécurité opposables, distinctes des gardes de convenance reportables au plus 5 min ; la reprise à la levée d'une garde, qui exclut pour cette chaîne le défaut de la dette C56 ; et une convergence des domaines fondée sur l'état N2, l'événement dédié n'étant qu'une trace d'épisode. Il fixe aussi le journal exhaustif et des notifications proportionnées. **Aucun runtime n'est modifié par cette version** : la chaîne actuelle reste conforme à son seul axe N1 jusqu'au lot 3 de C60.

@@ -784,6 +784,38 @@ def violations_reset(doc, appels):
     return sorted(problemes)
 
 
+# R22-retour — sur une chaîne sans axe fraîcheur, le retour OK lit les membres du
+# groupe (R-RECOV-2). Le binaire d'indisponibilité ne repasse à `on` qu'après sa
+# propre temporisation : seul, il laisse un retour d'une seconde refermer
+# l'épisode. Le gabarit réel est rendu, un contrôle textuel ne suffirait pas.
+def violations_retour(doc, retour_ok, recovery, groupe, membres):
+    """R22-retour : sans membre qui répond, jamais de retour ; un seul membre suffit."""
+    entite, _bloc = _entite_par_id(doc, "binary_sensor", retour_ok)
+    if entite is None:
+        return [f"{retour_ok} introuvable"]
+    if len(membres) < 2:
+        return [f"{groupe} : groupe source illisible ou trop court"]
+    problemes = []
+    if not entite.get("delay_on"):
+        problemes.append("aucune temporisation (`delay_on`)")
+
+    def retour(etats):
+        def lire(e):
+            return "on" if e == recovery else etats.get(e, "off")
+        env = _environnement_jinja()
+        env.globals.update(
+            states=lire, is_state=lambda e, v: lire(e) == v,
+            expand=lambda g: [type("Etat", (), {"state": v})() for v in etats.values()] if g == groupe else [])
+        return _natif(env.from_string(str(entite.get("state", ""))).render()) is True
+
+    for absent in ("unavailable", "unknown"):
+        if retour(dict.fromkeys(membres, absent)):
+            problemes.append(f"prononcé alors que tous les membres sont `{absent}`")
+    if not retour({**dict.fromkeys(membres, "unavailable"), membres[-1]: "1"}):
+        problemes.append("refusé alors qu'un membre répond et que les axes sont au vert")
+    return problemes
+
+
 def domaines_attendus_ancrage():
     """Les dictionnaires `domaines_attendus` de ancrage.yaml (bloc state et attribut detail)."""
     if not FILE_ANCRAGE.exists():
@@ -1128,6 +1160,18 @@ def evaluate(integ, ctx):
         else:
             record(nom, "R22", FAIL,
                    f"{m_ok.get('entity_id')} ne vérifie pas {m_indispo.get('entity_id')} == off (§3)")
+
+    # ---------- R22-retour : retour constaté à l'instant, chaînes sans fraîcheur ----------
+    if autom_obj is not None and any(a.get("axe_fraicheur") is False for a in recover_calls(autom_obj)):
+        groupe = str(maillon("groupe_source").get("entity_id"))
+        viol = violations_retour(load_yaml(FILE_ETAT), m_ok.get("entity_id"),
+                                 maillon("binaire_recovery").get("entity_id"),
+                                 groupe, membres_groupe(short_id(groupe)))
+        if viol:
+            record(nom, "R22-retour", FAIL, f"{m_ok.get('entity_id')} : " + " ; ".join(viol))
+        else:
+            record(nom, "R22-retour", PASS,
+                   "retour OK exigeant un membre qui répond pendant toute la temporisation")
 
     # ---------- R15 : aucune entite derivee dans le perimetre ----------
     # R-ANCRAGE-2 (contrat §12.3). Volet STATIQUEMENT decidable : une entite
@@ -2354,6 +2398,25 @@ def selftest():
         "autre compteur remis à zéro": script_reset("{{ false }}", compteur="input_number.autre"),
     }.items():
         assert violations_reset(doc, appel_reset), f"selftest R20-reset: « {nom} » non détecté"
+
+    # ── R22-retour — un binaire temporisé ne prouve pas la présence à l'instant ──
+    def retour_x(lecture, delai="00:02:00"):
+        return [{"binary_sensor": [{"unique_id": "ok_x", "delay_on": delai, "state":
+                 "{{ is_state('binary_sensor.rec_x', 'on')" + lecture
+                 + " and is_state('binary_sensor.indispo_x', 'off') }}"}]}]
+    presents = " and expand('group.x') | rejectattr('state', 'in', {}) | list | count {}"
+    cible_x = ("binary_sensor.ok_x", "binary_sensor.rec_x", "group.x", ["sensor.a", "sensor.b"])
+    absents = "['unknown', 'unavailable']"
+    assert violations_retour(retour_x(presents.format(absents, "> 0")), *cible_x) == [], \
+        "selftest R22-retour: faux positif"
+    for nom, doc in {
+        "binaire temporisé seul": retour_x(""),
+        "état `unknown` compté présent": retour_x(presents.format("['unavailable']", "> 0")),
+        "tous les membres exigés": retour_x(presents.format(absents, "== 2")),
+        "autre groupe lu": retour_x(presents.format(absents, "> 0").replace("group.x", "group.y")),
+        "temporisation absente": retour_x(presents.format(absents, "> 0"), delai=None),
+    }.items():
+        assert violations_retour(doc, *cible_x), f"selftest R22-retour: « {nom} » non détecté"
 
     # ── R21 — axe N2 : mutations sur les gabarits de production ──
     import copy
