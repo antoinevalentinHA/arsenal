@@ -110,10 +110,12 @@ Conséquences :
 ### Livraison des commandes (v2.3)
 
 Toute commande Companion émise par les scripts Core Mobile porte la priorité de
-livraison haute (`priority: high`, `ttl: 0` dans `data`). C'est la seule option
-documentée par Companion pour qu'un message soit remis sans attendre l'allumage de
-l'écran lorsque l'appareil est immobile ou l'écran éteint depuis longtemps ; le relais
-de notifications Home Assistant la transmet telle quelle à FCM, commandes comprises.
+livraison haute (`priority: high` et `ttl: 0` dans le bloc `data` de la commande).
+C'est la seule option documentée par Companion pour qu'un message soit remis sans
+attendre l'allumage de l'écran lorsque l'appareil est immobile ou l'écran éteint
+depuis longtemps. L'effet est porté par `priority: high`, que le relais de
+notifications Home Assistant transmet tel quel à FCM, commandes comprises ; `ttl: 0`
+est conservé comme convention documentée par Companion, sans effet propre.
 
 Cette priorité est une propriété de la couche d'exécution : elle ne crée ni retry, ni
 ACK, ni garantie (§12). Elle ne s'applique pas aux notifications métier, qui relèvent
@@ -302,5 +304,5 @@ Aucune condition `not is_active(timer)` ou équivalent ne doit être ajoutée à
 | Version | Date       | Modification |
 |---------|------------|--------------|
 | 2.1     | —          | Définition initiale du High Accuracy contextuel — cycle nominal linéaire |
-| 2.3     | 2026-12-28 | §5 « Livraison des commandes » : priorité FCM haute (`priority: high`, `ttl: 0`) sur toute commande Core Mobile (C58, D5) — contrôle T12 |
 | 2.2     | 2026-05-06 | Ajout I-9 (réentrance) — clause de portée globale du timer — interdictions explicites `mode: single` / `mode: queued` / condition « déjà actif » — annexe d'implémentation `mode: restart` |
+| 2.3     | 2026-12-28 | §5 « Livraison des commandes » : priorité FCM haute (`priority: high`, `ttl: 0`) sur toute commande Core Mobile (C58, D5) — contrôle T12 |

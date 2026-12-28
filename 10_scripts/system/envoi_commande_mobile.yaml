@@ -106,7 +106,7 @@ mobile_high_accuracy_on:
           # Priorité FCM haute : seule option documentée côté Companion pour
           # qu'un message soit livré sans attendre l'allumage de l'écran
           # (appareil immobile ou écran éteint depuis longtemps).
-          priority: "high"
+          priority: high
           ttl: 0
 
 
@@ -138,7 +138,7 @@ mobile_high_accuracy_off:
         message: "command_high_accuracy_mode"
         data:
           command: "turn_off"
-          priority: "high"
+          priority: high
           ttl: 0
 
 
@@ -169,5 +169,5 @@ mobile_update_sensors:
       data:
         message: "command_update_sensors"
         data:
-          priority: "high"
+          priority: high
           ttl: 0
