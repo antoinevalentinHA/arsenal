@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — CLIMATISATION
 ## 07 — Exécution — Application idempotente
 
-**Version contrat :** v1.6
+**Version contrat :** v1.7
 
 ---
 
@@ -236,6 +236,45 @@ Conditions de relance :
 - `input_boolean.clim_execution_echec` est `on`
 - `sensor.clim_target_mode` est dans `['cool', 'dry', 'heat', 'off']`
 - `counter.clim_execution_retry_count` ≤ 2
+
+---
+
+## Décision changée pendant une exécution
+
+Une exécution lit la décision une seule fois, à son départ. `script.clim_execution`
+est en `mode: single` : un appel reçu pendant qu'il s'exécute est ignoré. Sans relais,
+la nouvelle décision est perdue : l'exécution conclut au succès sur l'ancienne cible.
+Si l'incohérence était déjà active, le watchdog ne voit aucun front.
+
+| Entité | Rôle |
+|---|---|
+| `automation.clim_application_automatique` | Relaie tout changement de `sensor.clim_mode_commande` vers `script.clim_execution` |
+
+Règles (v1.7) :
+
+- Le relais **attend la fin** de l'exécution en cours. Si elle a **réussi**, il relance
+  le script, qui relit la décision courante. Hors exécution, la relance est immédiate.
+- Si elle a **échoué** (`input_boolean.clim_execution_echec` à `on`), il ne relance
+  **rien** : ce serait un retry immédiat. La reprise différée déjà armée relit elle
+  aussi la décision et garde son rythme.
+- L'exécution en cours n'est **jamais interrompue** : le relais l'appelle par
+  `script.turn_on`, et non directement. Son `mode: restart` ne coupe que l'attente.
+- Plusieurs changements pendant une même exécution donnent **une seule** relance. La
+  dernière décision l'emporte.
+- Pendant une exécution, un changement d'attribut sans changement de décision est
+  ignoré. Il entraînerait une seconde exécution inutile.
+- Le Guard ([`09_securite.md`](09_securite.md)) ne passe pas par ce relais : quand la
+  décision devient `off`, il coupe toujours aussitôt.
+- L'attente est bornée à 5 min. Au-delà, l'appel est ignoré par le script, comme avant.
+
+**Perte assumée** : si la décision change pendant la dernière tentative et que celle-ci
+échoue, plus aucune reprise n'est armée. La nouvelle décision attend le prochain
+changement ou le réarmement après récupération. L'échec reste marqué et notifié.
+
+Limite connue : si Home Assistant s'arrête avant cette relance, moins d'une minute
+après le changement, l'incohérence n'est pas encore établie. Au redémarrage, elle ne
+l'est pas non plus si l'unité a répondu avant la fin du démarrage. L'ancien mode reste
+alors en place jusqu'au prochain changement.
 
 ---
 

@@ -32,9 +32,14 @@ concurrency:
 
 jobs:
   banc:
-    name: YAML réel dans un cœur Home Assistant
+    name: YAML réel dans un cœur Home Assistant (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Les trois parts réunies font tous les essais ; une seule rouge bloque.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,4 +50,6 @@ jobs:
       - name: Dépendances (Home Assistant épinglé)
         run: pip install -r tools/banc_ha/requirements.txt
       - name: Essais du banc
+        env:
+          ARSENAL_PART: ${{ matrix.part }}
         run: python -m pytest -q -n auto -c tools/banc_ha/pytest.ini tools/banc_ha/tests

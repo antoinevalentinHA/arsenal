@@ -34,8 +34,9 @@
     Relais entre la décision exécutoire
     (sensor.clim_mode_commande ; auto ⇒ = clim_target_mode)
     et le script d’exécution idempotent.
-  mode: single
-  max_exceeded: silent
+  # `restart` n'interrompt que l'attente ci-dessous, jamais une commande : le
+  # script est lancé par `script.turn_on`, il vit hors de cette automatisation.
+  mode: restart
 
   # ======================================================
   # 🔔 Déclencheur — Changement de décision
@@ -52,10 +53,36 @@
       entity_id: input_boolean.systeme_stable
       state: "on"
 
+    # Chaque changement de décision est suivi d'un changement d'attribut (l'icône
+    # suit l'état). Relayé pendant l'exécution, il en entraînerait une seconde,
+    # inutile, qui retarderait la décision suivante.
+    - condition: template
+      value_template: >
+        {{ is_state('script.clim_execution', 'off')
+           or trigger.from_state.state != trigger.to_state.state }}
+
   # ======================================================
   # ▶️ Action — Exécution idempotente
+  #
+  # Le script est en `mode: single` : appelé pendant qu'il s'exécute, il ignore
+  # la demande, et la nouvelle décision serait perdue. On attend donc sa fin.
+  # Il relit alors la décision courante : la dernière l'emporte.
+  #
+  # Si cette exécution a échoué, on ne relance rien : ce serait un retry
+  # immédiat. Le script a marqué l'échec avant de finir ; les reprises différées
+  # reliront elles aussi la décision.
   # ======================================================
   action:
+    - variables:
+        en_cours: "{{ is_state('script.clim_execution', 'on') }}"
+
+    - wait_template: "{{ is_state('script.clim_execution', 'off') }}"
+      timeout: "00:05:00"
+
+    - condition: template
+      value_template: >
+        {{ not en_cours or is_state('input_boolean.clim_execution_echec', 'off') }}
+
     - service: script.turn_on
       target:
         entity_id: script.clim_execution

@@ -18,6 +18,12 @@ python3.14 -m venv /tmp/banc && /tmp/banc/bin/pip install -r tools/banc_ha/requi
 
 `ARSENAL_DEPOT=/chemin/vers/un/autre/clone` rejoue les mêmes essais sur un autre YAML. C'est la preuve négative d'un correctif : l'essai doit échouer sur `main` et réussir sur la branche.
 
+`ARSENAL_DOSSIERS=inverses` charge les sous-dossiers de Z à A au lieu de A à Z. Home Assistant suit l'ordre du disque, propre à chaque machine : un essai qui recharge ou redémarre doit réussir dans les deux sens, ou choisir le sien avec `dossiers_inverses`.
+
+`ARSENAL_DEPART=2026-07-15T03:10:59` change l'instant de départ (UTC). Il est fixe par défaut, pour qu'un même essai donne toujours le même résultat. Un essai ne doit pas juger à la limite exacte d'un délai.
+
+`ARSENAL_PART=2/3` ne joue que la deuxième part sur trois. La CI joue les trois en parallèle, sur trois machines.
+
 ## Écrire un essai
 
 ```python

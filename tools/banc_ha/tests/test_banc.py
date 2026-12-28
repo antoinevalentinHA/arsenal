@@ -1,11 +1,12 @@
 """Le banc se contrôle lui-même : un juge défectueux ne juge personne."""
+import pathlib
 from datetime import timedelta
 
 import pytest
 from homeassistant.const import EVENT_HOMEASSISTANT_START
 from homeassistant.core import callback
 
-from banc_ha import _SOMMEIL_REEL
+from banc_ha import DEPOT, _SOMMEIL_REEL, _configuration, _origine
 
 Z2M = "10120000000010"
 NETATMO = "10120000000008"
@@ -101,3 +102,14 @@ async def test_les_modeles_existent_quand_start_est_emis(banc):
     b._installer = _installer_puis_ecouter
     await b.redemarrer(arret=timedelta(minutes=1))
     assert vus == [50]
+
+
+@pytest.mark.parametrize("inverse", [False, True])
+def test_l_ordre_des_dossiers_ne_vient_pas_du_disque(inverse):
+    """HA parcourt les sous-dossiers comme le disque les donne : le banc le fixe."""
+    blocs = _configuration(str(DEPOT), inverse)["template"]
+    racine = DEPOT / "12_template_sensors"
+    chemins = [pathlib.Path(_origine(b)).relative_to(racine) for b in blocs]
+    dossiers = list(dict.fromkeys(c.parts[0] for c in chemins if len(c.parts) > 1))
+    assert len(dossiers) > 10
+    assert dossiers == sorted(dossiers, reverse=inverse)
