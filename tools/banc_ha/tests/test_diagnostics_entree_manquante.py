@@ -187,8 +187,11 @@ async def test_nas_aucune_mesure_depuis_le_demarrage(banc):
     await b.redemarrer(arret=timedelta(minutes=5),
                        etats={MESURES: "unavailable", HEARTBEAT: "unavailable"})
     b.simuler(ENVOI)
-    await b.avancer(minutes=10)
+    # Avant la limite de 600 s, pas dessus : l'essai y dépendait de la seconde de départ.
+    await b.avancer(minutes=9)
     assert (b.lire(SYNTHESE), _titres(b)) == ("unknown", []), "broker lent au démarrage"
+    await b.avancer(minutes=2)
+    assert (b.lire(SYNTHESE), _titres(b)) == ("offline", []), "rupture constatée, pas encore annoncée"
     await b.avancer(hours=6)
     assert (b.lire(SYNTHESE), b.lire(ALERTE), _titres(b)) == ("offline", "on", [HORS_LIGNE])
 
