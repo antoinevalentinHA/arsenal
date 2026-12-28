@@ -307,9 +307,15 @@
       # quelques minutes, donc la fenêtre de constat du retour se refermerait
       # d'elle-même et le compteur resterait figé. Le retour se constate sur
       # les DEUX axes câblés, et sur eux seuls.
+      # Les volets sont lus directement (R-RECOV-2) : le binaire d'indisponibilité
+      # attend 5 min avant de repasser à `on`. Seul, il laisserait un retour d'une
+      # seconde refermer l'épisode 2 min plus tard, pont de nouveau absent.
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_homekit_prise_control', 'on')
+          and expand('group.homekit_prise_control')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and is_state('binary_sensor.indisponibilite_franche_homekit_prise_control', 'off')
           and is_state('binary_sensor.echec_configuration_homekit_prise_control', 'off')
         }}
@@ -384,6 +390,8 @@
     # Aucun terme d'age ici : il rouvrirait R-PONT-8 par la meme porte
     # que sur le pont — l'age d'un Meter en piece stable repasse au-dessus
     # de 10 min en quelques minutes.
+    # Les capteurs sont lus directement, comme les volets du pont (R-RECOV-2) :
+    # un Meter doit repondre pendant toute la temporisation.
     - name: "Retour OK — SwitchBot BLE"
       unique_id: retour_ok_switchbot_ble
       default_entity_id: binary_sensor.retour_ok_switchbot_ble
@@ -391,6 +399,9 @@
       state: >
         {{
           is_state('binary_sensor.recovery_en_cours_switchbot_ble', 'on')
+          and expand('group.switchbot_ble_capteurs')
+             | rejectattr('state', 'in', ['unknown', 'unavailable'])
+             | list | count > 0
           and is_state('binary_sensor.indisponibilite_franche_switchbot_ble', 'off')
         }}
 
