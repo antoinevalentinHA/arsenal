@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Faire reprendre au gardien hors cycle (`10250000000006`) une correction restée sans effet, dès que la panne secteur est finie ou que le pont chaudière est revenu. |
 | **Domaine** | ECS. Contrat propriétaire : [`07_gardiens_et_securite_active.md`](../../../contrats/ecs/07_gardiens_et_securite_active.md) §3. |
-| **Statut** | **Ouvert (2026-12-28) — décision rendue (§2), correctif livré, non déployé.** |
+| **Statut** | **Ouvert (2026-12-28) — décisions rendues (§2), correctif et alertes de dernier recours livrés, non déployés.** |
 | **Priorité** | P2 — la consigne peut rester haute sans limite de durée ; il faut pour cela une consigne haute hors cycle **et** deux essais manqués. |
 | **Origine** | Fenêtre **W2** de [**C59**](c59_retry_transactionnel_ecs.md) §12.1, renvoyée hors C59 par AR-10. |
 | **Registre** | Ligne **C61**, ① Actifs, [`REGISTRE_CHANTIERS.md`](../../REGISTRE_CHANTIERS.md). Ce document est la source faisant foi. |
@@ -31,6 +31,16 @@ toujours à 55 °C. Ce scénario n'a pas été observé sur l'installation.
 C'est l'**option B : reprendre sans alerter**. L'option A, refusée, ajoutait une alerte et corrigeait le
 message « Courant rétabli ».
 
+**Révision du même jour.** Le propriétaire juge ensuite l'eau chaude critique et accepte « une seule
+alerte, en dernier recours, pour l'eau chaude ». Le gardien reste silencieux ; l'échec durable est
+signalé à part, quand les essais sont épuisés (contrat `07` §8) :
+
+- `10250000000034` — chauffe terminée sans que la chaudière ait pris la consigne ;
+- `10250000000035` — consigne restée haute 30 minutes hors chauffe.
+
+Une panne donne un message mobile et une persistante. Règle CI **T18**, cas négatifs compris. Le
+message « Courant rétabli » n'est pas modifié.
+
 ---
 
 ## 3. Correctif
@@ -39,7 +49,7 @@ message « Courant rétabli ».
   retour de `binary_sensor.boiler_commandable_dhw_setpoint`.
 - La seconde tentative vérifie aussi l'absence de panne secteur. Elle ne le faisait pas : une panne
   ouverte pendant les 10 s d'attente laissait partir une commande, contre le contrat `07` §3.2.
-- Aucune notification, aucune entité, aucun nouvel identifiant.
+- Dans le gardien : aucune notification, aucune entité, aucun nouvel identifiant.
 - Règle CI **T17** de `check_ecs_securite.py`, cas négatifs compris.
 
 **Pourquoi une minute.** Sans ce délai, la simulation montre une commande en trop à chaque sortie de
@@ -62,7 +72,7 @@ Rien de cette section n'est traité par le correctif. Chaque point demande une d
 
 | Point | Effet |
 |---|---|
-| **Échec durable invisible** | Pont présent mais muet : deux essais par reprise, puis plus rien, sans alerte. Conséquence acceptée de la décision (§2). Le contrat `07` §2 demande pourtant que toute anomalie soit « corrigée ou signalée » : les deux textes ne sont pas conciliés ici. |
+| **Échec durable** | **Traité** par les alertes de dernier recours (§2, révision). Restent muets : une panne de brûleur après une consigne bien prise, une chauffe interrompue par un redémarrage de Home Assistant. |
 | **Message « Courant rétabli »** | Il annonce le retour à 10 °C sans vérifier que la commande a été confirmée. Laissé tel quel sur décision. |
 | **W3** — télémétrie muette ou figée | L'incohérence n'est pas vue : aucune reprise. |
 | **W5** — après le watchdog | `ecs_pipeline_en_cours` reste à `on` : gardien inhibé jusqu'à la fin du script de cycle. |
@@ -82,11 +92,12 @@ Aucune panne n'est provoquée pour obtenir une preuve. Propriétaire des relevé
 | **P1** — CI verte, règle T17 comprise | — | CI | **Verrou actif solvable** |
 | **P2** — Après rechargement, `10250000000006` est activée et sa configuration chargée porte les quatre déclencheurs | L3 | configuration de l'automatisation, lue dans Home Assistant | **Verrou actif solvable** |
 | **P3** — Sept jours sans commande parasite : aucune commande à 10 °C émise par le gardien alors que la consigne est déjà à 10 °C | L3 | événements `call_service`, traces du gardien, historique de `sensor.ecs_consigne_chaudiere_securisee` (30 jours) | **Verrou actif solvable** |
+| **P5** — Après rechargement, `10250000000034` et `10250000000035` sont activées ; sept jours de chauffes normales sans alerte | L3 | configuration et traces des automatisations, notifications reçues | **Verrou actif solvable** |
 | **P4** — Une reprise réelle : consigne haute hors cycle, puis retour à 10 °C après la fin d'une panne ou le retour du pont | L3 | mêmes sources | **Réserve opportuniste**, non bloquante. Levée à la première occurrence, ou requalifiée à la clôture |
 
 Le chantier se clôt quand :
 
-1. P1, P2 et P3 sont acquises ;
+1. P1, P2, P3 et P5 sont acquises ;
 2. P4 est acquise ou qualifiée ;
 3. chaque point du §5 a reçu une décision : accepté, ou confié à un autre chantier.
 
