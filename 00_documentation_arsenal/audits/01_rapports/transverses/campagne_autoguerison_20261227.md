@@ -7,7 +7,7 @@
 |---|---|
 | **Objet** | Capacité d'Arsenal à détecter, réparer, vérifier et reprendre une réparation interrompue, sans intervention. |
 | **Base** | `origin/main` = `94635b0b` |
-| **Méthode** | Lecture contrat ↔ runtime ; tentative de réfutation ; YAML réel exécuté dans Home Assistant 2026.10.4 simulé, avant et après correction ; règle CI ajoutée pour chaque défaut corrigé. |
+| **Méthode** | Lecture contrat ↔ runtime ; tentative de réfutation ; YAML réel exécuté dans Home Assistant 2026.10.4 simulé, avant et après correction ; règle CI ajoutée quand elle est possible (pas pour #943 ni #961, couvertes par les seuls essais du banc). |
 | **Preuve** | Statique et simulée. **Aucun accès à l'installation** : aucune fréquence réelle, aucun incident terrain n'est affirmé. |
 | **État** | Rien n'est fusionné ni déployé. |
 
@@ -18,14 +18,14 @@
 1. **Les réparations savent agir, mais ne savent pas toujours reprendre.** Presque tous les défauts ont la même forme : un événement unique (un passage à `on`, une fin de minuterie) arrive pendant qu'une garde est fausse ou que Home Assistant est arrêté. Il est perdu, et rien ne relit l'état ensuite.
 2. **Les réparations locales suffisent.** Aucun orchestrateur, moteur commun ni nouvelle couche n'a été nécessaire. Chaque correction ajoute une relecture de l'état courant dans l'automatisation qui possède déjà le sujet, sans nouvel identifiant.
 3. **La CI ne voyait pas ces défauts**, faute d'exécuter le YAML. Le banc d'essai proposé comble ce manque.
-4. **Douze arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1).
-5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà en brouillon, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois.
+4. **Treize arbitrages comptaient plus que les autres** : ces défauts peuvent laisser la maison dégradée sans limite de durée. Le propriétaire les a tranchés le 2026-12-28 ; chacun a sa PR en brouillon (§4.1).
+5. **La relecture croisée a servi.** Chaque correction a été relue par un agent qui ne l'avait pas écrite, avec consigne de la casser. Des défauts réels ont été trouvés dans la plupart, y compris dans des PR déjà en brouillon, puis corrigés par un commit additionnel visible dans l'historique de la PR. Les retouches finales ont été rejouées au banc, mais pas toujours relues une seconde fois. **Exception** : #955 à #961, écrites après la campagne, n'ont pas encore eu cette relecture ; elle est en cours.
 
 ---
 
 ## 2. Corrections proposées
 
-Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôle. Les rares dépendances sont au §3. La colonne « avant → après » donne les essais simulés réussis sur `main`, puis avec la correction.
+Chaque PR part de `main`, en brouillon, avec ses essais et, le plus souvent, sa règle de contrôle. Les rares dépendances sont au §3. La colonne « avant → après » donne les essais simulés réussis sur `main`, puis avec la correction.
 
 ### 2.1 Réparations
 
@@ -83,7 +83,8 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
    - **#957** après #941, dont elle contient le commit ;
    - **#958** après #946, dont elle contient les commits ;
    - **#959** après #948, dont elle contient les commits ;
-   - **#960** après #957, dont elle contient les commits.
+   - **#960** après #957, dont elle contient les commits ;
+   - **#961** après #943, dont elle contient les commits.
    - Cinq d'entre elles modifient les lignes C59, C60 et C61 du registre, voisines : #953, #949, #951, #952 et #955. Garder tous les ajouts ; pour C61, la version de #955. Sur la ligne C60, #953 et #952 ajoutent chacune une phrase.
 10. **#950**, la règle des identifiants : documentation seule, à tout moment.
 
@@ -105,22 +106,23 @@ Chaque PR part de `main`, en brouillon, avec ses essais et sa règle de contrôl
 | 12 | #958 (ou avec #946, au lot 4) | scripts, **puis** automatisations |
 | 13 | #959 (ou avec #948, au lot 6) | automatisations |
 | 14 | #960 (ou avec #957, au lot 11) | automatisations |
+| 15 | #961 (ou avec #943, au lot 3) | scripts, **puis** automatisations, hors séjour |
 
 Les préconditions de chaque PR s'appliquent à son lot.
 
 **Avant le lot 1**, lancer l'outil de #935 sur une sauvegarde récente. Ce premier bilan sert de référence ; le refaire après un mois. **Lire d'abord les clôtures à tort** : tant qu'il y en a, une même panne compte pour plusieurs, et la comparaison des autres chiffres trompe.
 
-**Compatibilité.** Les 32 PR (#928 à #960, sauf ce rapport) ont été réunies à l'essai : 732 essais simulés sur 732 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
+**Compatibilité.** Les 33 PR (#928 à #961, sauf ce rapport) ont été réunies à l'essai : 771 essais simulés sur 771 réussis, contrôles de la CI verts. Dix conflits, tous dans la documentation et résolus comme indiqué : `resilience_integrations.md` (trois fois), `REGISTRE_CHANTIERS.md` (quatre fois), `REGISTRE_COUVERTURE_VERIFICATION.md`, `pont_idiamant.md`, `08_execution.md`. Ce cumul n'est pas publié.
 
 ---
 
 ## 4. Arbitrages demandés
 
-Les douze sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
+Les treize sujets du §4.1 sont tranchés et ont leur PR. Aucun de ceux du §4.2 n'est implémenté. Les annexes citées sont dans [`campagne_autoguerison_20261227_annexes.md`](campagne_autoguerison_20261227_annexes.md).
 
 ### 4.1 Tranchés le 2026-12-28
 
-Preuves simulées pour les douze. Rien n'est fusionné ni déployé.
+Preuves simulées pour les treize. Rien n'est fusionné ni déployé.
 
 | Sujet | Ce qui se passe sans correction | Décision du propriétaire | PR |
 |---|---|---|---|
@@ -133,6 +135,7 @@ Preuves simulées pour les douze. Rien n'est fusionné ni déployé.
 | **Déshumidificateur bloqué après une coupure ou un redémarrage** (dixième arbitrage) | Prise de mesure sans courant et SwitchBot, sur pile, encore joignable : deux ordres partent dans le vide, le plafond est atteint et la cave n'est plus asséchée. Besoin disparu autour d'un redémarrage : l'appareil tourne sans fin. | N'envoyer aucun ordre sans mesure lisible, puis relancer au retour. Réévaluer la décision au démarrage. Aucun message ajouté. **Accepté** : pas de mise en marche, même manuelle, tant que la prise est muette. | **#958**, après #946 |
 | **Box coupée en boucle quand seul le nom d'accès est en panne** (onzième arbitrage) | Arsenal juge Internet sur le nom d'accès externe : s'il ne répond plus, la box est coupée même si `8.8.8.8` répond, 5 fois en 24 h simulées. Le choix de ce signal est volontaire (version 3). | Garder ce signal pour ouvrir et fermer la campagne, mais ne continuer les redémarrages que si Internet lui-même ne répond plus depuis 5 minutes, durée qui couvre le démarrage de la box. Aucun message ajouté. **Accepté** : une coupure inutile quand le nom est en panne ailleurs. | **#959**, après #948 |
 | **Station Netatmo coupée plusieurs fois pour un seul silence** (douzième arbitrage) | Chaque passage du ping de présent à absent relance une coupure : deux pour une réparation normale, 48 en 24 h simulées si le ping vacille, avec autant de messages. Le contrat dit pourtant « coupure unique, jamais répétée ». | Une nouvelle coupure seulement quand la station a redonné des mesures pendant 2 minutes. Le rattrapage garde sa borne de 24 h. Aucun message ajouté. **Accepté** : pas de plafond journalier, une station qui tombe et revient sans cesse est coupée à chaque silence. | **#960**, après #957 |
+| **Petite Maison : eau chaude au début et à la fin du séjour** (treizième arbitrage ; règle aussi ARB-5 de l'audit transverse du 2026-12-24) | Pas d'eau chaude si Home Assistant est arrêté à 00:05 le jour d'arrivée, ou si le chauffe-eau est injoignable à cet instant ; dans ce second cas, « Début séjour » part quand même. Un ordre en échec à l'arrivée ou au départ n'est ni relancé ni signalé : les scripts s'arrêtent avant leur message d'échec. Au départ, le ballon chauffe encore 48 h après. | Attendre le chauffe-eau, rattraper un début manqué, constater le résultat sur le chauffe-eau, trois essais au plus, puis le message d'échec déjà prévu. **Accepté** : une absence mise à la main pendant un séjour programmé est levée au redémarrage suivant. | **#961**, après #943 |
 | **Eau chaude, commande perdue pendant un cycle** (D1, D2, D4 de C59) | Un retry existe déjà, mais il ne part pas quand la dernière réponse affichée est l'`applied` d'une commande précédente : l'armement en conclut qu'il n'y a rien à renvoyer. | Réparer ce retry par trois modifications. Les Lots 1 et 2 de C59 restent à décider. **À savoir** : un boost appliqué dont la réponse se perd est annulé par le renvoi ; le ballon finit jusqu'à 1 °C sous la cible. | **#951** |
 | **Pont chaudière en panne** | Commande du chauffage et de l'ECS perdue pendant des heures : aucune notification, seule la tuile système change. | Alerter après 30 min, sur mobile et en persistante. | **#954** |
 | **VMC après retour des relais** (A12 de C60) | Décision prise relais indisponibles : jamais appliquée au retour. L'alerte persistante « Non conforme » s'affiche, mais rien ne corrige. Deux relais ouverts, donc VMC arrêtée : aucune alerte. | Réappliquer au retour des relais, par exception à A12, **sans alerte nouvelle** : la VMC ne justifie pas de déroger au silence. Une VMC arrêtée, ou deux relais fermés, restent donc sans message. **Non traité** : si un seul relais n'obéit plus, watchdog et réapplication se répondent sans fin (environ 2 000 ordres par heure en simulation, déjà sur `main`) | **#952**, après #940 |
@@ -159,7 +162,7 @@ Preuves simulées pour les douze. Rien n'est fusionné ni déployé.
 | **Récidive** | 20 gels réparés en 24 h : 20 messages « relance OK », aucun signal d'usure. | Étendre aux chaînes canon l'alerte de récidive prévue pour Zigbee2MQTT (R-Z2M-10). |
 | **Défauts vus par personne** | Une automatisation rendue invalide n'est comptée nulle part. Deux sentinelles de résilience (`ancrage_chaines_resilience_non_conforme`, `couverture_entrees_resilience_incomplete`) n'ont aucun lecteur. | Compter les automatisations `unavailable` et afficher les deux sentinelles sur le tableau système. |
 | **Déshumidificateur, décision réappliquée sans raison** | Chaque changement du besoin renvoie la décision en cours : deux commandes de plus à un appareil qui n'obéit pas. En manuel, un appareil arrêté à son bouton est relancé. | **Recommandation retirée le 2026-12-28.** Ne rien changer : le gain est faible, et la répétition rattrape aussi des consignes perdues. L'annexe J reste pour mémoire. |
-| **Petite Maison, début de séjour manqué** | Pas d'eau chaude pour les occupants si Home Assistant est arrêté à 00:05 le jour d'arrivée, si le chauffe-eau est absent à cet instant ou si l'ordre se perd. Dans les deux derniers cas, le message « Chauffe programmée lancée » part quand même : la vérification lit le mode, `eco` avant comme après, et non la sortie du mode absence. | Attendre le chauffe-eau, rattraper au démarrage si le séjour est en cours, et vérifier la sortie du mode absence. |
+| **Petite Maison, séjour saisi le jour même** | Un séjour enregistré le jour d'arrivée après 00:05 ne démarre pas seul : il faut demander « Mode Éco » à la main. Constaté en simulation, avec ou sans #961. Par ailleurs, le pilote Overkiz date l'absence d'un an : au-delà d'un an sans séjour, le chauffe-eau peut reprendre la chauffe (lu dans son code, non essayé). | Démarrer la chauffe dès que la programmation est activée pendant le séjour. Pour l'absence d'un an, ne rien faire tant que le cas ne se présente pas. |
 | **Pont de volets, tir après le plafond** | Si sa prise revient plus de 80 min après le palier, l'épisode est clos sans redémarrage électrique (R-PONT-4). | Garder la règle. À revoir seulement si le cas est observé. |
 | **Prise laissée éteinte par un arrêt** | Arrêt pendant les 8 s de coupure d'une station ou du pont de volets : la prise reste éteinte, puis passe pour une coupure volontaire. | Mémoriser la coupure en cours. Rare : à faire seulement si une mémoire de ce type est créée pour un autre besoin. |
 | **Courbe de chauffe** | Correction décidée pendant que la chaudière n'est pas commandable : perdue, alors que l'auto-ajustement la croit faite. | Afficher l'écart. Ne pas réappliquer seul : `retry_transactionnel.md` §2.2 l'exclut. |
@@ -193,6 +196,7 @@ Preuves simulées pour les douze. Rien n'est fusionné ni déployé.
 | Après | Prochaine coupure secteur ou Internet | Chaque intégration absente doit être relancée au plus tard 10 min après la fin de l'épisode (#928, #929). |
 | Après | Prochain arrêt de Home Assistant de plus de 30 min | Aucun drapeau levé avec sa minuterie `idle` (#936, #939). |
 | Après | Prochain redémarrage électrique d'une station | L'historique de la prise doit montrer un seul `off`, puis `on`, et le message dire « redémarrée » (#941, #957). |
+| Avant | Attributs de `water_heater.petite_maison` pendant une absence | `away_mode` vaut `on` ; sinon, ne pas déployer (#961). |
 | Avant | Tableau de bord « ID Automatisations », préfixe `1012 - system` | Il doit proposer `10120000000036` ; sinon, ne pas déployer et recalculer (#954). |
 | Avant | Historique des deux gardes `binary_sensor.boiler_commandable_*_setpoint` sur plusieurs semaines | Compter les absences de plus de 30 min, donc les alertes à attendre (#954). |
 | Avant | Tableau de bord « ID Automatisations », préfixe `1025 - ecs` | Il doit proposer `10250000000034` ; sinon, ne pas déployer et recalculer (#955). |
@@ -201,6 +205,7 @@ Preuves simulées pour les douze. Rien n'est fusionné ni déployé.
 | Après | Prochaine coupure de courant de plus de 30 min avec besoin d'assécher la cave | `switch.deshumidificateur` reste-t-il joignable ? Aucun ordre tant que la prise est `unavailable`, puis reprise environ 2 min après son retour (#958). |
 | Après | Prochaine panne du seul nom d'accès externe | Une seule coupure de la box, puis aucune tant que `binary_sensor.internet_disponible` est `on`. Combien de temps la box met-elle à redémarrer (moins de 8 min attendu) ? (#959) |
 | Après | Prochain gel d'une station Netatmo | Une seule coupure et un seul message, puis l'automatisation revient au repos 2 à 3 min après le retour des mesures (#960). |
+| Après | Page de la Petite Maison, hors séjour : « Mode Éco », puis « Absence » | `away_mode` à `off`, puis à `on`, en moins de 2 min, sans aucun message (#961). |
 | Après | Dernier déclenchement de `10250000000030`, pendant sept jours | Aucun renvoi sans « ECS timeout » au journal (#951). |
 | Après | Prochaine absence des relais de VMC | Bonne vitesse dans la minute qui suit leur retour, ou à la fin de la durée minimale (#952). |
 | Après | Couper 15 min la remontée du NAS Imprimerie | Une notification, puis le retour à `ok` (#931). |
