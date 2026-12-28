@@ -613,7 +613,8 @@ def test_rallumage_reaffirme() -> None:
     """T15 - §9.1 v1.7 : rallumage répété jusqu'au constat, coupure unique.
 
     Un ordre de rallumage perdu laisserait éteint un équipement qu'Arsenal a
-    lui-même coupé. Seul le rallumage se répète, cinq fois au plus.
+    lui-même coupé. Seul le rallumage se répète, cinq fois au plus. Une prise
+    éteinte par quelqu'un pendant l'attente dans la file n'est pas touchée.
     """
     script = (yaml.safe_load(_read(REBOOT_SCRIPT)) or {}).get("reboot_netatmo") or {}
     etapes = list(_etapes(script.get("sequence") or []))
@@ -636,6 +637,12 @@ def test_rallumage_reaffirme() -> None:
     elif not any("wait_template" in e and e.get("timeout") == "00:00:10"
                  for e in boucles[0].get("sequence") or []):
         ecarts.append("attente du constat (10 s) absente de la boucle")
+    refus = {"condition": "template",
+             "value_template": "{{ not (_allumee_a_l_appel and is_state(_switch, 'off')) }}"}
+    avant_coupure = [e for e, _ in etapes[:[e for e, _ in etapes].index(coupures[0][0])]] if coupures else []
+    if (script.get("variables") or {}).get("_allumee_a_l_appel") != "{{ is_state(_switch, 'on') }}" \
+            or refus not in avant_coupure:
+        ecarts.append("une prise éteinte pendant l'attente dans la file ne doit pas être touchée")
     if ecarts:
         ERRORS.append(f"T15 - {REBOOT_SCRIPT.name} : {ecarts}")
     else:

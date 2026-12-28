@@ -35,6 +35,9 @@
 #   - Garde-fou : si la prise est `unknown` / `unavailable`,
 #     le script refuse d'agir (sécurité infra).
 #
+#   - Prise allumée à l'appel, éteinte quand vient son tour dans la
+#     file : quelqu'un l'a éteinte. Le script n'y touche pas.
+#
 #   ➜ Jamais de seconde coupure
 #   ➜ Aucun contrôle d’état métier
 #   ➜ Aucun appel cloud
@@ -108,6 +111,8 @@ reboot_netatmo:
 
   variables:
     _switch: "{{ switch_entity | string | trim }}"
+    # Lu à l'appel, avant l'attente dans la file.
+    _allumee_a_l_appel: "{{ is_state(_switch, 'on') }}"
 
   sequence:
 
@@ -116,6 +121,9 @@ reboot_netatmo:
 
     - condition: template
       value_template: "{{ states(_switch) not in ['unknown', 'unavailable'] }}"
+
+    - condition: template
+      value_template: "{{ not (_allumee_a_l_appel and is_state(_switch, 'off')) }}"
 
     - service: switch.turn_off
       target:
