@@ -1,6 +1,6 @@
 # pluie_production.md
 <!-- Arsenal — Domaine : Météo / Production des signaux de précipitation -->
-<!-- Version : 1.0 -->
+<!-- Version : 1.1 -->
 <!-- Statut : Normatif — à respecter avant toute modification YAML -->
 
 > Ce contrat **est** le « contrat météo distinct » auquel
@@ -129,6 +129,7 @@ doivent pas être unifiées :
 |---|---|
 | Netatmo absent, SNZB exploitable | l'évidence reste calculable ; l'épisode peut s'ouvrir/se fermer (pas de collage — INV-PROD-5) |
 | SNZB mouillé prolongé (> fenêtre de fraîcheur) | présumé bloqué ; cesse d'être une évidence (borne) |
+| Home Assistant arrêté pendant l'impulsion SNZB (2 min) | l'impulsion est levée au passage de `input_boolean.systeme_stable` à `on` si son timer est `idle` ; elle ne maintient jamais l'évidence au-delà. Une injection manuelle suit la même règle |
 | Toutes sources réelles absentes | évidence `unavailable` ; backstop dégradé borné referme l'épisode |
 | Prévision absente/vide | `pluie_prevue = unknown` (INV-PROD-7) |
 
@@ -141,6 +142,9 @@ canoniques, source quantitative exclusive de « pluie forte » (INV-PROD-3),
 disponibilité honnête de l'évidence (INV-PROD-6), non-repli à 0 de la prévision
 (INV-PROD-7), et **verrou anti-régression du correctif C16** (sortie d'épisode
 consommant l'évidence + réconciliation démarrage + backstop dégradé — INV-PROD-5).
+
+La reprise de l'impulsion au démarrage (§8) est vérifiée par
+[`check_timers_contracts.py`](../../../scripts/arsenal_contracts/check_timers_contracts.py).
 
 ## 10. Renvois
 

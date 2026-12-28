@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — CLIMATISATION
 ## 07 — Exécution — Application idempotente
 
-**Version contrat :** v1.5
+**Version contrat :** v1.7
 
 ---
 
@@ -239,6 +239,45 @@ Conditions de relance :
 
 ---
 
+## Décision changée pendant une exécution
+
+Une exécution lit la décision une seule fois, à son départ. `script.clim_execution`
+est en `mode: single` : un appel reçu pendant qu'il s'exécute est ignoré. Sans relais,
+la nouvelle décision est perdue : l'exécution conclut au succès sur l'ancienne cible.
+Si l'incohérence était déjà active, le watchdog ne voit aucun front.
+
+| Entité | Rôle |
+|---|---|
+| `automation.clim_application_automatique` | Relaie tout changement de `sensor.clim_mode_commande` vers `script.clim_execution` |
+
+Règles (v1.7) :
+
+- Le relais **attend la fin** de l'exécution en cours. Si elle a **réussi**, il relance
+  le script, qui relit la décision courante. Hors exécution, la relance est immédiate.
+- Si elle a **échoué** (`input_boolean.clim_execution_echec` à `on`), il ne relance
+  **rien** : ce serait un retry immédiat. La reprise différée déjà armée relit elle
+  aussi la décision et garde son rythme.
+- L'exécution en cours n'est **jamais interrompue** : le relais l'appelle par
+  `script.turn_on`, et non directement. Son `mode: restart` ne coupe que l'attente.
+- Plusieurs changements pendant une même exécution donnent **une seule** relance. La
+  dernière décision l'emporte.
+- Pendant une exécution, un changement d'attribut sans changement de décision est
+  ignoré. Il entraînerait une seconde exécution inutile.
+- Le Guard ([`09_securite.md`](09_securite.md)) ne passe pas par ce relais : quand la
+  décision devient `off`, il coupe toujours aussitôt.
+- L'attente est bornée à 5 min. Au-delà, l'appel est ignoré par le script, comme avant.
+
+**Perte assumée** : si la décision change pendant la dernière tentative et que celle-ci
+échoue, plus aucune reprise n'est armée. La nouvelle décision attend le prochain
+changement ou le réarmement après récupération. L'échec reste marqué et notifié.
+
+Limite connue : si Home Assistant s'arrête avant cette relance, moins d'une minute
+après le changement, l'incohérence n'est pas encore établie. Au redémarrage, elle ne
+l'est pas non plus si l'unité a répondu avant la fin du démarrage. L'ancien mode reste
+alors en place jusqu'au prochain changement.
+
+---
+
 ## Réarmement après récupération
 
 La reprise différée est **volontairement bornée** (au plus deux reprises après
@@ -259,9 +298,18 @@ Une automation de réarmement lève cet angle mort :
 Déclenchement — **fronts de récupération uniquement** (jamais en continu) :
 - retour de disponibilité d'une entité d'exécution (`climate.clim` ou
   `switch.clim_power` quittant `unavailable`/`unknown`, stabilisé 15 s), ou
-- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti).
+- `binary_sensor.retour_ok_airstage` passe `on` (reload Airstage abouti), ou
+- `binary_sensor.panne_secteur_en_cours` est passé de `on` à `off` depuis 2 min
+  (v1.6). L'épisode se clôt 5 min après le retour du courant : l'unité peut
+  répondre avant, et son propre front est alors refusé par la garde secteur. La fin
+  de l'épisode le remplace. Le délai de 2 min sert au redémarrage : si le courant
+  est revenu pendant l'arrêt, l'épisode se clôt dès la stabilité, avant que la
+  réconciliation d'admissibilité ait révisé la décision restaurée.
 
 Conditions de réarmement :
+- en fin de panne, le signal est resté `on` **au moins 30 s** : une coupure plus
+  courte n'ouvre pas d'épisode
+  ([`11_temporalite.md`](../pannes/secteur/11_temporalite.md)) et ne rend pas de budget
 - `input_boolean.clim_execution_echec` est `on`
 - `sensor.clim_target_mode` est dans `['cool', 'dry', 'heat', 'off']`
 - `input_boolean.systeme_stable` est `on` et `binary_sensor.panne_secteur_en_cours` est `off`
@@ -272,10 +320,19 @@ post-condition du script re-borne aussitôt la reprise. Le réarmement reste don
 **strictement borné** (au plus trois tentatives par front de récupération),
 sans polling ni matraquage de l'actionneur.
 
+Le script choisit la reprise d'après le compteur **relu à sa conclusion**, après
+incrément. Si le réarmement rend le budget pendant une exécution déjà lancée, sa
+relance est ignorée (`mode: single`), mais la reprise suivante s'arme quand même.
+
 Garantie de non-régression : un device **disponible mais qui refuse
 durablement** la commande (échec post-condition sans indisponibilité) ne
 produit aucun front de récupération — il **n'est pas** réarmé, et la borne
-d'origine tient. Seule une récupération d'infrastructure ré-ouvre un budget.
+d'origine tient. Seule une récupération d'infrastructure (retour de l'unité, de
+l'intégration ou du courant après un épisode) ré-ouvre un budget. Une série de
+microcoupures n'en ré-ouvre aucun.
+
+Limite connue : une coupure de moins de 30 s survenue pendant les 2 min qui suivent la
+fin de l'épisode annule cette relance. L'échec reste alors latché et notifié.
 
 ---
 

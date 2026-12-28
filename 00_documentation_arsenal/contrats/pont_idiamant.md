@@ -301,12 +301,36 @@ le débounce de 2 minutes a été coupé à environ 90 secondes. Le compteur est
 > « recovery en cours » décrit désormais un **épisode ouvert** (R-RECOV-1) et non
 > l'état du backoff, ce qui supprime la course. La correction porte sur les sept
 > chaînes, pas seulement celle-ci.
+>
+> ⚠️ **Rectification (v1.3).** La course était bien supprimée, mais le compteur de
+> **ce pont** restait bloqué pour une autre raison : le retour OK était prononcé,
+> puis la remise à zéro était refusée par la garde de cohérence des axes du script
+> canon, propre aux chaînes à `axe_fraicheur: false` (§8.3). Seul un retour
+> survenu dans les 3 minutes suivant un rechargement remettait le compteur à zéro.
+>
+> Conséquences, tant qu'un tel retour rapide ne se produisait pas :
+> - compteur resté à 1 : coupure d'alimentation dès le premier rechargement de
+>   l'incident suivant, au lieu du deuxième (R-PONT-3) ;
+> - compteur resté à 2 ou plus, cas d'un power-cycle dont le retour dépasse
+>   3 minutes : le palier n'est plus franchi, **l'échelon 2 est perdu** ;
+> - compteur à 5 : plus aucune relance.
+>
+> Corrigé par [`resilience_integrations.md`](resilience_integrations.md) **v3.10**
+> (R-RECOV-2, contrôles CI R20-reset et R22-retour).
+>
+> **Portée du tir unique (R-PONT-4).** Un pont qui répond moins de 2 minutes
+> d'affilée reste dans le même épisode : pas de nouveau power-cycle. Seule
+> exception, déjà en place : un retour dans les 3 minutes qui suivent un
+> rechargement, même bref, vaut succès de la tentative. Un pont qui tient
+> 2 minutes puis se fige ouvre un nouvel épisode, avec son propre power-cycle.
+> Aucun plafond journalier ne borne ces épisodes successifs.
 
 > **R-PONT-9 (opérationnel).** Tant que R-PONT-8 n'est pas levée, un compteur
 > laissé à une valeur non nulle après un épisode clos **doit être remis à zéro**
 > — c'est une opération de maintenance, explicitement prévue par le helper.
 >
-> ✅ **SANS OBJET depuis le 2026-08-24** (R-PONT-8 levée). Conservée comme trace :
+> ✅ **SANS OBJET** une fois la correction v1.3 chargée ; déclarée telle à tort le
+> 2026-08-24 (R-PONT-8 levée, rectification ci-dessus). Conservée comme trace :
 > la remise à zéro manuelle du 2026-08-24 relevait de cette règle. Avec la
 > définition par épisode, un compteur non nul sur un périmètre sain est
 > désormais **résorbé automatiquement** — il maintient l'épisode ouvert, donc le
@@ -381,6 +405,12 @@ configuration — qui sont exactement les deux qui ont détecté l'incident du
   (épisode de recovery, R-RECOV-1) ; R-PONT-9 devient sans objet. La sentinelle
   de seuil est remplacée par le paramètre explicite `axe_fraicheur: false`
   (R-AXE1-3). Aucune modification de la politique d'escalade.
+- **v1.3** — 2026-12-27. **Levée de R-PONT-8 rectifiée** (§8.2) : la remise à zéro
+  du compteur restait refusée pour ce pont hors retour rapide, ce qui pouvait
+  supprimer l'échelon 2 aux incidents suivants. Corrigé dans le script canon
+  (`resilience_integrations.md` v3.10). Portée du tir unique précisée : un retour
+  de moins de 2 minutes ne referme pas l'épisode. Aucune modification de la
+  politique d'escalade.
 - **v1.4** — 2026-12-27. Ajout de **R-PONT-11** (§5.2) : une garde fausse au
   franchissement diffère le tir au lieu de le perdre. Garde « prise commandable »
   explicitée (§5), déjà appliquée par le script partagé, et complétée de

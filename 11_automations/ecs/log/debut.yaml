@@ -24,7 +24,7 @@
 #
 #  🧩 UTILISATION
 #     - Déclenchement :
-#         • appel du script central de cycle ECS
+#         • appel du script central de cycle ECS, attendu ou non
 #     - Données capturées :
 #         • mode de cycle (ponctuel / désinfection / vaisselle)
 #         • consigne appliquée
@@ -65,13 +65,29 @@
         domain: script
         service: chauffage_ecs_cycle
 
+    # Cycle lancé sans être attendu (`script.turn_on`) : Home Assistant
+    # n'émet pas l'appel ci-dessus, et le mode est dans `variables`.
+    - platform: event
+      event_type: call_service
+      event_data:
+        domain: script
+        service: turn_on
+
+  condition:
+    - condition: template
+      value_template: >
+        {{ trigger.event.data.service == 'chauffage_ecs_cycle'
+           or 'script.chauffage_ecs_cycle' in (trigger.event.data.service_data.entity_id | default([])) }}
+
   # ======================================================
   # 🔄 Actions — Construction et journalisation
   # ======================================================
   action:
     # 🧮 Variables de contexte
     - variables:
-        mode_cycle: "{{ trigger.event.data.service_data.mode | default('ponctuel') }}"
+        mode_cycle: >-
+          {% set d = trigger.event.data.service_data %}
+          {{ d.mode | default((d.variables | default({})).mode | default('ponctuel')) }}
         consigne: >
           {% if mode_cycle == 'desinfection' %}
             {{ states('input_number.ecs_temperature_desinfection') }}
