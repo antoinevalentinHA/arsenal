@@ -3,7 +3,7 @@
 Critères d'humidité réels, avec leur hystérésis : la cave s'assèche en marche et
 se charge à l'arrêt. Imposer le critère à la main fait apparaître de faux défauts.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from homeassistant.const import EVENT_STATE_CHANGED
@@ -187,8 +187,15 @@ async def test_arret_perdu_puis_absence(banc, absent):
     assert (ap.marche, ap.commandes, len(appels)) == (False, ["on", "off", "off"], n + 1)
 
 
-async def test_ordre_deja_perdu_avant_la_coupure(banc):
-    """Un ancien échec en mémoire, puis un besoin sans mesure : un refus, pas de boucle."""
+@pytest.mark.parametrize("microseconde, refus", [(500_000, 2), (1_000, 3)],
+                         ids=["echeances_distinctes", "echeances_simultanees"])
+async def test_ordre_deja_perdu_avant_la_coupure(banc, freezer, microseconde, refus):
+    """Un ancien échec en mémoire, puis un besoin sans mesure : des refus, pas de boucle.
+
+    La minuterie de blocage expire sur une seconde pleine. Si le besoin arrive au
+    même instant, la décision est relue une fois de plus : un refus de plus, sans ordre.
+    """
+    freezer.move_to(datetime.now(timezone.utc).replace(microsecond=microseconde))
     b, cave, appels = await _repos(banc)
     await _couper(cave, bot=True)
     for cle, valeur in (("verdict", "not_confirmed"), ("expected_state", "on"),
@@ -197,7 +204,7 @@ async def test_ordre_deja_perdu_avant_la_coupure(banc):
         await b.appeler("input_text.set_value", {"entity_id": GUARD + cle, "value": valeur})
     await cave.fixer(80.5)
     await cave.vivre(heures=6)
-    assert cave.appareil.commandes == [] and len(appels) <= 2
+    assert (cave.appareil.commandes, len(appels)) == ([], refus)
     await _retablir(cave)
     await b.avancer(minutes=5)
     assert (cave.appareil.marche, cave.appareil.commandes) == (True, ["on"])
