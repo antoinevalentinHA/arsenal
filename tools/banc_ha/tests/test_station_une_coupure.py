@@ -142,6 +142,28 @@ async def test_coupure_sans_effet_annoncee_une_fois(banc):
     assert b.notifications() == [TITRE[ENFANTS][1]]
 
 
+async def test_prise_sans_courant_au_moment_de_la_coupure(banc):
+    """Limite connue : la coupure sans effet compte ; elle est signalée, pas rejouée."""
+    b, ordres = await _monter(banc, perdu="off")
+    await _figer(b, ENFANTS, "off")
+    await b.avancer(hours=1)
+    await b.poser(PING[ENFANTS], "on")
+    await b.avancer(hours=72)
+    assert _coupures(ordres, ENFANTS) == 1
+    assert b.notifications() == [TITRE[ENFANTS][1]]
+
+
+async def test_muette_une_semaine_et_rechargement(banc):
+    """Gardes stables : une seule coupure. Un rechargement sans modification garde l'attente."""
+    b, ordres = await _monter(banc)
+    await _figer(b, ENFANTS)
+    await b.avancer(hours=1)
+    await b.recharger("automation")
+    await _vaciller(b, ENFANTS, 6)
+    await b.avancer(hours=24 * 7)
+    assert _coupures(ordres, ENFANTS) == 1
+
+
 async def test_autre_station_non_bloquee(banc):
     b, ordres = await _monter(banc)
     await _figer(b, ENFANTS)

@@ -159,8 +159,10 @@
           station restée muette sans remédiation (rattrapage){% else %}d'une station
           muette sans ping{% endif %}.
 
-    # Fin du silence : mesures revenues depuis 2 min. Sans limite de durée :
-    # tant que la station reste muette, seul le rattrapage peut agir.
+    # Fin du silence : mesures revenues depuis 2 min (relu chaque minute). Sans
+    # limite de durée : d'ici là, seul le rattrapage peut agir, si une garde
+    # tombe puis revient plus de 24 h après la coupure. Une coupure restée sans
+    # effet compte aussi : le message l'a signalée.
     - wait_template: >
         {{ is_state('sensor.diagnostic_netatmo_enfants', 'ok')
            and now() - states.sensor.diagnostic_netatmo_enfants.last_changed >= timedelta(minutes=2) }}
