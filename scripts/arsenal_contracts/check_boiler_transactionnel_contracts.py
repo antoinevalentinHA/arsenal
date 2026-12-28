@@ -226,6 +226,90 @@ def verifier_correlation_role(role: str, script_text: str) -> list[str]:
 
 
 # ──────────────────────────────────────────────────────────────
+# Retry — juges purs (T18) : texte YAML en entrée, écarts en sortie
+# ──────────────────────────────────────────────────────────────
+
+SESSION_ECS = "input_text.ecs_target_temp_session"
+CONFIRMEE_ECS = "script.ecs_appliquer_consigne_confirmee"
+
+# (request_id affiché, statut affiché, conclusion attendue) pour la tentative t1.
+QUALIFICATION_TIMEOUT = [
+    ("t1", "timeout", "timeout_correle"),
+    ("t1", "applied", "none"),
+    ("t1", "rejected", "none"),
+    ("t1", "aborted", "none"),
+    ("t1", "accepted", "timeout_local_HA"),
+    ("t0", "applied", "timeout_local_HA"),
+    ("t0", "rejected", "timeout_local_HA"),
+    ("unknown", "unknown", "timeout_local_HA"),
+]
+
+
+def verifier_qualification_timeout(armement: str) -> list[str]:
+    """Écarts de `timeout_kind` à la table de qualification (retry §5.1)."""
+    try:
+        action = yaml.safe_load(armement)[0]["action"]
+        gabarit = next(a["variables"]["timeout_kind"] for a in action if "variables" in a)
+    except (yaml.YAMLError, KeyError, TypeError, IndexError, StopIteration) as exc:
+        return [f"timeout_kind illisible ({exc!r})"]
+    ecarts = []
+    for ack_id, statut, attendu in QUALIFICATION_TIMEOUT:
+        rendu = Environment().from_string(gabarit).render(
+            attempt1_id="t1", ack_request_id=ack_id, ack_status=statut
+        ).strip()
+        if rendu != attendu:
+            ecarts.append(
+                f"ACK {ack_id}/{statut} pour la tentative t1 → '{rendu}', "
+                f"attendu '{attendu}' (retry §5.1)"
+            )
+    return ecarts
+
+
+def verifier_retry_ecs_pendant_cycle(declenchement: str) -> list[str]:
+    """Le déclenchement ECS exige, sans alternative, un cycle en cours."""
+    try:
+        conditions = yaml.safe_load(declenchement)[0]["condition"]
+        garde = any(
+            c.get("condition") == "state"
+            and c.get("entity_id") == "input_boolean.ecs_cycle_en_cours"
+            and c.get("state") == "on"
+            and c.get("enabled", True) is True
+            for c in conditions
+        )
+    except (yaml.YAMLError, KeyError, TypeError, IndexError, AttributeError) as exc:
+        return [f"conditions illisibles ({exc!r})"]
+    return [] if garde else [
+        "input_boolean.ecs_cycle_en_cours = on n'est pas exigé : la consigne haute "
+        "pourrait partir hors cycle (retry §6)"
+    ]
+
+
+def verifier_cible_session_suit_consigne(cycle: str) -> list[str]:
+    """Chaque consigne confirmée du cycle est d'abord écrite dans la cible de session."""
+    try:
+        etapes = yaml.safe_load(cycle)["chauffage_ecs_cycle"]["sequence"]
+        cible, contextes, ecarts = None, set(), []
+        for etape in etapes:
+            service = etape.get("action") or etape.get("service")
+            donnees = etape.get("data") or {}
+            if (service == "input_text.set_value"
+                    and (etape.get("target") or {}).get("entity_id") == SESSION_ECS):
+                cible = donnees["value"]
+            elif service == CONFIRMEE_ECS:
+                contextes.add(donnees["contexte"])
+                if cible != donnees["target_temp"]:
+                    ecarts.append(
+                        f"{donnees['contexte']} envoie {donnees['target_temp']}, la cible de "
+                        f"session porte {cible} : le retry renverrait une autre consigne (retry §6)"
+                    )
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
+        return [f"séquence du cycle illisible ({exc!r})"]
+    for contexte in sorted({"consigne_haute", "retour_basse"} - contextes):
+        ecarts.append(f"envoi {contexte} introuvable dans le cycle")
+    return ecarts
+
+
+# ──────────────────────────────────────────────────────────────
 # Tests
 # ──────────────────────────────────────────────────────────────
 
@@ -720,6 +804,111 @@ _FP_VIA_HELPER = """
 """
 
 
+# T18 — retry : modèles conformes, et leurs défauts, un par règle.
+_T18_ARMEMENT = """
+- id: "x"
+  action:
+    - variables:
+        timeout_kind: >
+          {% if ack_request_id == attempt1_id and ack_status == 'timeout' %}
+            timeout_correle
+          {% elif ack_request_id == attempt1_id and ack_status in ['applied', 'rejected', 'aborted'] %}
+            none
+          {% else %}
+            timeout_local_HA
+          {% endif %}
+"""
+_T18_EXCLUSION = """{% elif ack_request_id != attempt1_id and ack_status == 'applied' %}
+            none
+          {% else %}"""
+
+_T18_DECLENCHEMENT = """
+- id: "x"
+  condition:
+    - condition: state
+      entity_id: input_boolean.ecs_retry_pending
+      state: "on"
+    - condition: state
+      entity_id: input_boolean.ecs_cycle_en_cours
+      state: "on"
+"""
+_T18_GARDE = """    - condition: state
+      entity_id: input_boolean.ecs_cycle_en_cours
+      state: "on"
+"""
+_T18_GARDE_ALTERNATIVE = """    - condition: or
+      conditions:
+        - condition: state
+          entity_id: input_boolean.ecs_cycle_en_cours
+          state: "on"
+        - condition: state
+          entity_id: input_boolean.ecs_cycle_en_cours
+          state: "off"
+"""
+
+_T18_CYCLE = """
+chauffage_ecs_cycle:
+  sequence:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.ecs_target_temp_session
+      data:
+        value: "{{ effective_target_int }}"
+    - action: script.ecs_appliquer_consigne_confirmee
+      data:
+        target_temp: "{{ effective_target_int }}"
+        contexte: "consigne_haute"
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.ecs_target_temp_session
+      data:
+        value: "{{ retour_temp }}"
+    - action: script.ecs_appliquer_consigne_confirmee
+      data:
+        target_temp: "{{ retour_temp }}"
+        contexte: "retour_basse"
+"""
+_T18_ECRITURE_RETOUR = """    - action: input_text.set_value
+      target:
+        entity_id: input_text.ecs_target_temp_session
+      data:
+        value: "{{ retour_temp }}"
+"""
+
+
+def _selftest_retry(expect) -> None:
+    """T18 : chaque règle accepte le modèle conforme et refuse son défaut."""
+    refuse = lambda juge, texte: bool(juge(texte))  # noqa: E731
+
+    juge = verifier_qualification_timeout
+    expect(juge(_T18_ARMEMENT) == [], "T18-qualification-conforme")
+    exclusion = _T18_ARMEMENT.replace("{% else %}", _T18_EXCLUSION)
+    expect(any("t0/applied" in e for e in juge(exclusion)), "T18-exclusion-applied-d-une-autre-transaction")
+    expect(refuse(juge, _T18_ARMEMENT.replace(", 'aborted'", "")), "T18-aborted-retente")
+    expect(refuse(juge, "- id: x"), "T18-qualification-illisible")
+
+    juge = verifier_retry_ecs_pendant_cycle
+    expect(juge(_T18_DECLENCHEMENT) == [], "T18-garde-cycle-conforme")
+    for remplacement, nom in (
+        ("", "absente"),
+        (_T18_GARDE.replace('"on"', '"off"'), "inversee"),
+        (_T18_GARDE + "      enabled: false\n", "desactivee"),
+        (_T18_GARDE_ALTERNATIVE, "alternative"),
+    ):
+        expect(refuse(juge, _T18_DECLENCHEMENT.replace(_T18_GARDE, remplacement)), f"T18-garde-cycle-{nom}")
+    expect(refuse(juge, "- id: x"), "T18-garde-cycle-illisible")
+
+    juge = verifier_cible_session_suit_consigne
+    expect(juge(_T18_CYCLE) == [], "T18-cible-session-conforme")
+    sans = _T18_CYCLE.replace(_T18_ECRITURE_RETOUR, "")
+    expect(any("retour_basse" in e for e in juge(sans)), "T18-retour-non-ecrit")
+    expect(refuse(juge, sans + _T18_ECRITURE_RETOUR), "T18-retour-ecrit-apres-l-envoi")
+    haute = _T18_ECRITURE_RETOUR.replace("retour_temp", "effective_target_int")
+    expect(refuse(juge, _T18_CYCLE.replace(_T18_ECRITURE_RETOUR, haute)), "T18-retour-ecrit-a-la-consigne-haute")
+    expect(refuse(juge, _T18_CYCLE.replace('"retour_basse"', '"autre"')), "T18-retour-introuvable")
+    expect(refuse(juge, "autre: {}"), "T18-cycle-illisible")
+
+
 def _selftest() -> int:
     failures: list[str] = []
 
@@ -729,6 +918,8 @@ def _selftest() -> int:
 
     def codes(text: str) -> set:
         return {v.split(" ", 1)[0] for v in verifier_correlation_role(ROLE_T, text)}
+
+    _selftest_retry(expect)
 
     # Cas positif — aucune violation.
     expect(verifier_correlation_role(ROLE_T, _POSITIF) == [], "positif-0-violation")
@@ -793,43 +984,47 @@ def _selftest() -> int:
 # Exécution
 # ──────────────────────────────────────────────────────────────
 
-def test_retry_chauffage_qualification_timeout() -> None:
+def _qualification_timeout(domaine: str) -> None:
     """
-    T18 — Qualification du timeout à l'armement du retry chauffage.
+    T18 — Qualification du timeout à l'armement du retry d'un domaine.
     Contrat retry §3 et §5.1 : timeout local HA = aucun ACK terminal CORRÉLÉ.
     L'ACK resté affiché d'une transaction précédente ne conclut pas la tentative.
-    (Chauffage seul : l'orchestrateur ECS relève du chantier C59.)
     """
-    path = ROOT / "11_automations/chauffage/retry_transactionnel/armement.yaml"
-    try:
-        action = yaml.safe_load(read(path))[0]["action"]
-        gabarit = next(a["variables"]["timeout_kind"] for a in action if "variables" in a)
-    except (yaml.YAMLError, KeyError, TypeError, IndexError, StopIteration) as exc:
-        error(f"T18: timeout_kind illisible ({exc!r}) : {path.relative_to(ROOT)}")
-        return
-    cas = [
-        ("t1", "timeout", "timeout_correle"),
-        ("t1", "applied", "none"),
-        ("t1", "rejected", "none"),
-        ("t1", "aborted", "none"),
-        ("t1", "accepted", "timeout_local_HA"),
-        ("t0", "applied", "timeout_local_HA"),
-        ("t0", "rejected", "timeout_local_HA"),
-        ("unknown", "unknown", "timeout_local_HA"),
-    ]
-    conforme = True
-    for ack_id, statut, attendu in cas:
-        rendu = Environment().from_string(gabarit).render(
-            attempt1_id="t1", ack_request_id=ack_id, ack_status=statut
-        ).strip()
-        if rendu != attendu:
-            conforme = False
-            error(
-                f"T18: ACK {ack_id}/{statut} pour la tentative t1 → '{rendu}', "
-                f"attendu '{attendu}' (retry §5.1)"
-            )
-    if conforme:
-        ok("T18 — Retry chauffage : timeout qualifié sur le seul ACK corrélé")
+    path = DIR_AUTOMATIONS / domaine / "retry_transactionnel" / "armement.yaml"
+    ecarts = verifier_qualification_timeout(read(path))
+    for ecart in ecarts:
+        error(f"T18: {path.relative_to(ROOT)} : {ecart}")
+    if not ecarts:
+        ok(f"T18 — Retry {domaine} : timeout qualifié sur le seul ACK corrélé")
+
+
+def test_retry_chauffage_qualification_timeout() -> None:
+    """T18 (chauffage)."""
+    _qualification_timeout("chauffage")
+
+
+def test_retry_ecs_qualification_timeout() -> None:
+    """T18 (ECS)."""
+    _qualification_timeout("ecs")
+
+
+def test_retry_ecs_valeur_courante() -> None:
+    """
+    T18 (ECS) — Le retry envoie la décision du moment (contrat retry §6).
+    La cible de session n'a de sens que pendant un cycle, et suit chaque consigne
+    que le cycle décide : au retour à 10 °C, elle vaut 10 °C.
+    """
+    declenchement = DIR_AUTOMATIONS / "ecs" / "retry_transactionnel" / "declenchement.yaml"
+    cycle = DIR_SCRIPTS_ECS / "cycle.yaml"
+    for path, juge, acquis in (
+        (declenchement, verifier_retry_ecs_pendant_cycle, "renvoi seulement pendant un cycle"),
+        (cycle, verifier_cible_session_suit_consigne, "la cible de session suit la consigne"),
+    ):
+        ecarts = juge(read(path))
+        for ecart in ecarts:
+            error(f"T18: {path.relative_to(ROOT)} : {ecart}")
+        if not ecarts:
+            ok(f"T18 — Retry ecs : {acquis}")
 
 
 TESTS = [
@@ -844,6 +1039,8 @@ TESTS = [
     test_script_chauffage_writes_helper_before_publish,
     test_retry_automations_declared,
     test_retry_not_in_executive_scripts,
+    test_retry_ecs_qualification_timeout,
+    test_retry_ecs_valeur_courante,
     test_non_retryable_commands_absent_from_retry_automations,
     test_guard_sensors_declared,
     test_guard_stale_declared,
