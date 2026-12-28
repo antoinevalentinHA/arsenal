@@ -172,6 +172,25 @@ async def test_deux_stations_et_rallumage_perdu(banc):
     assert b.notifications() == [TITRE[ENFANTS][0]] * 2
 
 
+@pytest.mark.parametrize("secondes", [1, 5, 12, 25, 45])
+async def test_prise_eteinte_a_la_main_dans_la_file(banc, secondes):
+    """La première prise peine à se rallumer ; la seconde, éteinte entre-temps, le reste."""
+    b, ordres = await _stations(banc, perdu="on")
+    for diag in (DIAG[ENFANTS], DIAG[JEUX]):
+        await b.poser(diag, "muet_ping_ko")
+    await b.avancer(seconds=secondes)
+    await b.poser(JEUX, "off")
+    await b.avancer(hours=30)
+    assert (b.lire(JEUX), [o for o in ordres if o[0] == JEUX]) == ("off", [])
+
+
+async def test_pont_prise_deja_eteinte(banc):
+    """Comportement du pont inchangé : une prise trouvée éteinte est rallumée."""
+    b, ordres = await _pont(banc, etats={PALIER: "off"})
+    await _tentatives(b, 2, 3)
+    assert (b.lire(PALIER), _coupures(ordres, PALIER)) == ("on", 1)
+
+
 async def test_prise_eteinte_a_la_main_ensuite(banc):
     """Une fois la prise vue allumée, Arsenal ne la rallume plus."""
     b, ordres = await _stations(banc, perdu="on", fois=1)
