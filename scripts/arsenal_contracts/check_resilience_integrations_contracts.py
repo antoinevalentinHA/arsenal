@@ -1231,6 +1231,23 @@ def evaluate(integ, ctx):
     else:
         record(nom, "R10", PASS, "aucune référence morte")
 
+    # ---------- R22-presence : le retour OK lit les membres (invariant 5) ----------
+    # Chaînes à axe fraîcheur seulement : c'est l'âge figé bas qui y fait croire au
+    # retour. Les chaînes à `axe_fraicheur: false` ne lisent pas l'âge (R-AXE1-3).
+    if autom_obj is not None and all(
+            maillon(f).get("statut") == "present" for f in ("binaire_retour_ok", "binaire_indisponibilite")
+    ) and not any(a.get("axe_fraicheur") is False for a in recover_calls(autom_obj)):
+        groupe = str(maillon("groupe_source").get("entity_id"))
+        viol = violations_presence(
+            load_yaml(FILE_ETAT), maillon("binaire_retour_ok").get("entity_id"),
+            maillon("binaire_recovery").get("entity_id"), maillon("capteur_age").get("entity_id"),
+            groupe, membres_groupe(short_id(groupe)))
+        if viol:
+            record(nom, "R22-presence", FAIL,
+                   f"{maillon('binaire_retour_ok').get('entity_id')} : " + " ; ".join(viol))
+        else:
+            record(nom, "R22-presence", PASS, "retour OK exigeant un membre qui répond")
+
     # ---------- R22 : retour_ok lit l'axe disponibilité (§3, invariant 3) ----------
     # L'âge ne prouve pas la disponibilité : quand la chaîne câble les deux
     # maillons, un retour constaté sur le seul âge peut clore un épisode alors
@@ -1564,6 +1581,37 @@ def _entite_par_id(doc, domaine, entity_id):
         if cible == entity_id:
             return e, bloc
     return None, None
+
+
+# R22-presence — le retour OK lit les membres du groupe (invariant 5). Le binaire
+# d'indisponibilité ne repasse à `on` qu'après sa propre temporisation, et l'âge se
+# fige bas quand tout a disparu : à eux deux, ils laissent un retour d'une seconde
+# refermer l'épisode. Le gabarit réel est rendu, âge bas et axes au vert.
+def violations_presence(doc, retour_ok, recovery, age, groupe, membres):
+    """R22-presence : aucun membre qui répond, aucun retour ; un seul membre suffit."""
+    entite, _bloc = _entite_par_id(doc, "binary_sensor", retour_ok)
+    if entite is None:
+        return [f"{retour_ok} introuvable"]
+    if len(membres) < 2:
+        return [f"{groupe} illisible ou trop court"]
+    problemes = [] if entite.get("delay_on") else ["aucune temporisation (`delay_on`)"]
+
+    def retour(*etats):
+        def lire(e):
+            return {recovery: "on", age: "0"}.get(e, "off")
+        env = _environnement_jinja()
+        env.globals.update(
+            states=lire, is_state=lambda e, v: lire(e) == v,
+            expand=lambda g: [{"state": v} for v in etats] if g == groupe else [])
+        return _natif(env.from_string(str(entite.get("state", ""))).render()) is True
+
+    n = len(membres) - 1
+    for absent in ("unavailable", "unknown"):
+        if retour(absent, *[absent] * n):
+            problemes.append(f"prononcé alors que tous les membres sont `{absent}`")
+        if not retour("1", *[absent] * n):
+            problemes.append(f"refusé alors qu'un membre répond, les autres étant `{absent}`")
+    return problemes
 
 
 def _declencheurs(bloc):
@@ -2608,6 +2656,27 @@ def selftest():
     sans_requalif = copy.deepcopy(journal)
     sans_requalif["trigger"] = [t for t in sans_requalif["trigger"] if t.get("attribute") != "essai"]
     assert violations_journal(sans_requalif, axe),         "selftest R21-g: suivi de la requalification retiré non détecté"
+
+    # ── R22-presence — ni un binaire temporisé ni un âge bas ne prouvent la présence ──
+    def presence_x(lecture, delai="00:02:00"):
+        return [{"binary_sensor": [{"unique_id": "ok_x", "delay_on": delai, "state":
+                 "{{ is_state('binary_sensor.rec_x', 'on')" + lecture
+                 + " and (states('sensor.age_x') | int(999)) < 10"
+                 + " and is_state('binary_sensor.indispo_x', 'off') }}"}]}]
+    lus = " and expand('group.x') | rejectattr('state', 'in', {}) | list | count {}"
+    absents = "['unknown', 'unavailable']"
+    cible = ("binary_sensor.ok_x", "binary_sensor.rec_x", "sensor.age_x", "group.x", ["sensor.a", "sensor.b"])
+    assert violations_presence(presence_x(lus.format(absents, "> 0")), *cible) == [], \
+        "selftest R22-presence: faux positif"
+    for cas, doc_x in {
+        "membres non lus": presence_x(""),
+        "`unknown` compté présent": presence_x(lus.format("['unavailable']", "> 0")),
+        "`unavailable` compté présent": presence_x(lus.format("['unknown']", "> 0")),
+        "tous les membres exigés": presence_x(lus.format(absents, "== 2")),
+        "autre groupe lu": presence_x(lus.format(absents, "> 0").replace("group.x", "group.y")),
+        "temporisation absente": presence_x(lus.format(absents, "> 0"), delai=None),
+    }.items():
+        assert violations_presence(doc_x, *cible), f"selftest R22-presence: « {cas} » non détecté"
 
     print("selftest OK")
 
