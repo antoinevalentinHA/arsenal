@@ -26,6 +26,11 @@
 #     station muette ET toutes les gardes vraies, en continu pendant
 #     30 min. Borné à une impulsion par 24 h.
 #
+#     Une coupure par silence (§9.1, v1.8) : après une impulsion,
+#     l'exécution reste en attente jusqu'à ce que la station ait
+#     redonné des mesures pendant 2 min. D'ici là, un ping qui
+#     disparaît et revient ne la coupe pas de nouveau.
+#
 #     Cette automation :
 #     - consomme un diagnostic externe dédié
 #     - vérifie l'absence de campagne de remédiation réseau
@@ -42,13 +47,14 @@
 #     - action uniquement en état réseau nominal
 #     - muet_ping_ok temporisé (débounce) ; muet_ping_ko immédiat
 #     - rattrapage sur état, au plus une impulsion par 24 h
-#     - aucune boucle ni retry
+#     - une coupure par silence ; aucune boucle ni retry
 # ==========================================================
 
 - id: "10160000000007"
   alias: "Météo - Netatmo - Redémarrage Enfants"
-  mode: single
-  max_exceeded: silent
+  # `restart` ne sert qu'au rattrapage, qui remplace alors une attente de plus
+  # de 24 h. Une transition est refusée en condition tant qu'une attente court.
+  mode: restart
 
   trigger:
     # Boîtier mort / injoignable : redémarrage immédiat.
@@ -117,10 +123,12 @@
     # Borne du rattrapage : au plus une impulsion par 24 h, quel que
     # soit le déclencheur qui a agi en dernier. Une station qui reste
     # muette après un power-cycle n'est pas relancée en boucle.
+    # Une transition n'agit que si aucune impulsion n'attend le retour
+    # de la station : une seule coupure par silence.
     - condition: template
       value_template: >
         {% if trigger.id != 'rattrapage' %}
-          true
+          {{ state_attr(this.entity_id, 'current') | int(0) == 0 }}
         {% else %}
           {% set dernier = state_attr(this.entity_id, 'last_triggered') %}
           {{ dernier is none
@@ -138,6 +146,7 @@
         cycle_constate: "{{ reboot.cycle_constate | default(false) }}"
 
     - action: script.notification_envoyer
+      continue_on_error: true
       data:
         cible: input_text.telephone_parent_1_notify
         titre: "🔧 Netatmo – Redémarrage{{ '' if cycle_constate else ' non confirmé' }}"
@@ -149,3 +158,9 @@
           joignable (service figé, ping OK){% elif trigger.id == 'rattrapage' %}d'une
           station restée muette sans remédiation (rattrapage){% else %}d'une station
           muette sans ping{% endif %}.
+
+    # Fin du silence : mesures revenues depuis 2 min. Sans limite de durée :
+    # tant que la station reste muette, seul le rattrapage peut agir.
+    - wait_template: >
+        {{ is_state('sensor.diagnostic_netatmo_enfants', 'ok')
+           and now() - states.sensor.diagnostic_netatmo_enfants.last_changed >= timedelta(minutes=2) }}
