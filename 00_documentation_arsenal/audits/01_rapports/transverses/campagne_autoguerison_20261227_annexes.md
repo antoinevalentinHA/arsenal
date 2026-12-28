@@ -169,7 +169,7 @@ index 57d12d7b..2697323d 100644
 
 ## Annexe B — VMC, décision perdue pendant l'absence des relais
 
-> **Accepté le 2026-12-28 : #952.** La PR ajoute l'alerte pour deux relais ouverts, qui manque ici.
+> **Accepté le 2026-12-28 : #952.** Aucune alerte nouvelle, par décision du propriétaire.
 
 **Décision demandée** : réappliquer la décision courante quand les relais redeviennent disponibles. L'arbitrage A12 de C60 ne réserve que le retour de N2, mais son intention est proche.
 
