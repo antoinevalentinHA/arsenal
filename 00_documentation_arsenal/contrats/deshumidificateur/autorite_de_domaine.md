@@ -1,7 +1,7 @@
 # CONTRAT ARSENAL — DÉSHUMIDIFICATEUR CAVE
 ## Autorité de domaine — régimes automatique et manuel
 
-**Version contrat :** v1.1
+**Version contrat :** v1.2
 
 | Champ | Valeur |
 |---|---|
@@ -99,8 +99,11 @@ boot ordonnée). Bootstrap ≠ fallback ; porteurs sans `initial:`. La convergen
 gate (v1.1), durée de stabilité déjà exigée du besoin ([`deshumidificateur.md`](deshumidificateur.md),
 § Activation différée) : un besoin restauré puis démenti par la première mesure ne lance aucun cycle.
 
-En automatique, la convergence au démarrage recopie l'état réel, sauf besoin non servi, qu'elle publie `on` :
-elle ne reprend donc pas un **arrêt** en attente au moment du redémarrage. Un redémarrage relance
+**Réévaluation au démarrage (v1.2, décision du propriétaire du 2026-12-28).** En automatique, la
+convergence au démarrage **réévalue** la décision, durées minimales de marche et d'arrêt comprises, comme au
+retour de disponibilité : elle reprend une marche comme un **arrêt** en attente. Elle ne recopie plus l'état
+réel, qui laissait tourner sans fin un appareil dont le besoin avait disparu juste avant ou pendant l'arrêt de
+Home Assistant. Ce n'est pas une reprise silencieuse : l'autorité ne change pas de titulaire. Un redémarrage relance
 l'application même après un échec déjà qualifié : le plafond de deux corrections vaut pour **chaque**
 démarrage.
 
@@ -118,9 +121,11 @@ SwitchBot ou la mesure est absent peut donc rester sans effet**, comme celle qu'
 interrompue ou qu'un redémarrage n'a pas pu appliquer. Pour l'appliquer : choisir l'autre état, puis de
 nouveau l'état voulu. Le redémarrage suivant l'applique aussi, si les deux sont alors présents.
 
-**Mesure absente (v1.1).** La convergence n'agit jamais sans mesure lisible, au démarrage comme au retour.
-Cette garde ne couvre qu'elle : sans mesure, l'état réel vaut `off` (repli retenu, C34 vague 1, § 10.5), et
-une décision ordinaire ou un retry peut encore émettre une commande.
+**Mesure absente (v1.2, décision du propriétaire du 2026-12-28).** Sans mesure lisible, l'état réel vaut
+`off` (repli retenu, C34 vague 1, § 10.5) : une commande partirait à l'aveugle et épuiserait les deux
+corrections. Ni la convergence ni l'écrivain n'agissent donc sans elle, dans les deux régimes : aucune mise
+en marche, même manuelle, avant le retour de la prise. L'appareil reste utilisable à son propre bouton. Ce
+retour reprend la décision en automatique ; en manuel, la consigne est à donner de nouveau.
 
 ---
 

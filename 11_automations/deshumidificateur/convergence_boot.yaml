@@ -33,8 +33,8 @@
 #        budget (deux corrections au plus) ;
 #     2. titulaire AUTO :
 #          avant = decision_auto RESTAURÉ (scalaire connu, lu AVANT) ;
-#          converger_auto publie D et le retourne (boot : conservateur ;
-#          retour : politique complète, durées minimales comprises) ;
+#          converger_auto publie D et le retourne (politique complète, durées
+#          minimales comprises) ;
 #          exclusivité A/B sur valeurs connues (aucune relecture du template sensor) :
 #            D ∉ {on,off}  → abstention (etat_commande indisponible) ;
 #            D != avant    → le changement d'état portera l'impulsion (trigger A) ;
@@ -150,11 +150,6 @@
             - variables:
                 avant: "{{ states('input_select.deshumidificateur_decision_auto') }}"
             - service: script.deshumidificateur_converger_auto
-              data:
-                # Boot : conservateur (recopie l'état réel, sauf besoin non
-                # servi : un arrêt en attente n'est pas repris). Retour de disponibilité : politique
-                # complète, durées minimales de marche et d'arrêt comprises.
-                contexte: "{{ 'boot' if trigger.id == 'demarrage' else 'restitution' }}"
               response_variable: conv
             # Exclusivité A/B : événement SEULEMENT si l'exécutoire ne change pas.
             - choose:

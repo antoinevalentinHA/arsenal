@@ -323,9 +323,16 @@ def test_convergence_part_sur_des_fronts():
             gabarits(besoin)) is not None,
         "Convergence : un besoin sans décision suit les exigences de l'activation ordinaire",
     )
+    # Démarrage et retour : même politique, l'état réel n'est jamais recopié.
+    producteur = yaml.safe_load(read(require_file(
+        "10_scripts/deshumidificateur/converger_auto.yaml")))["deshumidificateur_converger_auto"]
     assert_ok(
-        "'boot' if trigger.id == 'demarrage' else 'restitution'" in actions,
-        "Convergence : le retour de disponibilité doit appliquer la politique complète",
+        "fields" not in producteur and "contexte" not in actions
+        and producteur["sequence"][0]["variables"].get("decision") == (
+            "{% if R not in ['on', 'off'] or A not in ['on', 'off'] %}none"
+            "{% elif R == 'on' %}{% if A == 'on' or blocage_idle %}on{% else %}off{% endif %}"
+            "{% else %}{% if A == 'off' or cycle_idle %}off{% else %}on{% endif %}{% endif %}"),
+        "Convergence : politique complète unique, durées minimales comprises, au démarrage comme au retour",
     )
 
     gel = yaml.safe_load(read(require_file("08_timers/deshumidificateur/blocage.yaml")))
@@ -339,6 +346,13 @@ def test_convergence_part_sur_des_fronts():
     assert_ok(
         len(re.findall(r"action: switch\.turn_(?:on|off)\n\s+continue_on_error: true", ecrivain)) == 2,
         "Ecrivain : une erreur de commande doit atteindre le guard (continue_on_error)",
+    )
+    refus = [c for etape in yaml.safe_load(ecrivain)["set_deshumidificateur_state"]["sequence"]
+             for c in etape.get("choose", []) if "stop" in c["sequence"][0]]
+    assert_ok(
+        any("or not is_number(states('sensor.prise_deshumidificateur_power'))" in gabarits(c["conditions"])
+            for c in refus),
+        "Ecrivain : aucune commande sans mesure lisible",
     )
 
     print("✔ convergence declenchee par des fronts, retour de disponibilite garde")
