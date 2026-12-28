@@ -438,14 +438,14 @@ def test_cloture_normale_ou_a_tort(tmp_path, cas, attendu):
 
 def test_chaine_sans_temoin_non_mesurable(tmp_path):
     """Synology n'a aucun témoin : « non mesurable », jamais zéro, même sans épisode."""
-    synology = next(c for c in ba.CHAINES if c.nom == "Synology")
-    assert not synology.temoins
+    muette = next(c for c in ba.CHAINES if c.nom == "Synology")
+    assert not muette.temoins
     for avec_netatmo, total in ((False, "non mesurable (1 clôture(s))"), (True, "0 (non mesurables : 1)")):
         d = tmp_path / str(avec_netatmo)
         d.mkdir()
         f = Fabrique(d)
-        f.service(0, "input_number.set_value", synology.compteur, "essai", value=1)
-        f.retour(10 * MIN, "Synology", synology.compteur)
+        f.service(0, "input_number.set_value", muette.compteur, "essai", value=1)
+        f.retour(10 * MIN, "Synology", muette.compteur)
         if avec_netatmo:
             _temoins(f, 0, "20")
             f.tentative(0)
