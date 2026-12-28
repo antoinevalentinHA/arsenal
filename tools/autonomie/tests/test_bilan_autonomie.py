@@ -5,8 +5,10 @@ Les jeux d'essai sont des bases fictives, au schéma réel du recorder.
 import hashlib
 import json
 import re
+import shutil
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -56,7 +58,7 @@ def test_scenario_1(BASE1):
                                "en_cours": 0, "sans_verdict": 0, "lancees_par_un_compte": 0}
     assert n["appels_sans_suite"]["par_motif"] == {"contexte_wan": 1, "backoff_actif": 1}
     assert n["appels_sans_suite"]["inhibes_sans_reprise"] == 1
-    assert 230 * 60 < n["appels_sans_suite"]["attente_avant_retour_s"]["max"] < 234 * 60
+    assert 230 * 60 < n["appels_sans_suite"]["attente_s"]["max"] < 234 * 60
     assert n["clotures_sans_effet"] == 0
     assert n["clos_sans_intervention_visible"] == 3            # l'épisode bloqué a été repris par un compte
     # la même histoire, racontée par le journal du script canon
@@ -197,7 +199,296 @@ def test_inhibition_reevaluee_comptee_une_fois(BASE1, tmp_path):
     a = bilan(p)["chaines"]["Netatmo"]["appels_sans_suite"]
     assert a["par_motif"]["contexte_wan"] == 3
     assert a["inhibes_sans_reprise"] == avant["inhibes_sans_reprise"] == 1
-    assert a["attente_avant_retour_s"] == avant["attente_avant_retour_s"]
+    assert a["attente_s"] == avant["attente_s"]
+
+
+# --- bases écrites événement par événement ---------------------------------------------------
+T0 = 1_790_000_000.0
+JOUR = 86400
+COMPTEUR, TIMER = "input_number.netatmo_reload_tentatives", "timer.netatmo_reload_backoff"
+LATCH = "input_boolean.panne_secteur_active"
+
+
+class Fabrique:
+    """Base vide au schéma réel, remplie à la seconde ; elle couvre un jour avant et `fin` s après T0."""
+
+    def __init__(self, dossier, t0=T0):
+        self.chemin, self.t0, self.n = _base(1, dossier), t0, 0
+        self.c = sqlite3.connect(self.chemin)
+        self.c.executescript("delete from events; delete from states; delete from event_data;")
+        self.types = dict(self.c.execute("select event_type, event_type_id from event_types"))
+        self.evt(-JOUR, "homeassistant_start")
+
+    def evt(self, ts, typ, donnees=None, ctx=None):
+        self.n += 1
+        self.c.execute("insert into event_data (data_id, shared_data) values (?,?)", (self.n, json.dumps(donnees or {})))
+        self.c.execute("insert into events (event_type_id, time_fired_ts, context_id_bin, data_id) values (?,?,?,?)",
+                       (self.types[typ], self.t0 + ts, (ctx or f"libre{self.n}").encode(), self.n))
+
+    def service(self, ts, service, entite=None, ctx=None, **donnees):
+        domaine, nom = service.split(".")
+        if entite:
+            donnees["entity_id"] = [entite]
+        self.evt(ts, "call_service", {"domain": domaine, "service": nom, "service_data": donnees}, ctx)
+
+    def canon(self, ts, op, nom="Netatmo", ctx=None):
+        self.service(ts, ba.SCRIPT_CANON, ctx=ctx or f"{op}{ts}", op=op, notify_title_prefix=nom)
+
+    def tentative(self, ts, n=1):
+        self.canon(ts, "attempt")
+        self.service(ts, "input_number.set_value", COMPTEUR, f"attempt{ts}", value=n)
+
+    def retour(self, ts, nom="Netatmo", compteur=COMPTEUR, journal=None):
+        ctx = f"reset{ts}{nom}"[:16]
+        self.canon(ts, "reset", nom, ctx)
+        if journal:
+            self.evt(ts, "logbook_entry", {"name": "x", "message": f"chaine={nom} op=reset {journal}"}, ctx)
+        self.service(ts, "input_number.set_value", compteur, ctx, value=0)
+
+    def garde(self, debut, fin):
+        self.service(debut, "input_boolean.turn_on", LATCH)
+        self.service(fin, "input_boolean.turn_off", LATCH)
+
+    def etat(self, ts, entite, etat):
+        if not self.c.execute("select 1 from states_meta where entity_id = ?", (entite,)).fetchone():
+            self.c.execute("insert into states_meta (entity_id) values (?)", (entite,))
+        self.c.execute("insert into states (metadata_id, state, last_updated_ts) "
+                       "select metadata_id, ?, ? from states_meta where entity_id = ?", (etat, self.t0 + ts, entite))
+
+    def bilan(self, fin=JOUR):
+        if fin is not None:
+            self.evt(fin, "homeassistant_stop")
+        self.c.commit()
+        self.c.close()
+        return bilan(self.chemin)
+
+
+# --- relance inhibée : perdue, indéterminée, ou ni l'une ni l'autre ---------------------------
+MIN = 60
+INHIBITIONS = {
+    # garde de T0 à 60 min ; premier appel à 5 min ; attendu : (perdues, indéterminées)
+    "retour_pendant_la_garde": (lambda f: f.retour(30 * MIN), (0, 0)),
+    "retour_14_min_apres_la_levee": (lambda f: f.retour(74 * MIN), (0, 0)),
+    "retour_16_min_apres_la_levee": (lambda f: f.retour(76 * MIN), (1, 0)),
+    "tentative_10_min_apres_la_levee": (lambda f: (f.tentative(70 * MIN), f.retour(500 * MIN)), (0, 0)),
+    "tentative_40_min_apres_la_levee": (lambda f: (f.tentative(100 * MIN), f.retour(500 * MIN)), (1, 0)),
+    "ni_retour_ni_tentative": (lambda f: None, (1, 0)),
+    "garde_revenue_10_min_apres": (lambda f: (f.garde(70 * MIN, 90 * MIN), f.retour(100 * MIN)), (0, 0)),
+}
+
+
+@pytest.mark.parametrize("reporte", [False, True], ids=["sans_report", "avec_report"])
+@pytest.mark.parametrize("cas", INHIBITIONS)
+def test_inhibition_perdue(tmp_path, cas, reporte):
+    """Même définition, que le script reporte la relance inhibée par son timer ou l'abandonne."""
+    f = Fabrique(tmp_path)
+    f.garde(0, 60 * MIN)
+    # avec report, la relance est réévaluée toutes les 10 min, jusqu'au retour ou à la levée
+    derniere = 60 if cas != "retour_pendant_la_garde" else 30
+    for ts in range(5 * MIN, derniere * MIN if reporte else 6 * MIN, 10 * MIN):
+        f.canon(ts, "attempt")
+        if reporte:
+            f.service(ts, "timer.start", TIMER, f"attempt{ts}", duration="00:10:00")
+    suite, attendu = INHIBITIONS[cas]
+    suite(f)
+    b = f.bilan()
+    a = b["chaines"]["Netatmo"]["appels_sans_suite"]
+    assert (a["inhibes_sans_reprise"], a["inhibes_indetermines"]) == attendu
+    assert f"Inhibés sans reprise : {attendu[0]} (indéterminés : {attendu[1]})" in ba.texte(b)
+
+
+def test_inhibition_base_finie_trop_tot(tmp_path):
+    f = Fabrique(tmp_path)
+    f.garde(0, 60 * MIN)
+    f.canon(5 * MIN, "attempt")
+    s = f.bilan(fin=70 * MIN)["synthese"]
+    assert (s["inhibes_sans_reprise"], s["inhibes_indetermines"]) == (0, 1)
+
+
+def test_inhibition_garde_internet(tmp_path):
+    """La garde Internet se lève 5 min après le retour d'Internet."""
+    for apres_retour, attendu in ((19, 0), (21, 1)):
+        d = tmp_path / str(apres_retour)
+        d.mkdir()
+        f = Fabrique(d)
+        f.etat(0, ba.INTERNET, "off")
+        f.etat(60 * MIN, ba.INTERNET, "on")
+        f.canon(5 * MIN, "attempt")
+        f.retour((60 + apres_retour) * MIN)
+        assert f.bilan()["synthese"]["inhibes_sans_reprise"] == attendu
+
+
+def test_redemarrage_sous_garde_sans_incident(tmp_path):
+    """Chaque chaîne appelle `reprise` au démarrage, en panne ou non : ce n'est pas une perte."""
+    canons = [c for c in ba.CHAINES if c.canon]
+    f = Fabrique(tmp_path)
+    f.garde(0, 10 * MIN)
+    for c in canons:
+        f.canon(9 * MIN, "reprise", c.nom, c.nom[-16:])
+        f.retour(12 * MIN, c.nom, c.compteur)
+    b = f.bilan()
+    assert sum(b["chaines"][c.nom]["appels_sans_suite"]["par_motif"]["panne_secteur"] for c in canons) == 9
+    assert (b["synthese"]["inhibes_sans_reprise"], b["synthese"]["inhibes_indetermines"]) == (0, 0)
+
+
+@pytest.mark.parametrize("temoins, attendu", [(None, (0, 1)), ("20", (0, 1)), ("unavailable", (1, 0))])
+def test_reprise_sous_garde_sans_retour(tmp_path, temoins, attendu):
+    """Rien ne dit s'il y avait un incident, sauf des témoins tous indisponibles."""
+    f = Fabrique(tmp_path)
+    f.garde(0, 10 * MIN)
+    f.canon(9 * MIN, "reprise")
+    for c in ba.CHAINES:
+        for t in c.temoins if temoins and c.nom == "Netatmo" else ():
+            f.etat(MIN, t, temoins)
+    s = f.bilan()["synthese"]
+    assert (s["inhibes_sans_reprise"], s["inhibes_indetermines"]) == attendu
+
+
+# --- un chiffre incomplet le dit -------------------------------------------------------------
+def test_panne_vue_et_inhibee_comptee_une_fois(BASE2):
+    """Une même coupure : relance inhibée et panne franche, une seule fois au total."""
+    b = bilan(BASE2)
+    t = b["chaines"]["SwitchBot BLE"]["temoins"]
+    assert (t["pannes_franches"], t["sans_aucune_tentative"], t["dont_relance_inhibee"]) == (1, 1, 1)
+    assert (b["synthese"]["inhibes_sans_reprise"], b["synthese"]["pannes_franches_sans_tentative"]) == (1, 0)
+    assert "1 sans tentative (dont 1 avec relance inhibée)" in ba.texte(b)
+
+
+def test_temoin_sans_donnee(BASE2, tmp_path):
+    """Un témoin sans aucune ligne : pannes franches non mesurées, et non zéro."""
+    p = tmp_path / "x.db"
+    p.write_bytes(BASE2.read_bytes())
+    c = sqlite3.connect(p)
+    c.execute("delete from states where metadata_id = (select metadata_id from states_meta "
+              "where entity_id = 'sensor.temperature_garage')")
+    c.commit()
+    c.close()
+    def muettes(b):
+        return next((x for x in ba.texte(b).splitlines() if "NON MESURÉES" in x), "")
+    avant, apres = bilan(BASE2), bilan(p)
+    assert avant["chaines"]["SwitchBot BLE"]["temoins"] and "SwitchBot BLE" not in muettes(avant)
+    assert apres["chaines"]["SwitchBot BLE"]["temoins"] is None and "SwitchBot BLE" in muettes(apres)
+    assert apres["synthese"]["chaines_a_temoin_sans_donnee"] == avant["synthese"]["chaines_a_temoin_sans_donnee"] + 1
+
+
+@pytest.mark.parametrize("remise, bloques", [(True, 0), (False, 1)])
+def test_budget_rendu_en_cours_d_episode(tmp_path, remise, bloques):
+    """Climatisation : trois échecs ne bloquent que si le compteur n'a pas été remis à zéro entre-temps."""
+    echec, compteur = "input_boolean.clim_execution_echec", "counter.clim_execution_retry_count"
+    f = Fabrique(tmp_path)
+    for i, ts in enumerate((0, 45, 150)):
+        if i == 2 and remise:
+            f.service(ts - 15, "counter.reset", compteur)
+        f.service(ts, "input_boolean.turn_on", echec)
+        f.service(ts, "counter.increment", compteur)
+    f.service(200, "input_boolean.turn_off", echec)
+    f.service(200, "counter.reset", compteur)
+    r = f.bilan()["campagnes"]["Climatisation — exécution"]
+    assert (r["episodes"], r["essais"], r["bloques"]) == (1, 3, bloques)
+
+
+ARME, EPUISE = "ECS retry arme — type=local", "ECS retry epuise sans applied — x"
+
+
+@pytest.mark.parametrize("jalons, attendu", [
+    # (abandonnées, en cours en fin de base, commencées avant la base)
+    ([(0, EPUISE), (5000, ARME)], (1, 0, 1)),
+    ([(JOUR - 10, ARME)], (0, 1, 0)),
+    ([(JOUR - 3700, ARME)], (1, 0, 0)),
+    ([(0, ARME), (5000, ARME), (5100, EPUISE)], (1, 0, 0)),
+])
+def test_transactions_aux_bords_de_la_base(tmp_path, jalons, attendu):
+    f = Fabrique(tmp_path)
+    for ts, message in jalons:
+        f.service(ts, "system_log.write", message=message)
+    b = f.bilan()
+    e = b["transactions"]["ECS"]
+    assert (e["abandonnees_sans_verdict"], e["en_cours_en_fin_de_base"], e["commencees_avant_la_base"]) == attendu
+    assert "armée moins de 1 h avant la fin" in ba.texte(b)
+
+
+def test_episode_commence_avant_la_base(tmp_path):
+    """Sa durée est inconnue : elle sort de la médiane, et le texte le dit."""
+    f = Fabrique(tmp_path)
+    f.tentative(0, n=4)
+    f.retour(10 * MIN)
+    f.tentative(200 * MIN)
+    f.retour(250 * MIN)
+    b = f.bilan()
+    n = b["chaines"]["Netatmo"]
+    assert (n["episodes"], n["commences_avant_la_base"], n["duree_s"]) == (2, 1, {"n": 1, "mediane": 3000, "max": 3000})
+    assert "⚠ commencés avant la base : 1, exclus de la durée" in ba.texte(b)
+
+
+def test_seule_la_fin_de_l_episode_est_dans_la_base(tmp_path):
+    f = Fabrique(tmp_path)
+    f.retour(0, journal="issue=episode_clos tentatives=5")
+    f.retour(500 * MIN)
+    f.service(MIN, "counter.increment", "counter.reboot_box_tentatives")   # campagne réseau ouverte avant
+    f.service(5 * MIN, "input_boolean.turn_off", ba.CAMPAGNE_BOX)
+    b = f.bilan()
+    assert (b["chaines"]["Netatmo"]["episodes"], b["chaines"]["Netatmo"]["vus_seulement_a_leur_cloture"]) == (0, 1)
+    assert b["campagnes"]["Réseau — redémarrage de la box"]["commences_avant_la_base"] == 1
+    assert "⚠ Épisodes commencés avant la base : 2, de durée inconnue" in ba.texte(b)
+    assert "vu seulement à sa clôture" in ba.texte(b)
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="fuseau du processus non modifiable")
+def test_heure_affichee_avec_son_decalage(tmp_path, monkeypatch, capsys):
+    """La nuit du changement d'heure, 02:30 existe deux fois : le décalage les distingue."""
+    f = Fabrique(tmp_path, t0=1_792_888_200.0)                             # 2026-10-25 00:30 UTC
+    for ts in (0, 60 * MIN):
+        f.tentative(ts)
+        f.retour(ts + 5 * MIN)
+    f.bilan()
+    attendus = {"Europe/Paris": ("02:30 +0200", "02:30 +0100"), "UTC": ("00:30 +0000", "01:30 +0000")}
+    try:
+        for fuseau, heures in attendus.items():
+            monkeypatch.setenv("TZ", fuseau)
+            time.tzset()
+            assert ba.main([str(f.chemin), "--episodes"]) == 0
+            texte = capsys.readouterr().out
+            assert all(f"2026-10-25 {h}  Netatmo" in texte for h in heures), fuseau
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+# --- fichiers voisins ------------------------------------------------------------------------
+def test_copie_et_journal_d_ecriture(BASE1, tmp_path, capsys):
+    """Base en service : refusée, même par un lien. Copie sans -wal : acceptée, l'avertissement est affiché."""
+    vive = tmp_path / "vive.db"
+    vive.write_bytes(BASE1.read_bytes())
+    c = sqlite3.connect(vive)
+    c.execute("pragma journal_mode=wal")
+    c.execute("delete from events")
+    c.commit()
+    lien = tmp_path / "lien.db"
+    lien.symlink_to(vive)
+    seule, complete = tmp_path / "seule.db", tmp_path / "complete.db"
+    shutil.copy(vive, seule)
+    shutil.copy(vive, complete)
+    shutil.copy(f"{vive}-wal", f"{complete}-wal")
+    assert [ba.main([str(p)]) for p in (vive, lien, complete)] == [2, 2, 2]
+    c.close()
+    capsys.readouterr()
+    assert ba.main([str(seule)]) == 0
+    assert "sans son fichier -wal" in capsys.readouterr().out
+    # procédure du README : le -wal est intégré à la copie, puis l'outil l'accepte
+    commande = re.search(r"python3 -c \"(.+?)\" (\S+)", (ICI.parent / "README.md").read_text(encoding="utf-8"))
+    exec(commande[1].replace("sys.argv[1]", repr(str(complete))))          # noqa: S102
+    assert ba.main([str(complete)]) == 0
+    assert bilan(seule)["synthese"]["episodes"] > bilan(complete)["synthese"]["episodes"] == 0
+
+
+@pytest.mark.parametrize("nom", ["copie.db-wal", "copie.db-shm", "absent/bilan.json"])
+def test_sortie_json_refusee(BASE1, tmp_path, nom, capsys):
+    copie = tmp_path / "copie.db"
+    copie.write_bytes(BASE1.read_bytes())
+    assert ba.main([str(copie), "--json", str(tmp_path / nom)]) == 2
+    s = capsys.readouterr()
+    assert "⛔" in s.err and not s.out
+    assert [p.name for p in tmp_path.iterdir()] == ["copie.db"]
 
 
 # --- catalogue confronté au dépôt : une chaîne ajoutée sans l'être ici fait échouer --------

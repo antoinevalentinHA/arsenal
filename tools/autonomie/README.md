@@ -17,13 +17,46 @@ Codes retour : `0` bilan produit, `2` base illisible ou refusée.
   l'exécution climatisation : nombre, durée, récidives sous 24 h, encore ouverts.
 - **Tentatives** : suivies d'un retour, en échec, interrompues par un arrêt.
 - **Blocages**, dont ceux qui n'ont jamais été notifiés.
-- **Relances inhibées** (secteur, Internet) restées sans reprise.
+- **Relances inhibées** (secteur, Internet) restées sans reprise : voir la
+  définition plus bas.
 - **Retours constatés** qui n'ont pas remis le compteur à zéro.
 - **Pannes sans aucune tentative**, pour les chaînes dont des entités sont
-  enregistrées.
+  enregistrées. Si un de ces témoins n'a aucune donnée dans la base, le bilan
+  écrit « non mesurées », pas zéro.
 - **Reprises transactionnelles** ECS et chauffage ; pertes de communication
   Zigbee2MQTT.
 - **Interventions** faites depuis un compte Home Assistant.
+
+## Relance inhibée : perdue ou indéterminée
+
+Une relance arrêtée par une garde est comptée **sans reprise** si l'incident est
+encore présent plus de 15 minutes après la levée de la garde, sans aucune
+tentative. Deux levées séparées par moins de 15 minutes comptent pour une seule.
+
+Elle est **indéterminée** si la base ne permet pas de le dire : incident ou garde
+non observables, ou base finie avant ces 15 minutes. Exemple : au démarrage,
+chaque chaîne appelle sa reprise, en panne ou non.
+
+L'incident est tenu pour présent après un appel `attempt`, ou dans un épisode
+ouvert, jusqu'au prochain retour constaté. Pour un appel `reprise` sans épisode,
+seuls des témoins tous indisponibles le prouvent.
+
+La définition ne dépend pas de la façon dont le script traite une relance
+inhibée. Deux bases d'époques différentes se comparent donc avec la même règle.
+Lire toujours les deux chiffres : une baisse des pertes avec une hausse des
+indéterminées ne prouve rien.
+
+## Aux bords de la base
+
+- Un épisode commencé avant la base est signalé et exclu des durées. S'il n'en
+  reste que la clôture, il est signalé sans être compté.
+- Une chaîne déjà bloquée avant la base, et jamais revenue depuis, ne se voit pas.
+- Une transaction armée moins d'une heure avant la fin est dite « en cours ».
+  Au-delà, sans verdict, elle est dite abandonnée.
+
+Les lignes de synthèse ne s'additionnent pas : un même incident peut figurer dans
+les épisodes et dans les relances inhibées. Une panne franche déjà vue par une
+relance inhibée est retirée du total des pannes sans tentative.
 
 ## Ce qu'il ne peut pas dire
 
@@ -60,13 +93,23 @@ tar -xzf homeassistant.tar.gz --wildcards 'data/home-assistant_v2.db*'
    extraits : ils contiennent des données personnelles.
 
 L'outil refuse une base encore ouverte ou une copie incomplète (fichier `-shm`,
-journal non vide à côté).
+journal non vide à côté), même désignée par un lien.
+
+**Sans sauvegarde** : arrêter Home Assistant avant de copier la base, ou copier
+aussi le fichier `-wal`. Une base copiée seule pendant que Home Assistant tourne
+est acceptée, mais ses dernières écritures manquent et rien ne permet de le
+détecter. Pour intégrer un `-wal` à la **copie** :
+
+```bash
+python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()" copie.db
+```
 
 ## Confidentialité
 
 La sortie ne contient ni date, ni compte, ni identifiant d'entrée, ni texte de
-notification. `--episodes` ajoute la liste **datée** : elle révèle des horaires,
-elle reste sur le poste et ne se versionne pas.
+notification. `--episodes` ajoute la liste **datée**, à l'heure du poste et avec
+son décalage UTC : elle révèle des horaires, elle reste sur le poste et ne se
+versionne pas.
 
 ## Entretien
 

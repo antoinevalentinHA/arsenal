@@ -49,6 +49,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import json
+import math
 import re
 import sqlite3
 import statistics
@@ -75,6 +76,11 @@ RECIDIVE_S = 86400
 PANNE_TEMOIN_MIN_S = 900
 DEMARRAGE_S = 600
 EFFECTIF_MIN = 5
+# Relance inhibée PERDUE : incident encore présent plus de 15 min après la levée
+# de la garde, sans aucune tentative (10 min pour un report, plus 5 de marge).
+PERTE_S = 900
+LEVEE_WAN_S = 300        # delay_off de binary_sensor.contexte_wan_indisponible
+EN_COURS_S = 3600        # transaction sans verdict : en cours si armée depuis moins
 
 
 # ----------------------------------------------------------
@@ -219,18 +225,19 @@ class Base:
 
 
 def ouvrir(chemin: str | Path) -> sqlite3.Connection:
-    p = Path(chemin)
+    p = Path(chemin).resolve()        # lien suivi : les voisins sont ceux du vrai fichier
     if not p.is_file():
-        raise BaseRefusee(f"fichier introuvable : {p.name}")
+        raise BaseRefusee(f"fichier introuvable : {Path(chemin).name}")
     # -shm n'existe que tant qu'une base est ouverte ; une sauvegarde l'exclut.
     voisins = {s: p.with_name(p.name + s) for s in ("-shm", "-wal", "-journal")}
     if voisins["-shm"].exists() or any(
             voisins[s].exists() and voisins[s].stat().st_size for s in ("-wal", "-journal")):
         raise BaseRefusee(
             "base vivante ou copie incomplète (fichier -shm ou journal non vide à côté). "
-            "Fournir la base extraite d'une sauvegarde Home Assistant.")
+            "Fournir la base extraite d'une sauvegarde Home Assistant, ou intégrer d'abord "
+            "le fichier -wal à la copie (voir README).")
     # immutable : ni verrou, ni fichier créé à côté de la base.
-    conn = sqlite3.connect(p.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    conn = sqlite3.connect(p.as_uri() + "?mode=ro&immutable=1", uri=True)
     conn.execute("PRAGMA query_only=ON")
     return conn
 
@@ -403,6 +410,18 @@ def episodes(base: Base, ch: Chaine) -> list[Episode]:
     return sortie
 
 
+def cloture_sans_debut(base: Base, ch: Chaine) -> bool:
+    """La base ne montre que la fin d'un épisode : clôture journalisée, aucune tentative avant."""
+    fins = {e.ctx for e in base.journal if e.ctx and e.donnees.get("issue") in ("episode_clos", "succes")}
+    for e in base.evts:
+        if e.service == "input_number.set_value" and ch.compteur in e.entites:
+            if (_valeur(e) or 0) > 0:
+                return False
+            if e.ctx in fins:
+                return True
+    return False
+
+
 def _backoff_actif(base: Base, ch: Chaine, appel: Evt) -> bool:
     fin = None
     for e in base.evts[:appel.rang]:
@@ -425,11 +444,58 @@ def _drapeau(base: Base, entite: str, ts: float) -> bool:
     return actif
 
 
+def _periodes(serie: list[tuple[float, str]], actif: str, prolonge: float = 0.0) -> list[tuple[float, float]]:
+    """Intervalles où la série vaut `actif`, prolongés ; sans fin si l'état dure encore."""
+    sortie, debut = [], None
+    for ts, etat in serie:
+        if etat == actif and debut is None:
+            debut = ts
+        elif etat != actif and debut is not None:
+            sortie.append((debut, ts + prolonge))
+            debut = None
+    return sortie + ([(debut, math.inf)] if debut is not None else [])
+
+
+def gardes(base: Base, ch: Chaine) -> list[list[float]]:
+    """Périodes sous garde. Une levée de moins de 15 min ne sépare pas deux périodes."""
+    def drapeau(entite: str) -> list[tuple[float, str]]:
+        return [(e.ts, e.service.rpartition("_")[2]) for e in base.evts if entite in e.entites
+                and e.service in ("input_boolean.turn_on", "input_boolean.turn_off")]
+
+    periodes = _periodes(base.etats.get(SECTEUR) or [], "on") + _periodes(drapeau(SECTEUR_LATCH), "on")
+    if ch.wan:
+        internet = [(ts, "on" if etat == "on" else "coupe") for ts, etat in base.etats.get(INTERNET) or []]
+        periodes += _periodes(internet, "coupe", LEVEE_WAN_S)
+        periodes += _periodes(drapeau(CAMPAGNE_BOX), "on", LEVEE_WAN_S)
+    fusion: list[list[float]] = []
+    for debut, fin in sorted(periodes):
+        if fusion and debut - fusion[-1][1] < PERTE_S:
+            fusion[-1][1] = max(fusion[-1][1], fin)
+        else:
+            fusion.append([debut, fin])
+    return fusion
+
+
+def _panne_franche(base: Base, ch: Chaine, ts: float) -> bool:
+    return bool(ch.temoins) and all(base.etat(t, ts) == "unavailable" for t in ch.temoins)
+
+
 def appels_sans_suite(base: Base, ch: Chaine) -> list[dict]:
     """Appels au script canon qui n'ont produit aucune tentative.
 
     Le script n'écrit pas ce motif : il est INFÉRÉ des états voisins, sauf si une
     ligne de journal du même contexte le donne (`issue=inhibee motif=…`).
+
+    `verdict` d'un appel arrêté par une garde (secteur, Internet) :
+      - perte       : incident encore présent plus de PERTE_S après la levée de la
+                      garde, sans aucune tentative ;
+      - indetermine : incident ou garde non observables, ou base finie trop tôt ;
+      - None        : relance ou retour constaté avant cette échéance.
+    L'incident est observable après un appel `attempt` (un axe ou l'échéance du
+    backoff l'a déclenché) ou dans un épisode ouvert, jusqu'au prochain `reset`.
+    Un appel `reprise` sans épisode n'en dit rien : seuls les témoins le font.
+    La règle ne lit pas le timer : que le script reporte ou non une relance
+    inhibée, deux bases se comparent avec la même définition.
     """
     if not ch.canon:
         return []
@@ -438,6 +504,9 @@ def appels_sans_suite(base: Base, ch: Chaine) -> list[dict]:
     lignes = {e.ctx: e.donnees for e in base.journal if e.ctx and "issue" in e.donnees}
     appels = [e for e in base.evts if e.service == SCRIPT_CANON
               and str(e.donnees.get("notify_title_prefix", "")).strip('"') == ch.nom]
+    fins_d_attente = sorted(ecritures + [e for e in appels if e.donnees.get("op") == "reset"],
+                            key=lambda e: e.rang)
+    sous_garde = gardes(base, ch)
     sortie = []
     for a in appels:
         op = a.donnees.get("op")
@@ -464,13 +533,19 @@ def appels_sans_suite(base: Base, ch: Chaine) -> list[dict]:
             continue                  # réévaluation ordinaire au démarrage : aucun incident
         else:
             motif, prouve = "indetermine", False
-        suite = [e for e in ecritures if e.rang > a.rang]
-        reprise = next((e for e in suite if (_valeur(e) or 0) > 0), None)
-        retour = next((e for e in suite if _valeur(e) == 0), None)
-        sans_reprise = reprise is None or (retour is not None and retour.ts < reprise.ts)
+        inhibe = ligne.get("issue") == "inhibee" or motif in ("panne_secteur", "contexte_wan")
+        # Fin de l'attente : première tentative, ou retour constaté.
+        fin = next((e.ts for e in fins_d_attente if e.rang > a.rang), None)
+        echeance = next((f for d, f in sous_garde if d <= a.ts < f), a.ts) + PERTE_S
+        verdict = None
+        if (inhibe or motif == "indetermine") and not (fin is not None and fin <= echeance):
+            present = op == "attempt" or n > 0 or (
+                _panne_franche(base, ch, a.ts) and _panne_franche(base, ch, echeance))
+            verdict = "perte" if inhibe and present and echeance <= base.fin else "indetermine"
         sortie.append({
-            "ts": a.ts, "attente": len(avant), "motif": motif, "motif_prouve": prouve, "sans_reprise": sans_reprise,
-            "attente_s": round(retour.ts - a.ts) if sans_reprise and retour else None,
+            "ts": a.ts, "attente": sum(e.rang < a.rang for e in fins_d_attente), "motif": motif,
+            "motif_prouve": prouve, "inhibe": inhibe, "verdict": verdict,
+            "attente_s": None if fin is None else round(fin - a.ts),
         })
     return sortie
 
@@ -488,15 +563,18 @@ def clotures_sans_effet(base: Base, ch: Chaine) -> int:
                            for e in base.meme_contexte(a) if e.rang > a.rang))
 
 
-def pannes_temoins(base: Base, ch: Chaine) -> list[tuple[float, float | None]]:
-    """Intervalles où TOUS les témoins enregistrés sont indisponibles, hors démarrages."""
+def pannes_temoins(base: Base, ch: Chaine) -> list[tuple[float, float | None]] | None:
+    """Intervalles où TOUS les témoins enregistrés sont indisponibles, hors démarrages.
+
+    None : non mesurable, aucun témoin déclaré ou un témoin sans donnée dans la base.
+    """
     series = [base.etats.get(t) or [] for t in ch.temoins]
     if not series or not all(series):
-        return []
+        return None
     bornes = sorted({ts for s in series for ts, _ in s})
     sortie, debut = [], None
     for ts in bornes:
-        ko = all(base.etat(t, ts) == "unavailable" for t in ch.temoins)
+        ko = _panne_franche(base, ch, ts)
         if ko and debut is None:
             debut = ts
         elif not ko and debut is not None:
@@ -516,16 +594,23 @@ def pannes_temoins(base: Base, ch: Chaine) -> list[tuple[float, float | None]]:
 def campagnes(base: Base, c: Campagne) -> list[Episode]:
     sortie: list[Episode] = []
     ouvert: Episode | None = None
+    depuis_remise = 0                 # un budget rendu en cours d'épisode repart de zéro
     for e in base.evts:
         if c.drapeau in e.entites and e.service == "input_boolean.turn_on":
             if ouvert is None:
                 ouvert = Episode(e.ts)
                 sortie.append(ouvert)
-        elif c.compteur in e.entites and ouvert is not None:
+        elif c.compteur in e.entites and e.service == "counter.reset":
+            depuis_remise = 0
+        elif c.compteur in e.entites:
             if e.service == "counter.increment":
+                if ouvert is None:    # essai sans ouverture visible : elle précède la base
+                    ouvert = Episode(e.ts, tronque=True)
+                    sortie.append(ouvert)
+                depuis_remise += 1
                 ouvert.tentatives.append(Tentative(e.ts, e.ctx, len(ouvert.tentatives) + 1, e.ts, False))
                 ouvert.bloque = ouvert.bloque or (
-                    c.plafond is not None and len(ouvert.tentatives) >= c.plafond)
+                    c.plafond is not None and depuis_remise >= c.plafond)
         elif c.drapeau in e.entites and e.service == "input_boolean.turn_off" and ouvert is not None:
             if e.compte is not None:
                 ouvert.cloture = "remise_manuelle"
@@ -539,18 +624,32 @@ def campagnes(base: Base, c: Campagne) -> list[Episode]:
 
 
 def transactions(base: Base) -> dict[str, dict]:
+    """Jalons appariés dans l'ordre : un verdict ne solde que la transaction qui le précède."""
     compte: dict[str, Counter] = {t: Counter() for t in TRANSACTIONS}
+    armee: dict[str, float] = {}
+
+    def jalon(nom: str, mot: str, ts: float) -> None:
+        compte[nom][mot] += 1
+        if mot == "arme":
+            compte[nom]["abandon"] += nom in armee
+            armee[nom] = ts
+        elif mot in ("annule", "reussi", "epuise") and armee.pop(nom, None) is None:
+            compte[nom]["sans_debut"] += 1
+
     for e in base.evts:
         msg = str(e.donnees.get("message", ""))
         if e.service == "system_log.write" and (m := _TRANSACTION.match(msg.strip())):
-            compte[m[1]][m[2]] += 1
+            jalon(m[1], m[2], e.ts)
         elif e.service == "logbook.log" and msg.strip().startswith(_TRANSACTION_OK):
             if e.donnees.get("name") in compte:
-                compte[e.donnees["name"]]["reussi"] += 1
+                jalon(e.donnees["name"], "reussi", e.ts)
+    for nom, ts in armee.items():
+        compte[nom]["en_cours" if base.fin - ts < EN_COURS_S else "abandon"] += 1
     return {n: {
         "armees": c["arme"], "refusees": c["bloque"], "declenchees": c["declenche"],
         "annulees": c["annule"], "reussies": c["reussi"], "epuisees": c["epuise"],
-        "abandonnees_sans_verdict": max(0, c["arme"] - c["annule"] - c["reussi"] - c["epuise"]),
+        "abandonnees_sans_verdict": c["abandon"], "en_cours_en_fin_de_base": c["en_cours"],
+        "commencees_avant_la_base": c["sans_debut"],
     } for n, c in compte.items()}
 
 
@@ -622,7 +721,8 @@ def _bilan_episodes(eps: list[Episode], gestes: list, fin_base: float) -> dict:
         "retour_dans_la_fenetre_d_action": sum(e.cloture == "retour_fenetre" for e in clos),
         "retour_hors_fenetre": sum(e.cloture == "retour_hors" for e in clos),
         "remise_a_zero_manuelle": sum(e.cloture == "remise_manuelle" for e in clos),
-        "duree_s": _resume([e.fin - e.debut for e in clos]),
+        # un épisode commencé avant la base n'a pas de durée connue
+        "duree_s": _resume([e.fin - e.debut for e in clos if not e.tronque]),
         "commences_avant_la_base": sum(e.tronque for e in eps),
     }
 
@@ -654,17 +754,26 @@ def bilan(base: Base) -> dict:
         eps = episodes(base, ch)
         tent = [t for e in eps for t in e.tentatives]
         sans_suite = appels_sans_suite(base, ch)
-        # Une même attente peut être réévaluée plusieurs fois : ne compter que le premier appel.
-        gardes = {s["attente"]: s for s in reversed(sans_suite)
-                  if s["sans_reprise"] and s["motif"] in ("panne_secteur", "contexte_wan")}.values()
+        # Une même attente peut être réévaluée plusieurs fois : la compter une fois, depuis
+        # son premier appel. Une perte l'emporte sur un appel indéterminé.
+        attentes: dict[int, list[dict]] = defaultdict(list)
+        for s in sans_suite:
+            if s["verdict"]:
+                attentes[s["attente"]].append(s)
+        pertes = [a for a in attentes.values() if any(s["verdict"] == "perte" for s in a)]
         pannes = pannes_temoins(base, ch)
+        mesurable, pannes = pannes is not None, pannes or []
         essais_ts = [t.ts for t in tent]
         orphelines = [(d, f) for d, f in pannes
                       if not any(d <= t <= (f or base.fin) for t in essais_ts)
                       and not any(e.debut <= d <= (e.fin or base.fin) for e in eps)]
+        # Déjà visibles dans les relances inhibées : à ne pas compter deux fois au total.
+        inhibees = [(d, f) for d, f in orphelines
+                    if any(s["inhibe"] and d <= s["ts"] <= (f or base.fin) for s in sans_suite)]
         detection = [min(vus) - d for d, f in pannes
                      if (vus := [t for t in essais_ts if d <= t <= (f or base.fin)])]
         r = _bilan_episodes(eps, gestes, base.fin)
+        r["vus_seulement_a_leur_cloture"] = int(cloture_sans_debut(base, ch))
         r["tentatives"] = {
             "total": len(tent), **{k: sum(t.issue == k for t in tent) for k in
                                    ("retour_fenetre", "echec", "interrompue", "en_cours", "sans_verdict")},
@@ -675,11 +784,13 @@ def bilan(base: Base) -> dict:
         r["appels_sans_suite"] = {
             "total": len(sans_suite), "par_motif": dict(Counter(s["motif"] for s in sans_suite)),
             "motif_infere": sum(not s["motif_prouve"] for s in sans_suite),
-            "inhibes_sans_reprise": len(gardes),
-            "attente_avant_retour_s": _resume([s["attente_s"] for s in gardes if s["attente_s"]])}
+            "inhibes_sans_reprise": len(pertes), "inhibes_indetermines": len(attentes) - len(pertes),
+            "attente_s": _resume([a[0]["attente_s"] for a in pertes if a[0]["attente_s"]])}
         r["clotures_sans_effet"] = clotures_sans_effet(base, ch) if ch.canon else 0
-        r["temoins"] = None if not ch.temoins else {
+        r["temoin_sans_donnee"] = bool(ch.temoins) and not mesurable
+        r["temoins"] = None if not mesurable else {
             "pannes_franches": len(pannes), "sans_aucune_tentative": len(orphelines),
+            "dont_relance_inhibee": len(inhibees),
             "duree_s": _resume([(f or base.fin) - d for d, f in pannes]),
             "delai_panne_action_s": _resume(detection)}
         # Contrôle croisé : la même histoire racontée par le journal du script canon.
@@ -712,9 +823,15 @@ def bilan(base: Base) -> dict:
             "bloques_en_silence": sum(r["bloques_en_silence"] for r in tous),
             "inhibes_sans_reprise": sum(
                 r["appels_sans_suite"]["inhibes_sans_reprise"] for r in chaines.values()),
+            "inhibes_indetermines": sum(
+                r["appels_sans_suite"]["inhibes_indetermines"] for r in chaines.values()),
             "clotures_sans_effet": sum(r["clotures_sans_effet"] for r in chaines.values()),
             "pannes_franches_sans_tentative": sum(
-                r["temoins"]["sans_aucune_tentative"] for r in chaines.values() if r["temoins"])},
+                r["temoins"]["sans_aucune_tentative"] - r["temoins"]["dont_relance_inhibee"]
+                for r in chaines.values() if r["temoins"]),
+            "chaines_a_temoin_sans_donnee": sum(r["temoin_sans_donnee"] for r in chaines.values()),
+            "commences_avant_la_base": sum(
+                r["commences_avant_la_base"] + r.get("vus_seulement_a_leur_cloture", 0) for r in tous)},
         "chaines": chaines, "campagnes": camp, "transactions": transactions(base),
         "zigbee2mqtt_n2": n2(base),
         "interventions": {"total": len(gestes), "comptes_distincts": len(comptes),
@@ -724,6 +841,17 @@ def bilan(base: Base) -> dict:
 
 
 LIMITES = (
+    f"Inhibé sans reprise : incident encore présent plus de {PERTE_S // 60} min après la levée de la garde, "
+    "sans aucune tentative. Indéterminé : incident ou garde non observables dans la base, ou base finie "
+    f"avant ces {PERTE_S // 60} min. Un arrêt de Home Assistant dans cet intervalle n'est pas décompté.",
+    f"Levée de la garde Internet : estimée {LEVEE_WAN_S // 60} min après le retour d'Internet ou la fin de la "
+    "campagne réseau. L'accès externe, qui la commande aussi, n'est pas enregistré.",
+    "Les lignes de synthèse ne s'additionnent pas : un même incident peut figurer dans les épisodes et dans "
+    "les relances inhibées. Les pannes franches déjà vues par une relance inhibée sont hors du total.",
+    f"Transaction en cours en fin de base : armée moins de {EN_COURS_S // 3600} h avant la fin, sans verdict. "
+    "Au-delà, elle est dite abandonnée.",
+    "Une base copiée pendant que Home Assistant tourne, sans son fichier -wal, est acceptée mais ses dernières "
+    "écritures manquent. Arrêter Home Assistant avant la copie, ou copier aussi le -wal (voir README).",
     "Retour dans la fenêtre d'action : association temporelle, jamais preuve de cause ni d'efficacité.",
     "Début d'épisode = première tentative. Le début réel de la panne n'est connu que par les témoins enregistrés.",
     "Motif d'un appel sans suite : inféré des états voisins, sauf ligne de journal explicite.",
@@ -760,16 +888,28 @@ def texte(b: dict) -> str:
          "", f"Épisodes : {s['episodes']} — clos sans intervention visible : {s['clos_sans_intervention_visible']}"
          f" — encore ouverts : {s['ouverts_en_fin_de_base']} — bloqués : {s['bloques']}"
          f" (dont {s['bloques_en_silence']} sans notification)",
-         f"Inhibés sans reprise : {s['inhibes_sans_reprise']} — pannes franches sans aucune tentative : "
-         f"{s['pannes_franches_sans_tentative']} — clôtures sans effet : {s['clotures_sans_effet']}", ""]
+         f"Inhibés sans reprise : {s['inhibes_sans_reprise']} (indéterminés : {s['inhibes_indetermines']})"
+         f" — autres pannes franches sans aucune tentative : {s['pannes_franches_sans_tentative']}"
+         f" — clôtures sans effet : {s['clotures_sans_effet']}"]
+    if muets := [nom for nom, r in b["chaines"].items() if r["temoin_sans_donnee"]]:
+        L.append(f"⚠ Pannes franches NON MESURÉES, un témoin est sans donnée : {', '.join(muets)}")
+    if s["commences_avant_la_base"]:
+        L.append(f"⚠ Épisodes commencés avant la base : {s['commences_avant_la_base']}, de durée inconnue")
+    L.append("")
     for nom, r in (*b["chaines"].items(), *b["campagnes"].items()):
         sans = r.get("appels_sans_suite")
         tem = r.get("temoins")
-        if not r["episodes"] and not r.get("clotures_sans_effet") and not (sans and sans["total"]) and not (tem and tem["pannes_franches"]):
+        vus = r.get("vus_seulement_a_leur_cloture")
+        if not (r["episodes"] or vus or r.get("clotures_sans_effet") or (sans and sans["total"])
+                or (tem and tem["pannes_franches"])):
             continue
         L.append(f"■ {nom}")
         L.append(f"  épisodes {r['episodes']} (récidives < 24 h : {r['recidives_24h']}, bloqués : {r['bloques']},"
                  f" ouverts : {r['ouverts_en_fin_de_base']}) — durée {_r(r['duree_s'])}")
+        if r["commences_avant_la_base"]:
+            L.append(f"  ⚠ commencés avant la base : {r['commences_avant_la_base']}, exclus de la durée")
+        if vus:
+            L.append("  ⚠ un épisode de plus, vu seulement à sa clôture : non compté dans les épisodes")
         L.append(f"  retour dans la fenêtre d'action {r['retour_dans_la_fenetre_d_action']}, hors fenêtre "
                  f"{r['retour_hors_fenetre']}, remise à zéro manuelle {r['remise_a_zero_manuelle']}")
         if "tentatives" in r:
@@ -781,12 +921,14 @@ def texte(b: dict) -> str:
         if sans and sans["total"]:
             m = ", ".join(f"{k} {v}" for k, v in sorted(sans["par_motif"].items()))
             L.append(f"  appels sans suite {sans['total']} ({m}) dont {sans['motif_infere']} motif(s) inféré(s) ; "
-                     f"inhibés sans reprise {sans['inhibes_sans_reprise']}, attente {_r(sans['attente_avant_retour_s'])}")
+                     f"inhibés sans reprise {sans['inhibes_sans_reprise']}, attente {_r(sans['attente_s'])} ; "
+                     f"indéterminés {sans['inhibes_indetermines']}")
         if r.get("clotures_sans_effet"):
             L.append(f"  ⚠ retours constatés sans remise à zéro du compteur : {r['clotures_sans_effet']}")
         if tem and tem["pannes_franches"]:
             L.append(f"  témoins : {tem['pannes_franches']} panne(s) franche(s), {tem['sans_aucune_tentative']} sans "
-                     f"tentative — durée {_r(tem['duree_s'])} — panne → action {_r(tem['delai_panne_action_s'])}")
+                     f"tentative (dont {tem['dont_relance_inhibee']} avec relance inhibée) — durée {_r(tem['duree_s'])}"
+                     f" — panne → action {_r(tem['delai_panne_action_s'])}")
         L.append("")
     for nom, t in b["transactions"].items():
         if any(t.values()):
@@ -803,12 +945,13 @@ def texte(b: dict) -> str:
 
 
 def liste_episodes(b: dict) -> str:
-    L = ["", "Épisodes datés (usage local, ne pas versionner) :"]
+    L = ["", "Épisodes datés, à l'heure de ce poste avec son décalage UTC (usage local, ne pas versionner) :"]
     for nom, r in (*b["chaines"].items(), *b["campagnes"].items()):
         for e in r["_episodes"]:
-            L.append(f"  {datetime.fromtimestamp(e.debut):%Y-%m-%d %H:%M}  {nom} — {len(e.tentatives)} tentative(s), "
-                     f"{e.cloture}, durée {_d(e.fin - e.debut if e.fin else None)}"
-                     + (", bloqué" if e.bloque else "") + (f", {e.interventions} intervention(s)" if e.interventions else ""))
+            L.append(f"  {datetime.fromtimestamp(e.debut).astimezone():%Y-%m-%d %H:%M %z}  {nom} — "
+                     f"{len(e.tentatives)} tentative(s), {e.cloture}, durée {_d(e.fin - e.debut if e.fin else None)}"
+                     + (" (commencé avant la base)" if e.tronque else "") + (", bloqué" if e.bloque else "")
+                     + (f", {e.interventions} intervention(s)" if e.interventions else ""))
     return "\n".join(L)
 
 
@@ -825,8 +968,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--episodes", action="store_true", help="ajouter la liste datée (usage local)")
     a = ap.parse_args(argv)
     try:
-        if a.json and Path(a.json).exists():
-            raise BaseRefusee(f"{Path(a.json).name} existe déjà : rien n'est écrasé")
+        if a.json:
+            sortie = Path(a.json)
+            if sortie.exists():
+                raise BaseRefusee(f"{sortie.name} existe déjà : rien n'est écrasé")
+            if sortie.name.endswith(("-wal", "-shm", "-journal")):
+                raise BaseRefusee(f"{sortie.name} : nom réservé aux fichiers d'une base SQLite")
+            if not sortie.parent.is_dir():
+                raise BaseRefusee(f"dossier absent pour {sortie.name} : rien n'est écrit")
         conn = ouvrir(a.base)
         try:
             b = bilan(lire(conn))
