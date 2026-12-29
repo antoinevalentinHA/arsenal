@@ -259,13 +259,15 @@ Inventaire (résumé) : émission possible sur les deux téléphones (capteur Co
 
 Limites imperatives tenues : pilote sans consommateur (T1), aucun effet sur l'alarme, le mode test, la politique de sécurité, les zones, les délais ; A1–A3 hors périmètre ; une balise iBeacon est clonable et n'authentifie personne : tout usage futur ne pourrait être qu'une corroboration d'arrivée, par mission distincte. Identifiants, chronologies, implantations sensibles et habitudes : hors dépôt.
 
+Revue indépendante du commit d'instrumentation intégrée avant fusion : un point bloquant (identifiants d'entité ESPHome composés du nom de l'appareil → renommage explicite à la mise en place et vérification avant ouverture de la fenêtre), trois majeurs (périmètre du contrôle T1 dérivé de `configuration.yaml`, automatisations embarquées ESPHome refusées, regroupement iBeacon à dix adresses documenté) et les mineurs (couverture par invariant, T5 borné au bloc avec six champs et autorités existantes, T8, force de signal périmée, cardinalité de la synthèse, identifiants distincts).
+
 Critères fixés **avant** mesure (dossier §4.3, plan §3.2–3.3, indicateurs I11–I14) : admission si première observation avant la porte dans > 80 % des retours de Parent 2, aucune observation sans retour, chaîne disponible > 95 % ; réfutation sous 50 % ; non conclusif sous 15 retours. Critère de sortie durable du mode test révisé : **zéro déclenchement intempestif observé** sur une fenêtre représentative (plan §3.3-1).
 
 | État | L10 | Preuve |
 |---|---|---|
 | 1. Fusionné sur GitHub | à compléter | CI (contrats dont `check_ble_observation_contracts.py`, banc `test_observation_ble.py`, YAML réel, docs) |
 | 2. Présent dans le clone | à compléter | avance simple, garde-fous du dossier d'autoguérison §4.1 |
-| 3. Chargé par Home Assistant | à compléter : passerelles téléversées une à une, `ibeacon` mis en place, modèles rechargés, recorder au redémarrage | entités présentes, historique écrit, journal propre |
+| 3. Chargé par Home Assistant | à compléter : passerelles téléversées une à une, seize entités ESPHome **renommées** vers leurs identifiants contractuels (contrat §5.1), `ibeacon` mis en place (tracker regroupé après dix adresses radio), modèles rechargés, recorder au redémarrage | quinze entités du microscope sous leur identifiant contractuel, au moins une passerelle à `on`/`off` par parent, historique écrit, journal propre |
 | 4. Qualifié sur l'installation réelle | **non** : émetteurs des téléphones à activer par l'opérateur (dossier §6), puis fenêtre M1 | protocole §3 du plan |
 
 ---

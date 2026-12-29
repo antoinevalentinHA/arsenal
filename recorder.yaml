@@ -668,7 +668,9 @@ include:
     # Dépassement : réévaluation propriétaire obligatoire ; reconduction interdite
     #              sans nouvelle échéance datée.
     # Cardinalité : binaire (on/off/unavailable) ; entier 0..4 pour le compte de
-    #              passerelles ; ok/degraded/critical/unknown pour la synthèse.
+    #              passerelles ; ok/degraded/critical/unknown pour la synthèse, dont
+    #              les attributs (listes bornées d'identifiants de passerelles en
+    #              défaut / indéterminées) sont historisés avec l'état.
     #              Aucun identifiant de balise, aucune position, aucun RSSI.
     # Fréquence  : quelques transitions par passage (< 10/h par téléphone).
     - binary_sensor.ble_parent_1_jardin

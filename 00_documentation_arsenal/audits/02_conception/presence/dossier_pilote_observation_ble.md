@@ -47,7 +47,7 @@ Deux chaînes d'observation existent ; le pilote instrumente les deux pour les c
 | Chaîne | Principe | Latence attendue | Limites connues |
 |---|---|---|---|
 | **A — capteurs ESPHome par passerelle** (`ble_presence`, `ble_rssi`, clé = UUID lu par `!secret`) | chaque passerelle décide seule, à chaque annonce reçue, et publie un binaire par téléphone ; disparition après 30 s sans annonce | de l'ordre de la seconde après la première annonce reçue | consomme de la mémoire sur l'ESP32 en plus du relais `bluetooth_proxy` ; quatre entités par téléphone |
-| **B — intégration `ibeacon` de Home Assistant** (voie native) | la pile Bluetooth de Home Assistant agrège les annonces de tous les récepteurs ; un `device_tracker` par balise ; balises sans nom tolérées par liste d'autorisation | de l'ordre de la minute (mise à jour périodique), indisponibilité déclarée après 3 min sans annonce | agrégation : on ne sait pas quelle passerelle a vu ; la pile supprime les annonces identiques successives ; identifiants d'appareil à renommer sur l'instance |
+| **B — intégration `ibeacon` de Home Assistant** (voie native) | la pile Bluetooth de Home Assistant agrège les annonces de tous les récepteurs ; un `device_tracker` par balise ; balises sans nom tolérées par liste d'autorisation | de l'ordre de la minute (mise à jour périodique), indisponibilité déclarée après 3 min sans annonce | agrégation : on ne sait pas quelle passerelle a vu ; la pile supprime les annonces identiques successives ; l'adresse radio du téléphone tourne et l'intégration ne regroupe la balise en une seule entité qu'après **dix adresses distinctes** (entités éphémères avant, à nettoyer ; le tracker à renommer n'apparaît qu'après plusieurs heures) ; aucun seuil de force de signal (vérifié dans le code de l'intégration) |
 
 La chaîne A est la **mesure** ; la chaîne B est la **référence native** et le candidat le plus simple si un usage décisionnel était un jour décidé. L'adresse radio des téléphones change régulièrement (adresse aléatoire) : les deux chaînes sont clés sur l'UUID, pas sur l'adresse, ce qui rend cette rotation sans effet.
 
@@ -69,7 +69,10 @@ Conséquence contractuelle (contrat O-1, O-6) : les entités du pilote ne porten
 - **Mode commun avec le Wi-Fi** : téléphone éteint, batterie vide, mode avion, Bluetooth coupé ; indépendant en revanche de la cadence de géolocalisation et de la transmission réseau.
 - **Passage sans retour** : un trajet qui longe la maison peut être observé par une passerelle ; indicateur I14.
 - **Atténuation** : murs, portes, orientation, corps du porteur, téléphone dans un sac ; la couverture d'une approche depuis des passerelles intérieures n'est pas acquise.
-- **Détections intermittentes** : la temporisation de 30 s absorbe les trous courts ; au-delà, la chaîne A publie `off` et la chaîne B `not_home` après 3 min ; l'historique garde les deux.
+- **Détections intermittentes** : la temporisation de 30 s absorbe les trous courts ; au-delà, la chaîne A publie `off` et la chaîne B `not_home` après 3 min ; l'historique garde les deux. À une annonce par seconde et un balayage de 1,1 s, une ou deux annonces manquées suffisent à faire clignoter une passerelle : le compte de passerelles et la projection « vu » lissent ce clignotement, pas les capteurs bruts.
+- **Force de signal périmée** : `ble_rssi` conserve la dernière valeur après disparition de la balise ; toute lecture sans le binaire associé à `on` est fausse. Non historisée, elle ne sert qu'au réglage de la puissance d'émission.
+- **Identifiants distincts** : deux téléphones portant le même identifiant seraient indiscernables ; la mise en place vérifie deux identifiants distincts (contrat O-2).
+- **Voisinage iBeacon** : d'autres balises (porte-clés, enseignes, autres téléphones) peuvent apparaître dans l'intégration native ; aucune n'est suivie, par respect des tiers et pour la propreté du registre.
 - **Chaîne d'acquisition** : une passerelle indisponible rend ses capteurs `unavailable`, pas `off` ; la synthèse des passerelles est historisée avec les observations pour qualifier chaque épisode.
 - **Interférences** : la bande 2,4 GHz est partagée avec le Wi-Fi et Zigbee ; le balayage actif des passerelles est déjà en place depuis des mois sans incident connu. La validation hors ligne des quatre configurations avec ESPHome 2026.12.3 (secrets factices) passe sans erreur ; elle signale un avertissement **préexistant** : une fenêtre de balayage de 1,1 s sur la même radio que le Wi-Fi peut affamer le Wi-Fi de la passerelle. Ce réglage n'est pas modifié par le pilote ; si I13 révèle des indisponibilités de passerelle, c'est le premier réglage à instruire, par une modification distincte.
 - **Démarrage et redémarrage** : au démarrage de Home Assistant, les entités ESPHome arrivent indisponibles puis prennent leur valeur ; aucune projection du pilote ne vaut `off` avant d'avoir vu au moins une passerelle disponible (O-7).
@@ -91,7 +94,7 @@ Conséquence contractuelle (contrat O-1, O-6) : les entités du pilote ne porten
 
 | Couche | Entités | Rôle |
 |---|---|---|
-| Acquisition (ESPHome, par passerelle) | `binary_sensor.ble_parent_{1,2}_{jardin,cave,sdb_enfants,petite_maison}` ; `sensor.ble_parent_{1,2}_rssi_*` | observation brute par passerelle ; force du signal lue à l'instant, **non historisée** |
+| Acquisition (ESPHome, par passerelle) | `binary_sensor.ble_parent_{1,2}_{jardin,cave,sdb_enfants,petite_maison}` ; `sensor.ble_parent_{1,2}_rssi_*` (identifiants obtenus par **renommage sur l'instance**, contrat §5.1 : Home Assistant préfixe par défaut les entités ESPHome du nom de l'appareil) | observation brute par passerelle ; force du signal **non historisée**, périmée après perte (à lire seulement si le binaire associé est `on`) |
 | Projection (modèles Home Assistant) | `binary_sensor.ble_parent_{1,2}_vu` ; `sensor.ble_parent_{1,2}_proxies` ; `binary_sensor.ble_ibeacon_parent_{1,2}` | vu par au moins une passerelle ; nombre de passerelles ; état de la voie native B ; indisponibles plutôt que fausses |
 | Chaîne d'acquisition | `sensor.passerelles_ble_synthese` (existant) | qualification de chaque épisode |
 | Historisation | microscope recorder daté, échéance **2027-03-31**, sortie **retrait** | relecture hors ligne (L4) sur sauvegarde |
@@ -103,11 +106,11 @@ Symétrie : les deux téléphones sont instrumentés à l'identique (O-3). Le t�
 ### 3.3 Déploiement (états distincts, dossier d'autoguérison §4)
 
 1. Sauvegarde complète vérifiée (base comprise).
-2. Hôte : création des deux secrets ESPHome ; démarrage du module ESPHome ; compilation et téléversement des passerelles **une à la fois**, disponibilité vérifiée entre chaque ; module remis dans l'état trouvé.
-3. Instance : mise en place de l'intégration `ibeacon`, liste d'autorisation des deux identifiants, renommage des deux `device_tracker` ; vérification que **aucune** autre balise du voisinage n'est suivie.
+2. Hôte : création de deux secrets ESPHome **distincts** ; démarrage du module ESPHome ; compilation et téléversement des passerelles **une à la fois**, disponibilité vérifiée entre chaque ; module remis dans l'état trouvé ; **renommage** des seize entités ESPHome créées vers leurs identifiants contractuels (contrat §5.1), vérifié par lecture du registre.
+3. Instance : mise en place de l'intégration `ibeacon`, liste d'autorisation des deux identifiants ; le `device_tracker` regroupé n'apparaît qu'après dix adresses radio distinctes (plusieurs heures d'émission) : renommage des deux trackers **à ce moment**, nettoyage des appareils éphémères créés avant regroupement ; vérification que **aucune** autre balise du voisinage n'est suivie.
 4. Clone runtime : avance simple, configuration vérifiée, rechargement des modèles ; redémarrage pour le recorder, aux conditions du dossier d'autoguérison (maison vide ou habitants prévenus, alarme conservée, `systeme_stable` observé).
 5. Téléphones : §6, puis envoi des paramètres par commande depuis Home Assistant ; vérification de l'état « Transmitting » du capteur Companion.
-6. Preuve de chargement : entités présentes, historique écrit, journal sans erreur ; empreintes de la configuration chargée.
+6. Preuve de chargement : les quinze entités du microscope présentes sous leur identifiant contractuel, au moins une passerelle à `on`/`off` par parent (sinon les projections restent `unavailable` et la fenêtre n'est pas ouverte), historique écrit, journal sans erreur ; empreintes de la configuration chargée.
 
 ## 4. Intégration au protocole de mesure (M1)
 
@@ -156,7 +159,7 @@ Regroupées avec les gestes restants du lot L2 ; la procédure détaillée (vale
 |---|---|---|---|
 | 1 | Parent 2, puis Parent 1 | Companion → Paramètres → Capteurs → **BLE transmitter** : activer le capteur, puis l'interrupteur de transmission ; accorder l'autorisation « appareils à proximité » si demandée ; laisser le Bluetooth allumé | état du capteur « Transmitting » ; identifiant reçu puis remplacé par commande |
 | 2 | Parent 1 | (L2) activer le suivi par zones et vérifier que le nouveau téléphone est bien celui suivi | capteur de haute précision et zone sécurité disponibles |
-| 3 | les deux | après l'envoi des paramètres par Home Assistant, ne rien modifier dans les réglages Bluetooth de l'application | historique des capteurs de passerelle |
+| 3 | les deux | après l'envoi des paramètres par Home Assistant, ne rien modifier dans les réglages Bluetooth de l'application | identifiants distincts constatés sur les deux capteurs Companion ; historique des capteurs de passerelle |
 
 Aucune manipulation des passerelles, de l'alarme ou du réseau n'est demandée.
 
@@ -166,4 +169,4 @@ Le pilote produit, à l'échéance ou dès que la fenêtre est suffisante : la d
 
 ---
 
-*Dossier produit le 2026-12-29 dans le cadre de C58 (L10). Non normatif : le contrat `ble_observation.md` fait foi pour l'instrumentation.*
+*Dossier produit le 2026-12-29 dans le cadre de C58 (L10) ; revue indépendante intégrée le même jour (identifiants d'entité ESPHome, regroupement iBeacon, périmètre du contrôle T1, force de signal périmée). Non normatif : le contrat `ble_observation.md` fait foi pour l'instrumentation.*
