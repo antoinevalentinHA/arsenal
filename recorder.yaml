@@ -633,6 +633,62 @@ include:
     - timer.delai_entree
     - timer.high_accuracy_securite
 
+    # ⏳ MICROSCOPE — instrumentation temporaire de chantier
+    # Chantier   : C58 — Fiabilisation de la présence sécurité, lot L10
+    #              (observation locale Bluetooth, mesure seule)
+    # Autorité   : audits/04_chantiers/transverses/c58_fiabilisation_presence_securite.md §3 (L10), §6 ·
+    #              audits/02_conception/presence/dossier_pilote_observation_ble.md ·
+    #              contrats/ble_observation.md (O-5) ·
+    #              audits/03_plans_action/alarme/plan_sortie_mode_test_alarme.md §3 (indicateurs I11–I14)
+    # Objet      : mesurer, par téléphone et par passerelle, la première et la
+    #              dernière observation de la balise Bluetooth du téléphone, la
+    #              continuité de l'observation, le nombre de passerelles qui
+    #              l'observent, la projection native iBeacon et la disponibilité
+    #              de la chaîne d'acquisition — afin de comparer l'observation
+    #              locale aux preuves de géolocalisation et à l'ouverture
+    #              physique sur les mêmes retours.
+    # Ajouté     : 2026-12-29, PR « observation BLE C58 L10 » — activation
+    #              effective au rechargement du recorder / redémarrage HA
+    # Preuve     : sur la fenêtre M1 ouverte (plan §3) : (a) part des retours
+    #              où la première observation BLE précède l'ouverture physique
+    #              de l'accès, et écart médian / p90 ; (b) position de la
+    #              première observation BLE par rapport à la première preuve
+    #              de géolocalisation et à la présence Wi-Fi ; (c) continuité
+    #              de l'observation une fois le téléphone dans la maison
+    #              (pertes > 5 min) ; (d) observations BLE sans retour
+    #              (passage sans entrée) sur la fenêtre. Contre-preuve : (a) < 50 %
+    #              ou (d) > 0 sur un retour réel ⇒ la piste n'entre pas en décision.
+    # Fenêtre    : enregistrement continu dès activation ; relecture hors ligne
+    #              sur sauvegarde (analyse L4). Le RSSI n'est PAS historisé :
+    #              lecture instantanée seulement.
+    # Échéance   : 2027-03-31 — opposable ; aucune reconduction tacite au-delà.
+    # Sortie     : RETRAIT de toutes les entités d'observation BLE ; toute
+    #              REQUALIFICATION passe par une mission distincte (contrat
+    #              ble_observation.md §0) et un contrat décisionnel propre.
+    # Dépassement : réévaluation propriétaire obligatoire ; reconduction interdite
+    #              sans nouvelle échéance datée.
+    # Cardinalité : binaire (on/off/unavailable) ; entier 0..4 pour le compte de
+    #              passerelles ; ok/degraded/critical/unknown pour la synthèse, dont
+    #              les attributs (listes bornées d'identifiants de passerelles en
+    #              défaut / indéterminées) sont historisés avec l'état.
+    #              Aucun identifiant de balise, aucune position, aucun RSSI.
+    # Fréquence  : quelques transitions par passage (< 10/h par téléphone).
+    - binary_sensor.ble_parent_1_jardin
+    - binary_sensor.ble_parent_1_cave
+    - binary_sensor.ble_parent_1_sdb_enfants
+    - binary_sensor.ble_parent_1_petite_maison
+    - binary_sensor.ble_parent_2_jardin
+    - binary_sensor.ble_parent_2_cave
+    - binary_sensor.ble_parent_2_sdb_enfants
+    - binary_sensor.ble_parent_2_petite_maison
+    - binary_sensor.ble_parent_1_vu
+    - binary_sensor.ble_parent_2_vu
+    - sensor.ble_parent_1_proxies
+    - sensor.ble_parent_2_proxies
+    - binary_sensor.ble_ibeacon_parent_1
+    - binary_sensor.ble_ibeacon_parent_2
+    - sensor.passerelles_ble_synthese
+
     # =====================================================
     # ==== ❄️ CLIMATISATION ====
     # =====================================================

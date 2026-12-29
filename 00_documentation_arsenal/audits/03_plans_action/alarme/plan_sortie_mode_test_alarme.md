@@ -24,7 +24,7 @@ Taux de référence (audit §4, depuis L1) : sur les retours maison vide à un s
 | **E1** | L8 : priorité FCM haute sur les commandes mobiles | merge + `script.reload` | contrôle T12 vert ; essai de banc ; sur l'instance, un appel de script avec `priority` visible dans les traces | opérateur (déploiement comportemental sur la présence : décision opérateur, chantier §6) |
 | **E2** | L9 : historisation de mesure (microscope daté) | merge + redémarrage du recorder (reload de la configuration YAML du recorder) | entités listées présentes dans l'historique le lendemain | opérateur |
 | **E3** | Fenêtre de mesure **M1** (≥ 4 semaines, voir §3) | observation | rapport hors dépôt + synthèse agrégée dans le chantier | — |
-| **E4** | L10 : pilote BLE (émetteur Companion sur le téléphone de Parent 2, suivi `ibeacon`, **sans effet sur la présence**) | configuration + microscope | première détection BLE avant la porte dans > 80 % des retours ; 0 détection sans retour sur la fenêtre | opérateur |
+| **E4** | L10 : pilote d'observation Bluetooth (balises des deux téléphones vues par les passerelles ESPHome, voie native `ibeacon` en comparaison, **sans effet sur la présence**) — [dossier de pilote](../../02_conception/presence/dossier_pilote_observation_ble.md), contrat `ble_observation.md` | configuration + microscope | **engagé le 2026-12-29** ; critères fixés avant mesure (dossier §4.3) : première observation avant la porte dans > 80 % des retours de Parent 2, 0 observation sans retour, chaîne disponible > 95 % | opérateur (émetteurs des téléphones) |
 | **E5** | Arbitrages A1–A3 rendus ; L11 (contrat `presence.md`) ; intégration éventuelle de la preuve BLE comme source de **désarmement** (jamais d'absence) | contrat + runtime + banc | banc vert sur les scénarios S-A1 à S-A10 ; CI verte | opérateur |
 | **E6** | Fenêtre de mesure **M2** puis décision de maintien hors mode test | observation | critères §3 | opérateur |
 
@@ -57,16 +57,19 @@ Les étapes E0 à E2 ne modifient aucune décision ; elles sont déployables ava
 | I8 | armements suivis d'un mouvement ou d'une porte < 5 min (fausse absence) | panneau, portes |
 | I9 | armement manqué : maison vide > 30 min sans armement ni motif | panneau, `person.*`, modes |
 | I10 | effets de redémarrage / rechargement : armement ou désarmement < 10 min après | démarrages, panneau |
-| I11 | (pilote BLE) première détection BLE − T0 ; détections sans retour | `ibeacon` (L10) |
+| I11 | (L10) première observation Bluetooth − T0, par téléphone et par passerelle (médiane, p90, part avant la porte) | capteurs de passerelle `ble_parent_*` (L10), portes |
+| I12 | (L10) position de la première observation Bluetooth par rapport à la première preuve de géolocalisation et à la présence Wi-Fi | L9 + L10 |
+| I13 | (L10) continuité : pertes > 5 min de `ble_parent_*_vu` téléphone à la maison ; indisponibilités de la chaîne | projections L10, `passerelles_ble_synthese` |
+| I14 | (L10) observations Bluetooth **sans retour** (aucune ouverture ni preuve de téléphone dans les 15 min) | projections L10, portes, L9 |
 
 ### 3.3 Critères d'acceptation (fenêtre entière)
 
-1. **I2 ≤ 5 %** sur l'ensemble et **≤ 7 %** pour le téléphone de Parent 2 seul (référence 17 %) ; aucune expiration imputable à un défaut de couche téléphones (diagnostic d'incohérence `on`).
+1. **I2 = 0 déclenchement intempestif observé** sur la fenêtre entière, pour chaque téléphone (référence 17 % pour Parent 2 ; l'ancien seuil « ≤ 5 % / ≤ 7 % » est abandonné le 2026-12-29 : un déclenchement sonore par quinzaine n'est pas une alarme de confort). Le zéro est **observé sur une fenêtre représentative** (§3.1), pas une garantie de fiabilité absolue ; un déclenchement imputable à l'installation (et non à un téléphone éteint ou à un acte volontaire) rouvre la fenêtre après analyse (§3.4). Aucune expiration imputable à un défaut de couche téléphones (diagnostic d'incohérence `on`).
 2. **I6 = 0**, **I9 = 0**, **I10 = 0** : aucun état incohérent durable.
 3. **I7 = 0** hors passages transitoires avec réarmement dans les 10 min.
 4. **I8 ≤ 2** sur la fenêtre, chacun réarmé/désarmé sans action manuelle.
 5. I1 en progression par rapport à l'audit pour Parent 2 (référence 45 %).
-6. Si L10 : I11 > 80 % de détections avant la porte, 0 détection sans retour.
+6. L10 (admission de la piste en décision, mission distincte) : I11 avant la porte dans > 80 % des retours de Parent 2, I14 = 0, chaîne disponible > 95 %, I13 sans perte inexpliquée ; réfutation sous 50 % ; non conclusif sous 15 retours (dossier de pilote §4.3). Ce critère conditionne une **suite**, pas la sortie du mode test.
 
 ### 3.4 Critères d'échec (arrêt de la fenêtre et retour en mode test)
 
@@ -83,7 +86,7 @@ Un critère d'échec rencontré n'invalide pas la trajectoire : il déclenche l'
 |---|---|
 | E1 (L8) | `git revert` de la PR + `script.reload` ; aucun état à nettoyer |
 | E2 (L9) | retrait des entités du recorder ; l'historique déjà écrit est purgé par la rétention |
-| E4 (L10) | désactivation de l'émetteur BLE sur le téléphone ; retrait de l'entité `ibeacon` ; aucun effet sur la présence (pilote sans consommateur) |
+| E4 (L10) | arrêt de l'émetteur par commande ou sur le téléphone ; retrait des capteurs ESPHome et des projections (PR), retrait de l'intégration `ibeacon` sur l'instance ; aucun effet sur la présence (pilote sans consommateur, T1) |
 | E5 | `git revert` de la PR de décision + reload ; les contrats reviennent à la version antérieure dans le même revert |
 | Mode test | remise du mode test par l'opérateur (acte opérateur ; Arsenal ne le modifie jamais seul) |
 
@@ -95,4 +98,4 @@ Un critère d'échec rencontré n'invalide pas la trajectoire : il déclenche l'
 
 ---
 
-*Plan produit le 2026-12-28 dans le cadre de C58.*
+*Plan produit le 2026-12-28 dans le cadre de C58 ; critère d'acceptation 1 et indicateurs I11–I14 révisés le 2026-12-29 (engagement de L10).*
