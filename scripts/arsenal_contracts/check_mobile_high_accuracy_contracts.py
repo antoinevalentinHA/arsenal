@@ -370,6 +370,71 @@ def test_core_scripts_are_pure_execution() -> None:
 
 
 # ---------------------------------------------------------------------------
+# T12 — Toute commande Core Mobile part en priorité FCM haute (§5, v2.3)
+#
+# Invariant (§5) : chaque étape des scripts Core Mobile dont `data.message`
+# est une commande Companion (`command_*`) porte `priority: high` et `ttl: 0`
+# dans `data.data` — le relais FCM lit ces champs à ce niveau précis.
+# Méthode : lecture YAML du fichier, parcours de la `sequence` de chaque
+# script, contrôle structurel (pas de simple présence textuelle).
+# ---------------------------------------------------------------------------
+
+def _etapes(sequence) -> list:
+    """Aplatit une séquence HA (choose / if / repeat compris)."""
+    etapes = []
+    for e in sequence or []:
+        if not isinstance(e, dict):
+            continue
+        etapes.append(e)
+        for cle in ("sequence", "then", "else", "default"):
+            etapes.extend(_etapes(e.get(cle)))
+        for option in e.get("choose") or []:
+            if isinstance(option, dict):
+                etapes.extend(_etapes(option.get("sequence")))
+        if isinstance(e.get("repeat"), dict):
+            etapes.extend(_etapes(e["repeat"].get("sequence")))
+    return etapes
+
+
+def test_commands_high_priority() -> None:
+    content = read(F_SCRIPTS_MOBILE)
+    if not content:
+        ERRORS.append(f"T12 — Fichier scripts Core Mobile inaccessible : "
+                      f"{F_SCRIPTS_MOBILE.relative_to(REPO_ROOT)}")
+        return
+    try:
+        import yaml
+        scripts = yaml.safe_load(content) or {}
+    except Exception as exc:  # noqa: BLE001
+        ERRORS.append(f"T12 — Scripts Core Mobile illisibles en YAML : {exc}")
+        return
+    commandes = 0
+    violations = []
+    for nom, script in scripts.items():
+        if not isinstance(script, dict):
+            continue
+        for etape in _etapes(script.get("sequence")):
+            data = etape.get("data")
+            if not isinstance(data, dict) or not str(data.get("message", "")).startswith("command_"):
+                continue
+            commandes += 1
+            interne = data.get("data")
+            if not isinstance(interne, dict):
+                violations.append(f"{nom} ({data['message']}) : bloc data.data absent")
+                continue
+            if interne.get("priority") != "high":
+                violations.append(f"{nom} ({data['message']}) : data.data.priority ≠ high")
+            if interne.get("ttl") != 0:
+                violations.append(f"{nom} ({data['message']}) : data.data.ttl ≠ 0")
+    if commandes == 0:
+        ERRORS.append("T12 — Aucune commande Companion trouvée dans les scripts Core Mobile")
+    elif violations:
+        for v in violations:
+            ERRORS.append(f"T12 — Commande sans priorité FCM haute (§5) : {v}")
+    else:
+        print(f"✔ T12 — {commandes} commandes Core Mobile portent data.data.priority: high et ttl: 0 (§5)")
+
+# ---------------------------------------------------------------------------
 # Registre des tests
 # ---------------------------------------------------------------------------
 
@@ -385,6 +450,7 @@ TESTS = [
     test_no_direct_mobile_notify,
     test_approche_securite_not_in_metier,
     test_core_scripts_are_pure_execution,
+    test_commands_high_priority,
 ]
 
 # ---------------------------------------------------------------------------
@@ -393,7 +459,7 @@ TESTS = [
 
 if __name__ == "__main__":
     print("Arsenal — Validation contractuelle : "
-          "Mobile High Accuracy Contextuel v2.2\n")
+          "Mobile High Accuracy Contextuel v2.3\n")
 
     for test_fn in TESTS:
         test_fn()
