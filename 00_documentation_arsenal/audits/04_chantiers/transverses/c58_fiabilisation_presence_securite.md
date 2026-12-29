@@ -4,7 +4,7 @@
 |---|---|
 | **Chantier** | Rendre fiable et rapide le cycle **présence → désarmement → absence → réarmement** de l'alarme, en traitant les causes de latence et d'incohérence dans les **sources de présence**, sans complexifier la décision. |
 | **Domaine** | Transverse — présence (sécurité) ; consommateur principal : alarme. |
-| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 engagé le 2026-12-23 et livré (runtime + contrat + CI, #902), déployé ; état nominal constaté sur l'instance le 2026-12-23 ; L3 réalisé le 2026-12-23 (D3 levé).** |
+| **Statut** | **Ouvert (2026-10-13) — lot 1 (Wi-Fi) fusionné (#879) et déployé (constat indirect du 2026-12-23, §3.7) ; référentiel BSSID vérifié et assaini ; incident du changement de téléphone (D11, D12) remédié en configuration le 2026-12-23 ; L7 engagé le 2026-12-23 et livré (runtime + contrat + CI, #902), déployé ; état nominal constaté sur l'instance le 2026-12-23 ; L3 réalisé le 2026-12-23 (D3 levé). **Campagne d'analyse du 2026-12-28 (§6)** : douze mois d'historique relus, responsabilité du téléphone de Parent 2 qualifiée (révélateur, pas cause), défauts D13–D15, lots L8–L12, trois arbitrages ouverts (A1–A3), PR L8 ouverte, protocole de sortie du mode test écrit.** |
 | **Priorité** | P1 |
 | **Ouvert le** | 2026-10-13, par promotion partielle du dossier dormant **D-PRES** sur décision de l'opérateur. |
 | **Dossier d'origine** | [`cadrage_dette_modelisation_presence.md`](../../02_constats/transverses/cadrage_dette_modelisation_presence.md) (D-PRES) — questions §9-1, §9-4 et §9-6, risques R4, R7, R8. Le reste de D-PRES demeure dormant. |
@@ -35,10 +35,13 @@
 | **D2** | **Aucune protection contre un BSSID figé.** Le capteur BSSID n'est publié qu'au changement ; une transition perdue fige la valeur sans expiration. | code Companion (`NetworkSensorManager`) et HA (`mobile_app`) | sans correction, D1 corrigé seul aurait pu maintenir une présence fictive |
 | **D3** | **Appareil inutilisé dans les sources de `person.parent_1`.** Un appareil rangé reste un tracker actif de la personne ; HA retient le tracker GPS le plus récent. | registre `person` | chemin potentiel de présence fictive pour Parent 1 (terme `person.parent_1 == 'Maison securite'`) — **levé par L3 le 2026-12-23** |
 | **D4** | **Divergence contrat / code sur `person.*`.** `presence.md` affirme que la présence sécurité ne consomme aucune projection `person.*` ; `presence.yaml` teste `person.parent_* == 'Maison securite'`. | lecture | ambiguïté sur les sources autorisées ; D3 n'est un risque que parce que ce terme existe |
-| **D5** | **Haute précision tardive et neutralisée.** Activée par HA sur l'approche vue par HA (donc après une livraison parfois retardée), envoyée sans priorité FCM, et désactivée en totalité par `turn_off` à chaque désarmement. | contrat `mobile.high_accuracy.contextuel`, code Companion | la densification GPS n'aide presque jamais au moment de l'arrivée (cf. constat d'entrée) |
+| **D5** | **Haute précision tardive et neutralisée.** Activée par HA sur l'approche vue par HA (donc après une livraison parfois retardée), envoyée sans priorité FCM (volet traité par **L8**, effet à mesurer par L9), et désactivée en totalité par `turn_off` à chaque désarmement (volet non traité). | contrat `mobile.high_accuracy.contextuel`, code Companion | la densification GPS n'aide presque jamais au moment de l'arrivée (cf. constat d'entrée) |
 | **D6** | **Détection d'arrivée GPS sur une géofence de 40 m**, sous le minimum recommandé par Android (100 à 150 m). | doc Android ; distances mesurées | cause structurelle de la latence GPS (constat d'entrée) |
 | **D11** | **Couche téléphones sans contrôle de cohérence.** Les helpers `input_text.telephone_parent_*_{notify,wifi_bssid,tracker}` sont dérivés du nom du téléphone par convention de nommage (`10120000000017`). Rien ne vérifie qu'ils désignent des entités vivantes, ni que le tracker dérivé est celui que suit `person.parent_*`. | incident du 2026-12-23 (§3.7), traces et registres HA | un changement de téléphone peut laisser la présence Wi-Fi et l'apprentissage BSSID sur un appareil muet, sans aucun signal |
 | **D12** | **Apprentissage BSSID sans garde de fraîcheur.** Un BSSID publié **avant** l'entrée de la personne dans `Maison securite` (valeur figée, transmission perdue : D2) est appris dès l'entrée. `bssid.md` §10.1 l'admet explicitement (« aucune fenêtre de tolérance »). | incident du 2026-12-23 (§3.7) ; lecture de `bssid.md` et `nouveau.yaml` | pollution du référentiel par un réseau extérieur, puis présence Wi-Fi fictive durable (D2 n'était corrigé que côté présence) |
+| **D13** | **Détection d'arrivée sur une chaîne unique non garantie.** La preuve d'arrivée repose sur la géofence réseau de 40 m du téléphone, évaluée par Android toutes les deux minutes environ en arrière-plan, sous le rayon minimum spécifié ; le Wi-Fi n'arrive pas plus tôt. Un retour à pied a de l'ordre d'une chance sur deux d'être vu avant la porte. | audit du 2026-12-28 §4–§5 ; documentation Android | 17 % de délais expirés pour Parent 2 seul depuis L1 ; aucune marge côté Arsenal (15 s) |
+| **D14** | **Les géofences larges ne servent pas les retours courts.** Un retour après une absence courte ne franchit ni `zone.home` (9 %) ni, une fois sur deux, `zone.approche_securite` : la haute précision contextuelle est structurellement inopérante pour la moitié des retours. | audit §4.2 | toute amélioration limitée aux absences longues laisse la moitié du défaut |
+| **D15** | **Perte des géofences d'un téléphone après remplacement.** Le nouveau téléphone de Parent 1 n'a plus émis d'événement de géofence après son remplacement, alors que ses positions continuent d'arriver ; le suivi par zones semble inactif sur l'appareil. | audit §3 ; événements de géofence par appareil | la reconnaissance de Parent 1 ne tient plus qu'à la localisation d'arrière-plan ; à vérifier sur le téléphone (L2) |
 
 ---
 
@@ -53,6 +56,11 @@
 | **L5** | Améliorations GPS conditionnelles : anneau d'approche haute précision natif Companion (exige la fin du `turn_off` Arsenal, amendement `mobile.high_accuracy.contextuel`), et/ou rayon de `zone.maison_securite` | contrat + runtime | conditionnel aux résultats de L4 |
 | **L6** | Alignement contractuel des sources de présence sécurité (D4) | contrat | sur arbitrage |
 | **L7** | Cohérence de la couche téléphones et fraîcheur de l'apprentissage BSSID (D11, D12) — §3.7 | runtime + contrat + CI | **livré (#902) et déployé ; état nominal constaté le 2026-12-23** (engagé le 2026-12-23) |
+| **L8** | Priorité FCM haute (`priority: high`, `ttl: 0`) sur toute commande Core Mobile (D5) ; contrat `mobile.high_accuracy.contextuel` v2.3, contrôle T12, essai de banc | runtime + contrat + CI | **PR ouverte (2026-12-28)** ; déploiement = décision opérateur (`script.reload`) |
+| **L9** | Historisation de mesure (microscope daté, contrat recorder) : `person.parent_*`, `presence_wifi_maison`, projections confirmées, `timer.delai_entree`, `timer.high_accuracy_securite`, capteurs HP des téléphones, diagnostics d'incohérence | `recorder.yaml` + capteurs de diagnostic `haute_precision_parent_*`, `zone_securite_parent_*` | **PR ouverte (2026-12-28)** ; échéance du microscope 2027-03-31 ; déploiement = décision opérateur |
+| **L10** | Pilote de preuve locale indépendante : balise BLE du téléphone de Parent 2 (émetteur Companion) vue par les proxies ESPHome existants, suivie par `ibeacon`, **sans effet sur la présence** pendant la mesure | configuration + microscope | sur GO, après L9 ; critère d'entrée en décision : > 80 % de détections avant la porte, 0 détection sans retour |
+| **L11** | Contrat `presence.md` : présence établie / absence établie / incertitude / qualité d'observation ; preuves anonymes interdites pour désarmer ; ordre confort ← sécurité ; D4 tranché (remplace L6) | contrat | sur arbitrages A1–A3 |
+| **L12** | Protocole de sortie durable du mode test (fenêtres M1/M2, indicateurs I1–I11, acceptation, échec, retour arrière) | plan d'action | **écrit** : [`plan_sortie_mode_test_alarme.md`](../../03_plans_action/alarme/plan_sortie_mode_test_alarme.md) ; exécution = opérateur |
 
 ### 3.1 Lot 1 — Wi-Fi (préparé)
 
@@ -185,6 +193,44 @@ Défauts de cycle relevés, **à qualifier par l'opérateur** (aucune modificati
 5. L5 instruit : retenu, ou abandonné par décision motivée.
 6. D4 tranché et le contrat `presence.md` aligné.
 7. L7 livré, ou abandonné par décision motivée.
+8. L8 déployé et son effet mesuré par L9 (délai commande → haute précision active → première position).
+9. Protocole L12 exécuté : une fenêtre de mesure complète satisfaisant ses critères d'acceptation (délais expirés ≤ 5 % ; aucun état incohérent durable), sans critère d'échec rencontré.
+10. Arbitrages A1–A3 rendus et L11 livré, ou abandonné par décision motivée.
+
+## 6. Campagne d'analyse du 2026-12-28
+
+Mission : rendre l'alarme opérable toute l'année hors mode test, sans changer les téléphones ni les habitudes. Pièces : [`audit_presence_arrivees_telephones.md`](../../01_rapports/alarme/audit_presence_arrivees_telephones.md) (mesures, douze mois d'historique), [`dossier_conception_modele_presence_securite.md`](../../02_conception/presence/dossier_conception_modele_presence_securite.md) (modèle et stratégies comparées), [`plan_sortie_mode_test_alarme.md`](../../03_plans_action/alarme/plan_sortie_mode_test_alarme.md) (trajectoire et protocole). Détail, chronologies et scripts hors dépôt (`arsenal-runtime/analyses/c58_fiabilisation_presence_20261228/`).
+
+### 6.1 Conclusions
+
+- Le traitement Arsenal coûte 15 s et le cycle d'armement est fiable ; le défaut est **en amont**, dans l'acquisition de position du téléphone à l'arrivée (D13). Le téléphone de Parent 2 est le **révélateur**, pas la cause : rien ne le singularise dans les sources, et le téléphone de Parent 1 perd aussi 26 points d'anticipation sur les trajets courts.
+- L1 (Wi-Fi) protège contre la fausse absence au domicile mais n'accélère pas l'arrivée. La haute précision commandée n'a pas produit de preuve plus tôt (D5), et ne peut pas servir les retours courts (D14).
+- Tous les désarmements sans porte et toutes les absences non reconnues sont expliqués (babysitting, visiteur, proximité, incident §3.7). Aucun effet de redémarrage depuis octobre.
+- Hypothèse « habitacle automobile » (version initiale de l'analyse) **écartée** par l'opérateur ; l'analyse a été refaite avec une vitesse d'approche piétonne.
+
+### 6.2 Hypothèses soumises à validation (conditionnent le diagnostic)
+
+| Id | Hypothèse | Effet sur le diagnostic si fausse |
+|---|---|---|
+| H1 | Les arrivées par le garage se distinguent physiquement des arrivées par l'entrée (chemin d'approche, objets portés, téléphone en main ou dans un sac, attente devant la porte), ce qui expliquerait l'absence de position pendant l'approche | l'écart garage / entrée resterait inexpliqué ; chercher côté géofence (bornes voisines visibles) |
+| H2 | Le téléphone de Parent 2 est porté pendant ces trajets, écran éteint | un écran allumé changerait la cadence de localisation attendue |
+| H3 | L'économiseur de batterie n'est pas actif en permanence sur le téléphone de Parent 2 | la localisation serait coupée écran éteint : L2 devient la correction principale |
+| H4 | Aucune personne non suivie n'ouvre régulièrement un accès en l'absence de tout téléphone suivi | une part des « arrivées sans téléphone » ne serait pas un défaut de détection |
+| H5 | Le suivi par zones est désactivé sur le nouveau téléphone de Parent 1 (D15) | si activé, la perte des géofences a une autre cause (permissions, Play services) |
+
+### 6.3 Arbitrages ouverts
+
+| Id | Question | Options documentées | Recommandation |
+|---|---|---|---|
+| **A1** | Présence périmée (téléphone muet, dernière position `home`) : durée pendant laquelle elle maintient le désarmement avant de devenir « incertitude » restituée | (a) aucune expiration (D10, orientation actuelle) ; (b) grâce bornée de quelques heures puis notification, sans armement automatique ; (c) expiration avec armement | (b) |
+| **A2** | Délai d'entrée contextuel : prolongation seulement lorsqu'une approche d'un téléphone suivi a été vue avant l'ouverture | (a) inchangé 60 s ; (b) contextuel 60 → 120 s sur approche récente ; (c) nominal allongé pour tous | (b) à instruire après L9 ; (c) non recommandé (réduction inconditionnelle de la protection) |
+| **A3** | Réarmement après un désarmement manuel sans présence suivie (D8) | (a) fin de blocage (actuel) ; (b) nouveau cycle présence → absence exigé | (b) |
+
+### 6.4 Opérations de la campagne
+
+- Branches : `claude/c58-fiabilisation-presence-alarme` (documents), `claude/c58-commandes-mobiles-prioritaires` (L8), `claude/c58-historisation-mesure` (L9, avec un correctif de portabilité du banc : chemins des modèles normalisés). Aucune modification déployée, aucun état de l'alarme modifié, aucune simulation sur l'installation réelle.
+- Banc d'essai : exécuté localement sous Windows avec trois adaptations hors dépôt (modules POSIX `fcntl`/`resource` factices, garde réseau neutralisée) ; les essais à modèles n'y passaient pas avant le correctif de portabilité livré avec L9 ; les nouveaux essais sont verts et la preuve négative sur `main` est établie. La CI reste la référence.
+- Identifiants : aucun nouvel identifiant d'automatisation créé. Les candidats calculés selon la doctrine, si L10/S3 en exigent : `10210000000009` (présence) et `10020000000035` (alarme), vérifiés absents de `main`, des branches, des PR et de l'historique le 2026-12-28.
 
 ---
 
