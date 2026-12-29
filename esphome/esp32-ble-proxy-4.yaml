@@ -34,3 +34,28 @@ bluetooth_proxy:
 binary_sensor:
   - platform: status
     name: "Disponibilite Passerelle BLE SDB Enfants"
+  # Observation BLE (C58, L10) : balise iBeacon du téléphone de Parent 1,
+  # identifiant hors dépôt (secrets.yaml). Mesure seule, aucun consommateur.
+  - platform: ble_presence
+    ibeacon_uuid: !secret ble_ibeacon_uuid_parent_1
+    name: "BLE Parent 1 SDB Enfants"
+    timeout: 30s
+  # Observation BLE (C58, L10) : balise iBeacon du téléphone de Parent 2,
+  # identifiant hors dépôt (secrets.yaml). Mesure seule, aucun consommateur.
+  - platform: ble_presence
+    ibeacon_uuid: !secret ble_ibeacon_uuid_parent_2
+    name: "BLE Parent 2 SDB Enfants"
+    timeout: 30s
+
+sensor:
+  # Observation BLE (C58, L10) : force du signal par passerelle, non historisée.
+  - platform: ble_rssi
+    ibeacon_uuid: !secret ble_ibeacon_uuid_parent_1
+    name: "BLE Parent 1 RSSI SDB Enfants"
+    filters:
+      - throttle: 10s
+  - platform: ble_rssi
+    ibeacon_uuid: !secret ble_ibeacon_uuid_parent_2
+    name: "BLE Parent 2 RSSI SDB Enfants"
+    filters:
+      - throttle: 10s

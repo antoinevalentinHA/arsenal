@@ -1,0 +1,105 @@
+# ==========================================================
+# 🧠 ARSENAL — TEMPLATE SENSORS : Observation BLE des téléphones
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Projeter, par parent, ce que les passerelles BLE de la maison
+#   observent de la balise iBeacon émise par son téléphone :
+#     - balise vue par au moins une passerelle (ble_parent_N_vu)
+#     - nombre de passerelles qui la voient (ble_parent_N_proxies)
+#     - balise suivie par l'intégration iBeacon (ble_ibeacon_parent_N)
+#
+# 🧩 PRINCIPE
+#   - Sources : binary_sensor.ble_parent_N_<lieu> (ESPHome, ble_presence,
+#     identifiant de balise hors dépôt) sur les quatre passerelles du
+#     contrat passerelles_ble_synthese ; device_tracker.ble_ibeacon_parent_N
+#     (intégration iBeacon, entité renommée sur l'instance).
+#   - Symétrie stricte parent_1 / parent_2.
+#   - Cardinalité finie (on/off ; 0..4), aucun attribut variable.
+#   - Indisponible tant qu'aucune passerelle ne publie (chaîne absente),
+#     jamais `off` par défaut.
+#
+# 🛑 NON RESPONSABLE
+#   - Pilote strictement observationnel (contrat ble_observation, O-1) :
+#     aucun consommateur ; ne participe ni à la présence (sécurité ou
+#     confort), ni à la décision alarme, ni au délai d'entrée ; ne commande
+#     rien.
+#   - Une balise vue n'est ni une proximité mesurée, ni une présence au
+#     domicile, ni l'identité d'un habitant (O-6).
+#
+# 📍 Entités :
+#   - binary_sensor.ble_parent_1_vu / _2_vu
+#   - sensor.ble_parent_1_proxies / _2_proxies
+#   - binary_sensor.ble_ibeacon_parent_1 / _2
+# ==========================================================
+
+- binary_sensor:
+    - name: "BLE Parent 1 vu"
+      unique_id: ble_parent_1_vu
+      default_entity_id: binary_sensor.ble_parent_1_vu
+      icon: mdi:bluetooth-audio
+      availability: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_1_') | map('states')
+             | select('in', ['on', 'off']) | list | count > 0 }}
+      state: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_1_') | map('states')
+             | select('eq', 'on') | list | count > 0 }}
+
+    - name: "BLE Parent 2 vu"
+      unique_id: ble_parent_2_vu
+      default_entity_id: binary_sensor.ble_parent_2_vu
+      icon: mdi:bluetooth-audio
+      availability: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_2_') | map('states')
+             | select('in', ['on', 'off']) | list | count > 0 }}
+      state: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_2_') | map('states')
+             | select('eq', 'on') | list | count > 0 }}
+
+    - name: "BLE iBeacon Parent 1"
+      unique_id: ble_ibeacon_parent_1
+      default_entity_id: binary_sensor.ble_ibeacon_parent_1
+      icon: mdi:bluetooth
+      availability: >
+        {{ states('device_tracker.ble_ibeacon_parent_1') in ['home', 'not_home'] }}
+      state: >
+        {{ is_state('device_tracker.ble_ibeacon_parent_1', 'home') }}
+
+    - name: "BLE iBeacon Parent 2"
+      unique_id: ble_ibeacon_parent_2
+      default_entity_id: binary_sensor.ble_ibeacon_parent_2
+      icon: mdi:bluetooth
+      availability: >
+        {{ states('device_tracker.ble_ibeacon_parent_2') in ['home', 'not_home'] }}
+      state: >
+        {{ is_state('device_tracker.ble_ibeacon_parent_2', 'home') }}
+
+- sensor:
+    - name: "BLE Parent 1 proxies"
+      unique_id: ble_parent_1_proxies
+      default_entity_id: sensor.ble_parent_1_proxies
+      icon: mdi:access-point
+      availability: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_1_') | map('states')
+             | select('in', ['on', 'off']) | list | count > 0 }}
+      state: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_1_') | map('states')
+             | select('eq', 'on') | list | count }}
+
+    - name: "BLE Parent 2 proxies"
+      unique_id: ble_parent_2_proxies
+      default_entity_id: sensor.ble_parent_2_proxies
+      icon: mdi:access-point
+      availability: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_2_') | map('states')
+             | select('in', ['on', 'off']) | list | count > 0 }}
+      state: >
+        {% set p = ['jardin', 'cave', 'sdb_enfants', 'petite_maison'] %}
+        {{ p | map('regex_replace', '^', 'binary_sensor.ble_parent_2_') | map('states')
+             | select('eq', 'on') | list | count }}

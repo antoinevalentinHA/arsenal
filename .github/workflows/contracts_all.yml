@@ -111,7 +111,7 @@ jobs:
             check_electromenager_contracts.py
             # --- panne (1) ---
             check_panne_secteur_contracts.py
-            # --- presence_maison (15) ---
+            # --- presence_maison (16) ---
             check_alarme_contracts.py
             check_babysitting_contracts.py
             check_bssid_contracts.py
@@ -120,6 +120,7 @@ jobs:
             check_eclairage_sejour_contracts.py
             check_garage_toggle_contracts.py
             check_mobile_high_accuracy_contracts.py
+            check_ble_observation_contracts.py
             check_presence_contracts.py
             check_simulation_presence_contracts.py
             check_sommeil_contracts.py
