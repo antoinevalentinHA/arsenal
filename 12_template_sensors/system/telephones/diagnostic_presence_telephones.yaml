@@ -1,0 +1,70 @@
+# ==========================================================
+# 🧠 ARSENAL — TEMPLATE SENSORS : Diagnostic présence par téléphone
+# ----------------------------------------------------------
+# 🎯 RÔLE
+#   Projeter, par parent, deux états lisibles et historisables
+#   de la chaîne de localisation Companion :
+#     - haute précision active sur le téléphone
+#       (binary_sensor.<tel>_high_accuracy_mode, via le helper maître)
+#     - téléphone dans la zone sécurité (person.* en « Maison securite »)
+#
+# 🧩 PRINCIPE
+#   - Indirection par input_text.telephone_parent_N (helper maître),
+#     comme la synchronisation 10120000000017 : aucun nom d'appareil
+#     dans le dépôt.
+#   - Symétrie stricte parent_1 / parent_2.
+#   - Cardinalité finie (on/off), aucun attribut variable.
+#
+# 🛑 NON RESPONSABLE
+#   - Aucun consommateur métier : diagnostic et mesure (C58, L9).
+#   - Ne participe ni à la présence sécurité ni à la décision
+#     alarme (presence.md ; mobile.high_accuracy.contextuel I-6).
+#   - Ne commande rien.
+#
+# 📍 Entités :
+#   - binary_sensor.haute_precision_parent_1 / _2
+#   - binary_sensor.zone_securite_parent_1 / _2
+# ==========================================================
+
+- binary_sensor:
+    - name: "Haute précision Parent 1"
+      unique_id: haute_precision_parent_1
+      default_entity_id: binary_sensor.haute_precision_parent_1
+      icon: mdi:crosshairs-gps
+      availability: >
+        {% set tel = states('input_text.telephone_parent_1') | string | trim %}
+        {{ tel not in ['', 'unknown', 'unavailable']
+           and states('binary_sensor.' ~ tel ~ '_high_accuracy_mode') in ['on', 'off'] }}
+      state: >
+        {% set tel = states('input_text.telephone_parent_1') | string | trim %}
+        {{ is_state('binary_sensor.' ~ tel ~ '_high_accuracy_mode', 'on') }}
+
+    - name: "Haute précision Parent 2"
+      unique_id: haute_precision_parent_2
+      default_entity_id: binary_sensor.haute_precision_parent_2
+      icon: mdi:crosshairs-gps
+      availability: >
+        {% set tel = states('input_text.telephone_parent_2') | string | trim %}
+        {{ tel not in ['', 'unknown', 'unavailable']
+           and states('binary_sensor.' ~ tel ~ '_high_accuracy_mode') in ['on', 'off'] }}
+      state: >
+        {% set tel = states('input_text.telephone_parent_2') | string | trim %}
+        {{ is_state('binary_sensor.' ~ tel ~ '_high_accuracy_mode', 'on') }}
+
+    - name: "Zone sécurité Parent 1"
+      unique_id: zone_securite_parent_1
+      default_entity_id: binary_sensor.zone_securite_parent_1
+      device_class: presence
+      availability: >
+        {{ states('person.parent_1') not in ['unknown', 'unavailable'] }}
+      state: >
+        {{ is_state('person.parent_1', 'Maison securite') }}
+
+    - name: "Zone sécurité Parent 2"
+      unique_id: zone_securite_parent_2
+      default_entity_id: binary_sensor.zone_securite_parent_2
+      device_class: presence
+      availability: >
+        {{ states('person.parent_2') not in ['unknown', 'unavailable'] }}
+      state: >
+        {{ is_state('person.parent_2', 'Maison securite') }}
