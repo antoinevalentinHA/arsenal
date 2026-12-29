@@ -28,6 +28,8 @@ Taux de référence (audit §4, depuis L1) : sur les retours maison vide à un s
 | **E5** | Arbitrages A1–A3 rendus ; L11 (contrat `presence.md`) ; intégration éventuelle de la preuve BLE comme source de **désarmement** (jamais d'absence) | contrat + runtime + banc | banc vert sur les scénarios S-A1 à S-A10 ; CI verte | opérateur |
 | **E6** | Fenêtre de mesure **M2** puis décision de maintien hors mode test | observation | critères §3 | opérateur |
 
+**État au 2026-12-29.** E1 et E2 sont fusionnées et chargées sur l'instance (chantier C58 §6.5) ; la fenêtre M1 court depuis le redémarrage du 2026-12-29 ; E0 reste à faire (le capteur de haute précision du téléphone de Parent 1 est absent).
+
 Les étapes E0 à E2 ne modifient aucune décision ; elles sont déployables avant toute levée du mode test. E5 est la seule étape qui change la décision, et elle passe par ses propres PR, essais et arbitrages.
 
 ## 3. Protocole de qualification réelle (fenêtres M1 et M2)
