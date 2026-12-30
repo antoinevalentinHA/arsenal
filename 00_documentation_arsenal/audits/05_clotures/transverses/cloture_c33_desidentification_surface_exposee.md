@@ -15,8 +15,8 @@
 
 ## 1. Objet
 
-Acter la clôture du chantier **C33** : retrait des prénoms adultes (`antoine`, `valentin`,
-`constance`) de la surface exposée du dépôt public (runtime, libellés UI, contrats actifs),
+Acter la clôture du chantier **C33** : retrait des désignations nominatives des adultes (trois
+motifs) de la surface exposée du dépôt public (runtime, libellés UI, contrats actifs),
 canon `parent_1`/`parent_2`, extension du verrou CI **S7** aux adultes, et solde du dernier
 critère de clôture resté ouvert depuis le 2026-07-20.
 
@@ -24,9 +24,9 @@ critère de clôture resté ouvert depuis le 2026-07-20.
 
 ## 2. Constat traité (rappel)
 
-Le dépôt Arsenal est public depuis le 2026-05-23 (fork tiers `kloggy` du 2026-06-08, star
-`aruesberg`). Sa surface exposée désignait nominativement les adultes du foyer
-(`person.valentin` = Antoine, `person.constance`), notamment dans une chaîne **sensible**
+Le dépôt Arsenal est public depuis le 2026-05-23 (fork tiers du 2026-06-08, star tierce).
+Sa surface exposée désignait nominativement les adultes du foyer
+(les deux entités `person.*`), notamment dans une chaîne **sensible**
 (présence → décision d'alarme) et dans le canal de notifications mobiles. Décisions
 propriétaire D1-D4 : dépôt maintenu public, résidu historique Git assumé et non traité,
 canon `parent_1`/`parent_2`, identité Git de l'auteur maintenue (détail : chantier source §2).
@@ -69,9 +69,9 @@ Aucun runtime HA, aucune UI, aucun dashboard modifié par ce lot — uniquement 
 |---|---|---|
 | 1 — `audit_publication_git.py` : 0 `CRITICAL`, 0 `WARNING` S7 | terrain (CI) | ✅ (Lot 3c, 2026-07-20) |
 | 2 — recherche sans frontière de mot, liste positive d'exclusions | terrain (recherche exhaustive) | ✅ (Lot 2c/L2b, 2026-07-20) |
-| 3 — 0 entité live portant un prénom hors périmètre D3/D4 | terrain (audit fonctionnel post-migration) | ✅ (2026-07-20, 17:05-17:25) |
-| 4 — agrégat de sécurité éprouvé sur les deux contributeurs | terrain (`parent_1`, 19:03:12 le 2026-07-20) **+ preuve statique de symétrie de code ancrée CI** (`parent_2`) | ✅ **preuve de repli** (2026-09-18, voir §3) |
-| 5 — notification reçue sur `parent_1` | terrain (réception confirmée par le propriétaire) | ✅ (Lot 6, 2026-07-20) |
+| 3 — 0 entité live portant un prénom hors périmètre D3/D4 | terrain (audit fonctionnel post-migration) | ✅ (2026-07-20) |
+| 4 — agrégat de sécurité éprouvé sur les deux contributeurs | terrain (`parent_1`, occurrence naturelle du 2026-07-20) **+ preuve statique de symétrie de code ancrée CI** (`parent_2`) | ✅ **preuve de repli** (2026-09-18, voir §3) |
+| 5 — notification reçue sur `parent_1` | terrain (réception confirmée par constat humain) | ✅ (Lot 6, 2026-07-20) |
 
 Les critères 1, 2, 3 et 5 reposent sur une preuve terrain directe, acquise le 2026-07-20. Le
 critère 4 est le seul à reposer, pour son second contributeur, sur une preuve de repli
@@ -86,10 +86,9 @@ explicite du propriétaire, motivée §3, non un contournement silencieux.
   transition naturelle isolée de la chaîne présence → sécurité, elle constituerait une preuve
   directe strictement supérieure à la preuve de repli retenue ici. **Aucune obligation de la
   provoquer** — la clôture ne dépend pas de cette occurrence.
-- **R2 — Résidu historique Git assumé (D1).** Les prénoms figurent encore dans l'historique
-  Git gelé (changelog, audits) et dans le fork tiers du 2026-06-08 — hors périmètre par
-  décision propriétaire, non traité ici, non traitable sans réécriture d'historique jugée trop
-  coûteuse (voir chantier source §2, D1).
+- **R2 — Résidu historique Git assumé (D1).** Résidu de l'historique Git et des copies déjà
+  diffusées, hors du périmètre du chantier — décision propriétaire, non traité ici, non traitable
+  sans réécriture d'historique jugée trop coûteuse (voir chantier source §2, D1).
 - **R3 — Hors périmètre par D4.** `nas_valentin*` (39 entités, hostname Synology) et
   `linky_antoine*` (1, intégration) portent le nom de l'**auteur**, assumé par D4 — n'entrent
   pas dans le périmètre de dé-identification des sujets.
@@ -128,6 +127,13 @@ existante affaiblie.
 arbitrée par le propriétaire plutôt que par occurrence terrain forcée (`aucune panne
 fabriquée`). Résidus documentés (§5) non bloquants, hors périmètre par décision propriétaire
 antérieure (D1, D4).
+
+> **Portée du verdict (précision du 2026-12-30).** « Complète et vérifiée » s'entend au périmètre
+> des cinq critères du §10 de la source, sur les preuves du §4 et à leur date. Cette précision ne
+> réévalue pas ces critères et ne requalifie pas la clôture : C33 reste clos. La suite donnée est
+> consignée au §12 de la [source](../../04_chantiers/transverses/chantier_desidentification_surface_exposee.md).
+> À la même date, des formulations non nécessaires à la preuve ont été retirées ou rendues neutres
+> dans le présent document.
 
 ---
 

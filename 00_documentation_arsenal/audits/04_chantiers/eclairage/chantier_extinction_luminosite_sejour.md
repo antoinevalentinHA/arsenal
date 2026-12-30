@@ -128,11 +128,13 @@ C22 **ne se clôt pas** tant que ces points ne sont pas tranchés en réel :
 **Source** : `statistics` (LTS horaires) et `statistics_short_term` de
 `sensor.luminosite_garage_illuminance`, lecture seule de la base recorder. Plage
 **2026-07-19 18:00 → 2026-07-20 20:20** : 26 relevés horaires, 315 points 5 min.
+*Quelques valeurs de contexte ont été rendues relatives le 2026-12-30 ; mesures et écarts inchangés
+([C33](../transverses/chantier_desidentification_surface_exposee.md) §12).*
 
 **Point 1 — le capteur voit bien la lumière extérieure : soldé.** La courbe est une
-signature solaire, bornée par deux repères indépendants : décollage du plancher à **06:35**
-(lever du soleil **06:36**) et retour au plancher à **21:40** (coucher **21:41**). Le palier
-nocturne est **plat à 1,0 lx sur ~9 h**, sans une seule excursion. **Arbitrage propriétaire
+signature solaire, bornée par deux repères indépendants : décollage du plancher **1 min avant le
+lever du soleil** et retour au plancher **1 min avant le coucher**. Le palier nocturne est
+**plat à 1,0 lx sur ~9 h**, sans une seule excursion. **Arbitrage propriétaire
 (2026-07-20)** : le garage est fenêtré et sensible à la luminosité extérieure ; l'éclairage
 du séjour ne l'atteint pas. Le critère du point 1 est donc rempli.
 
@@ -140,8 +142,8 @@ du séjour ne l'atteint pas. Le critère du point 1 est donc rempli.
 
 | Régime | Plage observée |
 |---|---|
-| nuit (21:40 → 06:35) | **1,0 lx** constant |
-| aube | 06:35 décollage · 5 lx (07:00) · 20 lx (08:00) · 42-56 lx (09:00) |
+| nuit (du retour au plancher au décollage) | **1,0 lx** constant |
+| aube | décollage 1 min avant le lever · 5 lx (07:00) · 20 lx (08:00) · 42-56 lx (09:00) |
 | plein jour | 60 → 254 lx, **creux nuageux 33-43 lx** (11:00-11:35) |
 | crépuscule | 44 lx (19:00) → 14 lx (20:15) |
 

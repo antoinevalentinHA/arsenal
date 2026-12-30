@@ -519,11 +519,14 @@ Registre des chantiers mis à jour dans le même commit (REG-3).
 Chantier inchangé : **C33 reste clos**. Décision du propriétaire du dépôt, qui précise D1 sans la
 remettre en cause :
 
-- **Portée** : l'état courant de documents de chantier et de contrat. C'est une exception ponctuelle au
-  gel de `audits/` ; l'historique Git n'est pas réécrit (D1).
+- **Portée** : l'état courant de documents de chantier, de clôture, de registre, de contrat et de
+  changelog. C'est une exception ponctuelle au gel de `audits/` et de `changelog/` ; l'historique Git
+  n'est pas réécrit (D1).
+- **Traçabilité** : un changelog gelé n'est neutralisé que sur décision du propriétaire, et porte alors
+  une mention datée qui dit ce qui a été remplacé et ce qui est inchangé.
 - **Règle** : une désignation de personne ou un détail de contexte qui ne sert pas la preuve est retiré
   ou rendu relatif. Ce qui porte la preuve reste : ordre, durées, écarts, comptages, versions, décisions.
-- **R5** : [C32](chantier_restructuration_chambres_enfants.md) conserve la structure du renommage (pièce
-  d'origine → pièce cible), mais plus l'ancien nommage littéral. Les mentions contraires du §6 et du
-  Lot 3c valent à leur date.
+- **R5** : [C32](chantier_restructuration_chambres_enfants.md) et le changelog v17 conservent la structure
+  du renommage (ancienne désignation → nouvelle), mais plus l'ancien nommage littéral. Les mentions
+  contraires du §6 et du Lot 3c valent à leur date.
 - **D4 inchangée** : le nom de l'auteur reste où il désigne l'auteur ou une entité d'intégration.
