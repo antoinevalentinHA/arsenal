@@ -7,14 +7,22 @@
 
 > Une maison pilotée par Home Assistant — et tenue aux standards d'un logiciel sérieux.
 
-Arsenal est une configuration Home Assistant **utilisée en production dans une maison familiale**. Elle couvre le chauffage, l'eau chaude, la climatisation, l'aération, l'arrosage, l'énergie, la sécurité, la présence, les mesures intérieures et extérieures, les dashboards et l'observabilité d'infrastructure.
+Arsenal est une configuration Home Assistant **utilisée en production dans une maison familiale**. Elle couvre le chauffage, l'eau chaude, la climatisation, l'aération, l'arrosage, l'énergie, la sécurité, la présence, l'aspirateur, les mesures intérieures et extérieures, les dashboards et l'observabilité d'infrastructure.
 
 C'est un système complet, observable fichier par fichier — et gouverné comme un logiciel.
 
-*En chiffres : 46 domaines, tous sous contrat écrit — ~1 800 fichiers YAML, ~3 900 entités, 87 checkers de contrat exécutés en CI.*
+Tout repose sur deux notions. Un **contrat** est un document qui dit ce qu'un domaine (chauffage, alarme…) doit faire, et ce qu'il ne doit jamais faire. Un **checker** est un script qui vérifie, dans les fichiers, une partie de ces règles.
 
-![Vue d'accueil Arsenal — grille des domaines et confort thermique](00_documentation_arsenal/ui/captures/accueil.png)<br>
-*Tableau de bord d'accueil : tous les domaines d'un coup d'œil.*
+*Au 29 décembre 2026 : 35 domaines, 301 fichiers de contrat, 91 checkers, environ 80 000 lignes de YAML hors vides et commentaires ([ce que ces nombres comptent](#ordres-de-grandeur)).*
+
+![Vue d'accueil Arsenal — modes, confort thermique, températures, ouvertures et lumières](00_documentation_arsenal/ui/captures/accueil.png)<br>
+*Tableau de bord d'accueil : l'état courant de la maison. Le menu, en haut, mène aux autres domaines.*
+
+---
+
+## Pourquoi
+
+Home Assistant est puissant, et c'est précisément ce qui le rend facile à laisser dériver : automatisations qui en déclenchent d'autres, logique éparpillée entre UI, scripts et helpers, entités dont plus personne ne sait si elles servent. La dette s'accumule, invisible, jusqu'à la rupture. Arsenal répond à une seule question : **comment construire une installation HA qui reste maintenable, observable et cohérente sur plusieurs années ?**
 
 ---
 
@@ -22,13 +30,14 @@ C'est un système complet, observable fichier par fichier — et gouverné comme
 
 Quelques comportements du système, tels qu'ils tournent aujourd'hui :
 
-- **Le chauffage est piloté par une décision centrale unique** : un script souverain évalue présence, météo, apport du poêle et fenêtres ouvertes, puis produit des états lisibles (`binary_sensor.chauffage_autorise_systeme`, `meteo_favorable_chauffage`, `poele_en_fonction`…) que des exécutants bornés appliquent.
-- **Manuel ou automatique, au choix — une seule décision exécutoire** : pour les domaines où c'est utile (VMC, climatisation, chauffage, déshumidificateur cave), un carton « Autorité & reprise en main » désigne le titulaire — **Arsenal** (automatique) ou **vous** (manuel). En automatique, l'UI expose la décision d'Arsenal *et* les conditions qui la motivent (humidité, CO₂, intention thermique…) ; en manuel, vous commandez le domaine directement (VMC basse/haute, clim arrêt/froid/déshum./chaud, chauffage confort/réduit). Dans les deux cas, un même verdict — la **décision exécutoire** — est imposé à l'exécution. Bascule explicite et observable, sans reprise silencieuse ; l'autorité est unique, sa délégation révocable. Doctrine : [`autorite_de_domaine.md`](00_documentation_arsenal/architecture/03_doctrines/autorite_de_domaine.md).
-- **L'aération bloque le chauffage via une machine d'état explicite** : chaque épisode d'aération suit un cycle de vie normé, avec timers monotones et anti-triggers fantômes — la reprise thermique restant du ressort exclusif de la décision chauffage.
-- **L'eau chaude sanitaire est supervisée par un watchdog**, avec un sous-domaine bouclage (recirculation) audité et clôturé, et une désinfection au retour de vacances.
-- **Les commandes physiques critiques sont transactionnelles** : la chaudière est pilotée par un écrivain souverain (Boilerack), hébergé sur le Raspberry Pi qui documentait historiquement le pont [`boiler_pi`](00_documentation_arsenal/outils_externes/boiler_pi/), avec acquittement MQTT, retry et garde — on ne suppose jamais qu'une commande a été exécutée.
-- **Une alimentation tampon locale (Bluetti AC180)** assure la continuité électrique de la chaîne thermique en cas de panne secteur, et les pannes internet / secteur sont des domaines à part entière, avec remédiation et signalisation.
-- **L'arrosage coexiste avec un contrôleur Rain Bird** via un pont ESP32 : besoin sol → intention → exécution supervisée, en V1 automatique mono-station.
+- **Le chauffage est piloté par une décision centrale unique** : un seul script évalue l'aération, les fenêtres ouvertes, l'absence, le poêle, la présence et le besoin thermique, puis conclut : confort, réduit, ou ne rien changer. Tout changement est consigné avec sa raison. Un exécutant distinct porte cette conclusion à la chaudière ; il ne la rediscute pas.
+- **Manuel ou automatique, au choix.** Pour la VMC, la climatisation, le chauffage et le déshumidificateur de la cave, une carte dit qui commande : Arsenal ou vous. En automatique, elle montre la décision et ses raisons ; en manuel, vous choisissez directement (VMC basse ou haute, chauffage confort ou réduit…). Dans les deux cas, une seule **décision exécutoire** — celle qui est réellement appliquée. Le passage de l'un à l'autre est toujours explicite, et les protections impératives restent actives. Doctrine : [`autorite_de_domaine.md`](00_documentation_arsenal/architecture/03_doctrines/autorite_de_domaine.md).
+- **L'aération suspend le chauffage via une machine d'état explicite** : chaque épisode suit un cycle de vie normé, conçu pour survivre aux réouvertures et aux redémarrages. [Le détail plus bas](#second-exemple--laération-de-m0-à-m6).
+- **L'eau chaude sanitaire est supervisée par un watchdog**, avec un sous-domaine bouclage (recirculation) audité, et une désinfection au retour de vacances.
+- **Les commandes à la chaudière sont transactionnelles** : un service dédié sur Raspberry Pi, [Boilerack](https://github.com/antoinevalentinHA/boilerack), en est le seul écrivain. Chaque ordre porte un identifiant et attend son acquittement ; sans acquittement « appliqué », pas de succès déclaré. Le déshumidificateur de la cave, l'actionneur SwitchBot et les demandes envoyées au NAS suivent aussi un protocole transactionnel ; l'arrosage et la climatisation, non.
+- **Une alimentation tampon locale (Bluetti AC180)** assure la continuité électrique de la chaîne thermique en cas de panne secteur, et les pannes internet / secteur ont leurs propres contrats, avec remédiation et signalisation.
+- **L'arrosage coexiste avec un contrôleur Rain Bird** via un pont ESP32 : besoin sol → intention → exécution supervisée, aujourd'hui sur une seule zone d'arrosage. Si Home Assistant disparaît, Rain Bird reprend seul son programme de secours, une fois expiré le délai qu'Arsenal renouvelle.
+- **L'aspirateur est piloté sans rien présumer** : une mission incohérente est refusée avec son motif, et le silence du robot n'est jamais compté comme une réussite.
 - **Les températures et humidités intérieures traversent un pipeline de mesure** — capteurs bruts → consolidation → stabilisation — avant toute décision : la mesure est un domaine en soi, séparé de la décision.
 
 Chacun de ces comportements est adossé à un contrat écrit, visible dans le dépôt.
@@ -37,11 +46,9 @@ Chacun de ces comportements est adossé à un contrat écrit, visible dans le d�
 
 ## Domaines couverts
 
-La cartographie des domaines est tenue dans [`navigation/carte_domaines.md`](00_documentation_arsenal/navigation/carte_domaines.md), et chaque domaine **Tier 1** dispose d'un hub de navigation dans [`navigation/domaines/`](00_documentation_arsenal/navigation/domaines/). Les 22 hubs actuels, regroupés ici en familles de lecture :
+La [carte des domaines](00_documentation_arsenal/navigation/carte_domaines.md) les recense tous. Les 22 principaux ont chacun leur page d'orientation ; les voici, regroupés en familles pour la lecture :
 
-> ⚠️ Ces familles sont un **confort de lecture pour ce README**, pas la taxonomie canonique interne — celle-ci vit dans la carte des domaines.
-
-| Famille de lecture | Domaines (slugs canoniques) |
+| Famille de lecture | Domaines |
 |---|---|
 | Confort thermique & air | [`chauffage`](00_documentation_arsenal/navigation/domaines/chauffage.md) · [`climatisation`](00_documentation_arsenal/navigation/domaines/climatisation.md) · [`aeration_blocage_chauffage`](00_documentation_arsenal/navigation/domaines/aeration_blocage_chauffage.md) · [`deshumidificateur`](00_documentation_arsenal/navigation/domaines/deshumidificateur.md) |
 | Eau chaude & chaîne chaudière | [`ecs`](00_documentation_arsenal/navigation/domaines/ecs.md) · [`boiler`](00_documentation_arsenal/navigation/domaines/boiler.md) · [`energie_chaudiere`](00_documentation_arsenal/navigation/domaines/energie_chaudiere.md) |
@@ -53,87 +60,23 @@ La cartographie des domaines est tenue dans [`navigation/carte_domaines.md`](00_
 | Suivi spécialisé | [`sante`](00_documentation_arsenal/navigation/domaines/sante.md) · [`voiture`](00_documentation_arsenal/navigation/domaines/voiture.md) · [`imprimerie`](00_documentation_arsenal/navigation/domaines/imprimerie.md) |
 | Interface | [`ui_lovelace`](00_documentation_arsenal/navigation/domaines/ui_lovelace.md) |
 
-Trois précisions d'honnêteté :
+Treize autres, plus petits, tiennent en un seul contrat : `vmc`, `visite`, [`volets_pluie`](00_documentation_arsenal/contrats/volets_pluie.md)… L'aspirateur a déjà [son contrat](00_documentation_arsenal/contrats/aspirateur/README.md) et ses écrans, mais n'est pas encore inscrit sur la carte.
 
-- **La maturité n'est pas uniforme.** Certains domaines ont une chaîne d'audit complète et clôturée (chauffage, bouclage ECS), d'autres sont contractualisés mais non audités — c'est un état de cycle assumé, documenté dans la carte, pas un défaut caché.
-- **La carte ne s'arrête pas au Tier 1.** Des domaines feuilles (Tier 2) existent en mono-contrat — `vmc`, `visite`, [`volets_pluie`](00_documentation_arsenal/contrats/volets_pluie.md)… — sans hub dédié.
-- **Certains contrats sont transverses, pas métier** : la supervision NAS ([`arsenal_nas`](00_documentation_arsenal/contrats/arsenal_nas.md)) est une frontière externe outillée, volontairement hors hub.
+### Ordres de grandeur
 
----
+Relevé du 29 décembre 2026. Ce sont des volumes, pas une mesure de qualité.
 
-## Dashboards & observabilité
+| Mesure | Valeur | Ce qu'elle compte |
+|---|---:|---|
+| Domaines métier | 35 | Ceux que recense la carte |
+| Périmètres sous contrat | 51 | Les sujets couverts par un contrat, y compris transverses (notifications, résilience…) : ce n'est pas un nombre de domaines |
+| Fichiers de contrat | 301 | Un grand domaine en compte plusieurs dizaines |
+| Checkers | 91 | Les scripts qui confrontent le dépôt à ses règles, tous lancés en CI |
+| YAML de configuration | ≈ 168 000 lignes | ≈ 80 500 sans les vides ni les commentaires |
+| Python | ≈ 84 000 lignes | Checkers, outils et banc d'essai ; intégrations tierces exclues |
+| Documentation | ≈ 202 000 lignes | Le corpus Markdown |
 
-Les dashboards vivent dans [`18_lovelace/dashboards/`](18_lovelace/dashboards/), organisés par domaine. Le motif récurrent est un triplet par domaine — visible par exemple sur le chauffage ([`principal.yaml`](18_lovelace/dashboards/chauffage/principal.yaml) · [`diagnostic.yaml`](18_lovelace/dashboards/chauffage/diagnostic.yaml) · [`reglages.yaml`](18_lovelace/dashboards/chauffage/reglages.yaml)) :
-
-- **principal** — l'état du domaine, pour vivre avec ;
-- **diagnostic** — la chaîne interne, pour comprendre ;
-- **réglages** — les paramètres exposés, pour ajuster sans toucher au YAML.
-
-Règle d'or : **le backend décide, l'UI observe**. Aucune logique métier dans les dashboards — les cartes affichent des états, elles ne les calculent pas.
-
-Côté historisation, le [`recorder.yaml`](recorder.yaml) fonctionne en **allowlist** : chaque entité enregistrée est là par décision documentée (rôle, utilité, cardinalité, fréquence), pas par défaut.
-
-Une vue d'observabilité est là pour signaler des défauts, pas pour paraître propre : une page qui n'a jamais rien détecté ne prouve rien.
-
-### Aperçu de l'interface
-
-Quelques vues, telles qu'elles tournent. Elles sont **denses par conception** : l'UI observe des états, elle ne les calcule pas.
-
-<details>
-<summary>Voir les captures</summary>
-
-![VMC — autorité en régime automatique](00_documentation_arsenal/ui/captures/vmc-autorite-auto.png)<br>
-*VMC — régime automatique : Arsenal tient l'autorité et affiche non seulement son verdict (« Non requise ») mais les conditions qui le motivent — humidité des salles de bain, CO₂ du séjour, air extérieur.*
-
-![VMC — reprise en main manuelle](00_documentation_arsenal/ui/captures/vmc-autorite-manuel.png)<br>
-*VMC — reprise en main : l'autorité est rendue à l'utilisateur ; le domaine se commande directement (Basse / Haute) et le carton nomme la décision exécutoire imposée à l'exécution. Même carton, deux titulaires.*
-
-![Chauffage — reprise en main manuelle](00_documentation_arsenal/ui/captures/chauffage-autorite.png)<br>
-*Chauffage — reprise en main : même modèle d'autorité, contrôles propres au domaine (Confort / Réduit) ; ici « Réduit commandé », régime imposé à l'exécution.*
-
-![Palmarès météo — top 10 persistant des records climatiques](00_documentation_arsenal/ui/captures/meteo-palmares.png)<br>
-*Palmarès météo : pas la météo du jour mais la mémoire climatique de la maison — un top 10 persistant (chaleur, froid, nuits chaudes, pluie), classé et daté côté backend, restitué en lecture seule. Les dates FR `DD/MM/YYYY` sont dérivées côté backend ; la carte n'applique aucun formatage. Le sélecteur est un pur contexte d'interface — il ne pilote rien.*
-
-![Vue Climatisation — principal : état, décision et verdict](00_documentation_arsenal/ui/captures/climatisation-principal.png)<br>
-*Climatisation — principal (régime automatique) : autorité tenue par Arsenal ; le backend décide et affiche son verdict (ici « à l'arrêt ») ; l'UI observe.*
-
-![Vue diagnostic de la climatisation — chaîne interne de décision](00_documentation_arsenal/ui/captures/climatisation-diagnostic.png)<br>
-*Climatisation — diagnostic : la chaîne interne, seuils et blocages. Même domaine, deux profondeurs de lecture.*
-
-![Vue Eau chaude sanitaire — température et historique](00_documentation_arsenal/ui/captures/ecs-principal.png)<br>
-*Eau chaude sanitaire : température, historique et bouclage supervisé.*
-
-![Vue Système — observabilité de l'infrastructure](00_documentation_arsenal/ui/captures/systeme.png)<br>
-*Système : observabilité de l'infra — Raspberry Pi, systèmes critiques, connectivité, intégrations. Capture non mise en scène : l'audit y signale 5 anomalies et deux liens dégradés. C'est précisément ce qu'on attend d'une vue dont le métier est de voir — une page d'observabilité qui n'a jamais rien détecté ne prouve rien.*
-
-![Menu de navigation Arsenal — accès à tous les domaines](00_documentation_arsenal/ui/captures/navigation.png)<br>
-*Un point d'entrée unique vers tous les domaines et les outils système.*
-
-</details>
-
----
-
-## Ce que vous pouvez emporter
-
-Plusieurs patterns se picorent indépendamment du reste :
-
-- **Séparation décision / action bornée** — une autorité décisionnelle unique par domaine produit des états lisibles ; des exécutants bornés les appliquent. Doctrine dans [`architecture/index.md`](00_documentation_arsenal/architecture/index.md), démonstration dans [`contrats/chauffage/`](00_documentation_arsenal/contrats/chauffage/README.md).
-- **Commandes physiques fiabilisées par ACK transactionnel** — une commande n'est jamais supposée exécutée ; mécanisme détaillé dans [`contrats/boiler/`](00_documentation_arsenal/contrats/boiler/README.md) et [`contrats/switchbot_transactionnel.md`](00_documentation_arsenal/contrats/switchbot_transactionnel.md).
-- **Machine d'état explicite** plutôt qu'un enchevêtrement d'automatisations : [`contrats/aeration_blocage_chauffage/`](00_documentation_arsenal/contrats/aeration_blocage_chauffage/).
-- **Triplet de dashboards principal / diagnostic / réglages** par domaine : [`18_lovelace/dashboards/chauffage/`](18_lovelace/dashboards/chauffage/).
-- **Palmarès persistant restitué en lecture seule** — un pipeline backend clôture chaque journée civile et la classe dans un top 10 ; les cartes Lovelace se contentent de lire. Le *pattern* est réutilisable, le YAML ne l'est pas.
-- **Recorder en allowlist documentée**, entité par entité : [`recorder.yaml`](recorder.yaml).
-- **Résilience secteur / internet / cloud** comme domaines contractualisés : [`contrats/pannes/`](00_documentation_arsenal/contrats/pannes/) et [`contrats/resilience_integrations.md`](00_documentation_arsenal/contrats/resilience_integrations.md).
-- **Pont NAS → MQTT → Home Assistant** comme outil transverse de frontière externe : [`outils_externes/nas_arsenal/`](00_documentation_arsenal/outils_externes/nas_arsenal/) et son contrat [`arsenal_nas.md`](00_documentation_arsenal/contrats/arsenal_nas.md).
-- **Changelogs comme mémoire de décision** — pas un journal de commits, une lecture « signal net » de ce qui a vraiment changé : [`changelog/index.md`](00_documentation_arsenal/changelog/index.md).
-
-Certains patterns ont même été extraits en dépôts publics autonomes, réutilisables sans rien connaître d'Arsenal :
-
-- [`ha-self-parametrized-template-sensors`](https://github.com/antoinevalentinHA/ha-self-parametrized-template-sensors) — template sensors auto-paramétrés par `this.entity_id` : écrire la logique une fois, la réutiliser sur de nombreuses entités sans duplication.
-- [`ha-state-archive`](https://github.com/antoinevalentinHA/ha-state-archive) — pipeline d'archivage, d'audit et de versionnement d'états Home Assistant, côté infrastructure.
-- [`ha-archive-search`](https://github.com/antoinevalentinHA/ha-archive-search) — moteur de recherche sur les versions archivées, côté infrastructure.
-
-Ce sont des extractions ponctuelles : Arsenal reste un système, pas une bibliothèque.
+Définitions, valeurs exactes et script pour recompter : [rapport de révision](00_documentation_arsenal/audits/01_rapports/documentation/revision_readme_2026_12.md).
 
 ---
 
@@ -155,67 +98,228 @@ Ce sont des extractions ponctuelles : Arsenal reste un système, pas une bibliot
 └───────────────────────┬─────────────────────┘
                         │ commandes
                         ▼
-                    Hardware  ⟳  (capteurs et actionneurs sont un même monde physique)
+                     Matériel
 ```
 
-*La couche **décision** produit une **décision exécutoire** unique par domaine ; son titulaire est unique mais révocable — Arsenal en régime automatique, vous en manuel (voir [`autorite_de_domaine.md`](00_documentation_arsenal/architecture/03_doctrines/autorite_de_domaine.md)). L'**admissibilité** conditionne si une décision peut être appliquée ; un seul **exécutant borné** la porte au matériel — il ne décide jamais.*
+*La couche **décision** produit une **décision exécutoire** unique par domaine ; son titulaire est unique mais révocable — Arsenal en régime automatique, vous en manuel (voir [`autorite_de_domaine.md`](00_documentation_arsenal/architecture/03_doctrines/autorite_de_domaine.md)). L'**admissibilité** détermine si une décision peut être appliquée ; un **exécutant borné** la porte au matériel, sans jamais décider.*
 
-La perception mesure, la décision conclut, l'exécution applique. L'UI n'apparaît pas dans ce flux : elle l'observe. Le détail des couches et des doctrines vit dans [`architecture/index.md`](00_documentation_arsenal/architecture/index.md).
+La perception mesure, la décision conclut, l'exécution applique. L'UI n'apparaît pas dans ce flux : elle l'observe et, en régime manuel, y dépose la demande de l'utilisateur. Le détail des couches et des doctrines vit dans [`architecture/index.md`](00_documentation_arsenal/architecture/index.md).
 
 Trois principes non négociables structurent le tout :
 
-**Le backend décide. L'UI observe. Jamais l'inverse.**
+**Le backend décide. L'UI observe. Jamais l'inverse.** Transmettre une commande humaine n'est pas décider.
 
-**Contrat avant YAML.** Chaque domaine a un contrat écrit *avant* d'avoir du code — si l'implémentation contredit le contrat, c'est l'implémentation qui est fausse.
+**Contrat avant YAML.** Chaque domaine a un contrat écrit *avant* d'avoir du code — si l'implémentation contredit le contrat, c'est l'implémentation qui est fausse. C'est la règle pour tout ce qui est nouveau ; quelques domaines plus anciens ont été contractualisés après coup.
 
 **L'exposition est une décision, pas un accident.** Ce qui sort vers l'extérieur (API, MQTT, notifications) est explicitement gouverné.
 
 ---
 
-## Intégrations forkées dont Arsenal dépend
+## Comment c'est gouverné
 
-Quelques intégrations sont chargées depuis des forks personnels plutôt que depuis leur version amont, parce qu'Arsenal a besoin de correctifs que l'amont n'a pas publiés. Chaque fork indique la branche réellement servie et suit son amont ; les correctifs sont proposés à l'amont chaque fois que celui-ci peut les prendre.
-
-- Climatisation — [`ha_airstage`](https://github.com/antoinevalentinHA/ha_airstage) · amont [`danielkaldheim/ha_airstage`](https://github.com/danielkaldheim/ha_airstage)
-- Stockage batterie — [`hassio-bluetti-bt`](https://github.com/antoinevalentinHA/hassio-bluetti-bt) et sa bibliothèque [`bluetti-bt-lib`](https://github.com/antoinevalentinHA/bluetti-bt-lib) · amont [`Patrick762/hassio-bluetti-bt`](https://github.com/Patrick762/hassio-bluetti-bt) et [`Patrick762/bluetti-bt-lib`](https://github.com/Patrick762/bluetti-bt-lib)
-- Comptage électrique — [`ha-linky`](https://github.com/antoinevalentinHA/ha-linky) · amont [`bokub/ha-linky`](https://github.com/bokub/ha-linky)
-- Qualité de l'air — [`atmofrance`](https://github.com/antoinevalentinHA/atmofrance) · amont [`sebcaps/atmofrance`](https://github.com/sebcaps/atmofrance)
-- Firmware du pont d'arrosage — [`rainbird-esp32-elegoo`](https://github.com/antoinevalentinHA/rainbird-esp32-elegoo), dérivé de [`rainbird-esp32`](https://github.com/antoinevalentinHA/rainbird-esp32)
-
-[`audi_connect_ha`](https://github.com/antoinevalentinHA/audi_connect_ha) relève d'un autre cas : c'est un fork de contribution, destiné à porter des correctifs vers [`audiconnect/audi_connect_ha`](https://github.com/audiconnect/audi_connect_ha). Arsenal tourne sur la version officielle — ce n'est donc pas une dépendance.
-
----
-
-## Pourquoi c'est gouverné
-
+[![Arsenal Contracts](https://github.com/antoinevalentinHA/arsenal/actions/workflows/contracts_all.yml/badge.svg)](https://github.com/antoinevalentinHA/arsenal/actions/workflows/contracts_all.yml)
+[![Arsenal Banc HA](https://github.com/antoinevalentinHA/arsenal/actions/workflows/banc_ha.yml/badge.svg)](https://github.com/antoinevalentinHA/arsenal/actions/workflows/banc_ha.yml)
 [![Arsenal Validation](https://github.com/antoinevalentinHA/arsenal/actions/workflows/validation.yml/badge.svg)](https://github.com/antoinevalentinHA/arsenal/actions/workflows/validation.yml)
 [![Arsenal Doctrine](https://github.com/antoinevalentinHA/arsenal/actions/workflows/doctrine.yml/badge.svg)](https://github.com/antoinevalentinHA/arsenal/actions/workflows/doctrine.yml)
 [![Arsenal Docs](https://github.com/antoinevalentinHA/arsenal/actions/workflows/docs.yml/badge.svg)](https://github.com/antoinevalentinHA/arsenal/actions/workflows/docs.yml)
 
-Home Assistant est puissant, et c'est précisément ce qui le rend facile à laisser dériver : automatisations qui en déclenchent d'autres, logique éparpillée entre UI, scripts et helpers, entités dont plus personne ne sait si elles servent. La dette s'accumule, invisible, jusqu'à la rupture. Arsenal répond à une seule question : **comment construire une installation HA qui reste maintenable, observable et cohérente sur plusieurs années ?**
+La chaîne visée est la même partout : **contrat → implémentation → vérification CI → audit → clôture.** Tous les domaines ne l'ont pas encore parcourue en entier.
 
-La réponse tient dans une chaîne, la même pour chaque domaine : **contrat → implémentation → vérification CI → audit → clôture.**
-
-Les contrats ne sont pas des commentaires : ce sont des documents de référence confrontés au code. Une quinzaine de domaines sont contractualisés sur plusieurs centaines de fichiers de contrat, adossés à une bibliothèque de doctrines (nommage, séparation décision/action, gestion du temps, causalité métier). Et cette discipline est **exécutée par la machine** : une intégration continue confronte les implémentations à leurs contrats, domaine par domaine.
+Les contrats ne sont pas des commentaires : ce sont des documents de référence confrontés au code, adossés à une bibliothèque de doctrines (nommage, séparation décision/action, gestion du temps, causalité métier). Une partie de cette discipline est **exécutée par la machine**. Une partie seulement : le [registre de couverture](00_documentation_arsenal/audits/REGISTRE_COUVERTURE_VERIFICATION.md) dit ce qui est vérifié, et ce qui ne l'est pas.
 
 La CI est une borne, pas un oracle : **CI rouge = interdit. CI verte = admissible à jugement humain.**
 
-### La preuve sur un domaine : le chauffage
+« Interdit » n'a pas toujours la même force :
 
-L'argument le plus solide n'est pas une promesse d'architecture : c'est une chaîne qu'on peut suivre sur des fichiers réels.
+| Nature | Exemples | En cas d'écart |
+|---|---|---|
+| Contrôle bloquant | checkers de contrat, banc d'essai, contrôles de la documentation | le workflow échoue |
+| Contrôle informatif | analyseurs du chauffage, style YAML | l'écart est affiché, le workflow reste vert |
+| Doctrine seule | contrat avant YAML, qualité des preuves invoquées | seul un humain peut le voir |
 
-Le **contrat** ([`contrats/chauffage/`](00_documentation_arsenal/contrats/chauffage/README.md)) dit ce que le domaine doit faire ; la décision est centralisée dans un script souverain qui ne produit que des états *lisibles*. À chaque `push`, le workflow [`arsenal-ci-chauffage.yml`](.github/workflows/arsenal-ci-chauffage.yml) confronte l'implémentation au contrat : un self-test garde les analyseurs (on ne juge pas avec un juge défectueux), puis des étages *lint*, *décision* (`R-COV-1` / `R-MIRROR-1`) et *exécution* (`R-CALL-1`) rendent le verdict, contre un registre d'entités souverain — le domaine étant dans une transition documentée *warn-only → bloquant* (`ARSENAL_CI_ENFORCE`). Et l'audit est tracé jusqu'à sa [clôture](00_documentation_arsenal/audits/05_clotures/chauffage/validation_L1_observabilite_auto_ajustement_courbe.md), où chaque constat est résorbé ou explicitement assumé.
+Rien, côté GitHub, n'empêche techniquement une fusion en CI rouge : c'est une règle, pas un verrou.
 
-Le héros de cette section n'est pas le chauffage : c'est la chaîne **contrat → CI → audit → clôture**. Le chauffage la rend simplement vérifiable — par vous, dans les fichiers liés.
+### Premier exemple : le chauffage
 
-![Pont chaudière (boiler bridge) — combustion, transactions acquittées et supervision](00_documentation_arsenal/ui/captures/systeme-boiler-bridge.png)<br>
-*Boilerack, écrivain souverain de la chaudière Viessmann : chaque commande physique est transactionnelle — acquittement, garde et supervision. On ne suppose jamais qu'une commande a été exécutée.*
+Le [contrat](00_documentation_arsenal/contrats/chauffage/README.md) dit ce que le domaine doit faire ; un [script unique](10_scripts/chauffage/decision_centrale.yaml) décide. Quand un fichier concerné change, une [série d'analyseurs](.github/workflows/arsenal-ci-chauffage.yml) confronte l'implémentation à certaines règles du contrat.
+
+L'**audit** voit ce que la CI ne voit pas. En juin 2026, il a relevé que l'ajustement automatique de la courbe de chauffe calculait bien si les conditions étaient représentatives… mais ne lisait jamais le résultat avant d'agir. Une trace réelle l'a confirmé : le 16 juin, un réglage avait été appliqué en conditions non représentatives. Depuis, l'automatisation s'abstient dans ce cas. La [clôture](00_documentation_arsenal/audits/05_clotures/chauffage/cloture_verrou_representativite_courbe.md) consigne l'écart, la correction et sa preuve, rejouée hors de la maison ; elle dit aussi ce qui reste ouvert, la qualité du signal mesuré.
+
+### Second exemple : l'aération, de M0 à M6
+
+Le chauffage illustre une décision : quel régime, maintenant ? L'aération illustre l'autre difficulté de la domotique, **le temps**. On ouvre une fenêtre, on la referme, on la rouvre, Home Assistant redémarre au milieu.
+
+Tant que la fenêtre est ouverte, c'est la décision centrale qui met le chauffage en réduit. Le pipeline gère l'après, en l'y maintenant un temps : ne pas relancer la chauffe dans l'air froid qui vient d'entrer, sans pour autant rester bloqué pour toujours. Plutôt qu'une poignée d'automatisations qui se croisent, des étapes nommées :
+
+```
+  repos
+    │  une aération est confirmée
+    ▼
+   M1  ouvre l'épisode, relève les températures de référence
+    │  fenêtres refermées, état stable
+    ▼
+   M2  pose le blocage du chauffage et fixe ses échéances
+    │
+    ▼
+  blocage actif ◄───────────────────────────────────────┐
+    ├─ analyse due ──► M3  maintient ou prolonge ───────┤
+    ├─ réouverture ──► M5  suspend les timers ──► M6 ───┘
+    │  échéance atteinte, fenêtres fermées
+    ▼
+   M4  lève le blocage ──► repos
+
+   M0  hors du flux : répare un état incohérent, une remédiation à la fois
+```
+
+À la refermeture, M6 réarme les timers sur les échéances existantes, sans les redéfinir, avec au moins le délai de stabilisation des capteurs. L'analyse mesure de combien les pièces ont refroidi : plus la baisse est forte, plus le blocage est prolongé.
+
+Ce qui rend ce pipeline lisible, ce sont ses invariants plus que son dessin :
+
+- **Une seule étape pose le blocage, une seule le lève.** M3 peut prolonger, jamais libérer. Seule exception, prévue au contrat : au redémarrage, un garde-fou coupe un blocage déjà périmé.
+- **L'échéance ne peut qu'être repoussée.** Un blocage peut être prolongé, jamais raccourci.
+- **Aucune attente en cours d'exécution.** Tout est événement, timer ou date enregistrée, pour qu'un redémarrage ne fasse pas perdre l'épisode. C'est une intention de conception, éprouvée en partie : sur un mois de [données réelles](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six redémarrages en plein épisode ont tous été suivis de sa clôture. La reprise d'un blocage déjà posé n'a pas encore de preuve dédiée.
+- **Aucun ordre au chauffage.** L'aération publie un fait — « blocage actif » — et la décision centrale en tient compte.
+
+Chaque étape a son checker : il lit le YAML sans l'exécuter, et ne contrôle que les règles qu'il encode. Le banc d'essai charge le pipeline, mais n'y déroule pas encore un épisode complet.
+
+À lire : le [contrat](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), le [schéma complet](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md), le [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
 
 ### La documentation aussi
 
-Le cycle d'audit n'est pas informel : rapports, contre-expertises, arbitrages, plans d'action, chantiers et clôtures sont des documents datés et traçables. Et la documentation est soumise au même régime : le corpus est tenu par ses propres gates, vérifiées en CI à chaque modification — tout rapport doit être indexé (aucun orphelin), et les pages d'orientation suivent une convention unique et opposable. La référence de vérité ne peut pas dériver en silence de ce qu'elle décrit.
+Rapports, arbitrages, plans d'action, chantiers et clôtures sont des documents datés et traçables. La CI vérifie leur forme et leur indexation — aucun rapport orphelin, par exemple. La justesse d'un texte reste une affaire de relecture.
 
-C'est ce qui distingue Arsenal d'une configuration soignée : la rigueur n'y dépend pas de la discipline d'un humain un soir donné. Elle est **exécutée**.
+C'est ce qui distingue Arsenal d'une configuration soignée : la rigueur n'y repose pas sur la seule discipline d'un humain un soir donné.
+
+---
+
+## Ce qui est prouvé, et jusqu'où
+
+« Ça marche » peut vouloir dire quatre choses. Arsenal les distingue, parce qu'aucune ne remplace la suivante :
+
+| Étage | Ce qu'il établit | Ce qu'il n'établit pas |
+|---|---|---|
+| **Analyse statique** — des scripts lisent le dépôt | Les invariants effectivement contrôlés, et eux seuls, sont respectés dans les fichiers | Les règles qu'aucun checker ne contrôle : avoir un checker ne veut pas dire que tout le contrat est couvert. Ni le comportement : sauf certains gabarits évalués isolément, rien n'est exécuté |
+| **Exécution simulée** — le banc d'essai Home Assistant | Le YAML versionné réagit comme prévu, dans un vrai moteur, pour les scénarios écrits | Le matériel, le réseau, les intégrations, les écrans, les scénarios absents, ni ce qui est réellement déployé |
+| **Validation terrain** — l'observation de la maison | Ce qui s'est produit, avec la version chargée, dans les conditions du jour | Ce qui ne s'est pas encore produit. Et la trace s'efface : le Recorder garde 30 jours d'historique |
+| **Audit et clôture** — un jugement humain, écrit | L'écart, la décision, les preuves retenues et les réserves | Rien de plus que ses preuves : une clôture n'en crée aucune, et peut être rétractée |
+
+Ces 30 jours sont ceux de l'historique courant des états. Le NAS conserve autre chose, le patrimoine : les versions successives de la configuration et de la documentation, sans la base du Recorder. Un état plus ancien ne se retrouve que dans une sauvegarde complète de Home Assistant, s'il était enregistré et si une sauvegarde couvre la période.
+
+La dernière ligne du tableau n'est pas théorique. Un chantier sur la désinfection de l'eau chaude au retour de vacances a été clos, puis [rouvert](00_documentation_arsenal/audits/04_chantiers/ecs/chantier_desinfection_hebdo_et_retour.md) : la preuve terrain invoquée était impossible. La clôture suivait de 18 minutes la dernière modification, alors que cette désinfection ne se déclenche qu'après six jours d'absence.
+
+### Le banc d'essai Home Assistant
+
+Le [banc d'essai](tools/banc_ha/README.md) charge les automatisations, scripts, templates et helpers réels du dépôt dans un cœur Home Assistant à version fixée, puis rejoue des pannes, des redémarrages et des rechargements. L'horloge est pilotée : 72 heures passent en quelques secondes.
+
+- **Quand** : à chaque modification de YAML, en PR comme sur `main`. Un test qui échoue met le workflow au rouge.
+- **Quoi** : d'abord que tous se chargent — une automatisation invalide n'échoue pas bruyamment, elle ne part simplement jamais. Ensuite, des scénarios de panne et de reprise, sur une partie des domaines : 892 tests au 29 décembre 2026.
+- **Limite** : MQTT, panneau d'alarme et écrans n'y sont pas chargés ; les commandes au matériel sont enregistrées, jamais exécutées. Un test vert est une preuve simulée, pas une validation terrain.
+
+### Fusionné n'est pas déployé
+
+Quatre états restent distincts : fusionné sur `main`, présent sur la machine, chargé dans Home Assistant, validé en conditions réelles. Un badge vert ne parle que du dépôt, jamais de la maison.
+
+---
+
+## Dashboards & observabilité
+
+Les dashboards vivent dans [`18_lovelace/dashboards/`](18_lovelace/dashboards/), organisés par domaine. Le motif récurrent est un triplet par domaine — visible par exemple sur le chauffage ([`principal.yaml`](18_lovelace/dashboards/chauffage/principal.yaml) · [`diagnostic.yaml`](18_lovelace/dashboards/chauffage/diagnostic.yaml) · [`reglages.yaml`](18_lovelace/dashboards/chauffage/reglages.yaml)) :
+
+- **principal** — l'état du domaine, pour vivre avec ;
+- **diagnostic** — la chaîne interne, pour comprendre ;
+- **réglages** — les paramètres exposés, pour ajuster sans toucher au YAML.
+
+Aucune logique métier dans les dashboards : les cartes affichent des états, elles ne les calculent pas. Observer n'interdit pas de commander. Une carte d'action transmet une demande humaine explicite, avec confirmation ; elle ne porte aucune condition métier. Pour un domaine gouverné, la demande arrive au backend, qui l'admet ou la refuse, puis la fait exécuter. L'UI est alors un guichet, pas un décideur. Une simple lampe, elle, peut être commandée directement.
+
+Côté historisation, le [`recorder.yaml`](recorder.yaml) fonctionne en **allowlist** : rien n'est enregistré par défaut. Chaque entité y est inscrite par choix, le plus souvent avec sa justification (rôle, utilité, cardinalité, fréquence).
+
+### Aperçu de l'interface
+
+Quelques vues réelles, prises en juillet 2026 ; plusieurs écrans ont évolué depuis. Elles sont **denses par conception**.
+
+<details>
+<summary>Voir les captures</summary>
+
+![VMC — autorité en régime automatique](00_documentation_arsenal/ui/captures/vmc-autorite-auto.png)<br>
+*VMC — régime automatique : Arsenal tient l'autorité et affiche non seulement son verdict (« Non requise ») mais les conditions qui le motivent — humidité des salles de bain, CO₂ du séjour. L'écart d'humidité avec l'extérieur est affiché pour information ; la pollution extérieure, elle, peut suspendre la haute vitesse.*
+
+![VMC — reprise en main manuelle](00_documentation_arsenal/ui/captures/vmc-autorite-manuel.png)<br>
+*VMC — reprise en main : l'autorité est rendue à l'utilisateur ; le domaine se commande directement (Basse / Haute) et la carte nomme la décision exécutoire. Même carte, deux titulaires.*
+
+![Chauffage — reprise en main manuelle](00_documentation_arsenal/ui/captures/chauffage-autorite.png)<br>
+*Chauffage — reprise en main : même modèle d'autorité, contrôles propres au domaine (Confort / Réduit) ; ici « Réduit commandé ».*
+
+![Palmarès météo — top 10 persistant des records climatiques](00_documentation_arsenal/ui/captures/meteo-palmares.png)<br>
+*Palmarès météo : pas la météo du jour mais la mémoire climatique de la maison — un top 10 persistant (chaleur, froid, nuits chaudes, pluie), classé et daté côté backend, restitué en lecture seule. Les dates FR `DD/MM/YYYY` sont dérivées côté backend ; la carte n'applique aucun formatage. Le sélecteur est un pur contexte d'interface — il ne pilote rien.*
+
+![Vue Climatisation — principal : état, décision et verdict](00_documentation_arsenal/ui/captures/climatisation-principal.png)<br>
+*Climatisation — principal (régime automatique) : autorité tenue par Arsenal ; le backend décide et affiche son verdict (ici « à l'arrêt ») ; l'UI observe.*
+
+![Vue Eau chaude sanitaire — température et historique](00_documentation_arsenal/ui/captures/ecs-principal.png)<br>
+*Eau chaude sanitaire : température, historique et état du bouclage.*
+
+![Vue Système — observabilité de l'infrastructure](00_documentation_arsenal/ui/captures/systeme.png)<br>
+*Système : observabilité de l'infra — Raspberry Pi, systèmes critiques, connectivité, intégrations. Capture non mise en scène : l'audit y signale 5 anomalies et deux liens dégradés. C'est précisément ce qu'on attend d'une vue dont le métier est de voir — une page d'observabilité qui n'a jamais rien détecté ne prouve rien.*
+
+![Pont chaudière de juillet 2026 — combustion, transactions et supervision](00_documentation_arsenal/ui/captures/systeme-boiler-bridge.png)<br>
+*Pont chaudière, juillet 2026 : une vue de l'ancien pont, remplacé en septembre par Boilerack. La section « Transactions » n'existe plus à l'écran ; l'acquittement, lui, reste la règle ([`contrats/boiler/`](00_documentation_arsenal/contrats/boiler/README.md)).*
+
+![Menu de navigation Arsenal — accès aux domaines et aux outils système](00_documentation_arsenal/ui/captures/navigation.png)<br>
+*Un point d'entrée unique vers les domaines et les outils système. L'aspirateur y a été ajouté depuis.*
+
+</details>
+
+---
+
+## Ce que vous pouvez emporter
+
+Plusieurs patterns se picorent indépendamment du reste :
+
+- **Séparation décision / action bornée** — une autorité décisionnelle unique par domaine produit des états lisibles ; des exécutants bornés les appliquent. Doctrine dans [`architecture/index.md`](00_documentation_arsenal/architecture/index.md), démonstration dans [`contrats/chauffage/`](00_documentation_arsenal/contrats/chauffage/README.md).
+- **Commandes physiques fiabilisées par ACK transactionnel** — une commande n'est jamais supposée exécutée ; mécanisme détaillé dans [`contrats/boiler/`](00_documentation_arsenal/contrats/boiler/README.md) et [`contrats/switchbot_transactionnel.md`](00_documentation_arsenal/contrats/switchbot_transactionnel.md).
+- **Machine d'état explicite** plutôt qu'un enchevêtrement d'automatisations : [`contrats/aeration_blocage_chauffage/`](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md) et son [schéma](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md).
+- **Banc d'essai de configuration** — charger son vrai YAML dans un vrai moteur Home Assistant et y rejouer des pannes : [`tools/banc_ha/`](tools/banc_ha/README.md).
+- **Triplet de dashboards principal / diagnostic / réglages** par domaine : [`18_lovelace/dashboards/chauffage/`](18_lovelace/dashboards/chauffage/).
+- **Palmarès persistant restitué en lecture seule** — un pipeline backend clôture chaque journée civile et la classe dans un top 10 ; les cartes Lovelace se contentent de lire. Le *pattern* est réutilisable, le YAML ne l'est pas.
+- **Recorder en allowlist**, entité par entité : [`recorder.yaml`](recorder.yaml).
+
+Certains patterns ont même été extraits en dépôts autonomes : voir [l'écosystème logiciel](#lécosystème-logiciel).
+
+---
+
+## L'écosystème logiciel
+
+Arsenal ne vit pas seul. Le principe est constant : **Arsenal décide ; les satellites transportent, mesurent ou exécutent.** Tous n'ont pas le même rôle.
+
+**Dépendances effectives** — elles tournent réellement ; sans elles, un domaine perd des données ou des commandes. Les forks portent des correctifs que l'amont n'a pas publiés ; ils lui sont proposés chaque fois qu'il peut les prendre.
+
+| Rôle | Ce qui tourne | Origine |
+|---|---|---|
+| Climatisation | fork [`ha_airstage`](https://github.com/antoinevalentinHA/ha_airstage) | [`danielkaldheim/ha_airstage`](https://github.com/danielkaldheim/ha_airstage) |
+| Batterie tampon | fork [`hassio-bluetti-bt`](https://github.com/antoinevalentinHA/hassio-bluetti-bt), avec la bibliothèque amont publiée sur PyPI | [`Patrick762/hassio-bluetti-bt`](https://github.com/Patrick762/hassio-bluetti-bt) · [`Patrick762/bluetti-bt-lib`](https://github.com/Patrick762/bluetti-bt-lib) |
+| Qualité de l'air | fork [`atmofrance`](https://github.com/antoinevalentinHA/atmofrance) | [`sebcaps/atmofrance`](https://github.com/sebcaps/atmofrance) |
+| Comptage électrique | fork [`ha-linky`](https://github.com/antoinevalentinHA/ha-linky), un add-on à côté de Home Assistant | [`bokub/ha-linky`](https://github.com/bokub/ha-linky) |
+| Voiture | version officielle, sans fork | [`audiconnect/audi_connect_ha`](https://github.com/audiconnect/audi_connect_ha) |
+
+**Ponts matériels** — ils parlent aux appareils et ne décident rien.
+
+- [`boilerack`](https://github.com/antoinevalentinHA/boilerack) — chaudière Viessmann, sur Raspberry Pi, avec acquittement de chaque commande. L'ancien pont, `boiler-bridge` (dépôt privé), n'écrit plus rien ; sa surveillance externe reste en service.
+- [`rainbird-esp32-elegoo`](https://github.com/antoinevalentinHA/rainbird-esp32-elegoo) — firmware ESP32 vers le contrôleur Rain Bird, dérivé de [`rainbird-esp32`](https://github.com/antoinevalentinHA/rainbird-esp32), lui-même issu de [`maillme/rainbird-esp32`](https://github.com/maillme/rainbird-esp32).
+- Quatre passerelles Bluetooth ESP32, dont la configuration ESPHome vit [dans ce dépôt](esphome/).
+
+**Infrastructure** — une chaîne sur NAS extrait la configuration des sauvegardes de Home Assistant, en historise les versions et les compare. Son dépôt est privé ; son contrat et sa documentation sont ici : [`outils_externes/`](00_documentation_arsenal/outils_externes/README.md).
+
+**Forks de contribution** — ils servent à proposer des correctifs en amont ; Arsenal ne les exécute pas : [`bluetti-bt-lib`](https://github.com/antoinevalentinHA/bluetti-bt-lib) et [`audi_connect_ha`](https://github.com/antoinevalentinHA/audi_connect_ha).
+
+**Extractions réutilisables** — des patterns sortis d'Arsenal, utilisables sans rien en connaître :
+
+- [`ha-self-parametrized-template-sensors`](https://github.com/antoinevalentinHA/ha-self-parametrized-template-sensors) — template sensors auto-paramétrés par `this.entity_id` : écrire la logique une fois, la réutiliser sur de nombreuses entités sans duplication.
+- [`ha-state-archive`](https://github.com/antoinevalentinHA/ha-state-archive) — pipeline d'archivage, d'audit et de versionnement d'états Home Assistant, côté infrastructure.
+- [`ha-archive-search`](https://github.com/antoinevalentinHA/ha-archive-search) — moteur de recherche sur les versions archivées, côté infrastructure.
+
+Ce sont des extractions ponctuelles : Arsenal reste un système, pas une bibliothèque.
+
+La référence sur les composants gouvernés et leurs frontières est [`ecosysteme_depots_satellites.md`](00_documentation_arsenal/architecture/ecosysteme_depots_satellites.md).
 
 ---
 
@@ -238,13 +342,13 @@ L'IA accélère l'exécution. Les contrats, la CI et le cycle d'audit existent p
 
 ## Ce qu'Arsenal n'est pas
 
-**Pas une installation à copier.** Les entités, IPs, topics MQTT, devices et choix métier sont spécifiques à une maison précise. Ce qui est réutilisable, ce sont les patterns, les invariants et la méthode. Les couches mesure et observabilité se transposent à bas coût — instanciées par lieu via un suffixe d'identifiant — mais les domaines décisionnels sont câblés à la topologie thermique, aux équipements et au plan de cette maison. Les porter sur une autre maison est une réécriture bornée, pas une copie : ce qui voyage, c'est la méthode et les invariants, à étudier et redériver.
+**Pas une installation à copier.** Les entités, IPs, topics MQTT, devices et choix métier sont spécifiques à une maison précise. Ce qui est réutilisable, ce sont les patterns, les invariants et la méthode. Les couches mesure et observabilité se transposent à bas coût — instanciées par lieu via un suffixe d'identifiant — mais les domaines décisionnels sont câblés à la topologie thermique, aux équipements et au plan de cette maison. Les porter sur une autre maison est une réécriture bornée, pas une copie.
 
 **Pas une vitrine.** Arsenal n'est pas optimisé pour le screenshot. Il est optimisé pour rester maintenable et gouvernable des années après sa construction.
 
 **Pas une documentation Home Assistant.** La doc officielle reste la référence pour les intégrations et Lovelace. Arsenal porte sur l'architecture du système : séparation décision/exécution, contractualisation, robustesse runtime et gouvernance.
 
-**Pas un système uniformément abouti.** Des domaines sont clôturés, d'autres en cours de cycle, certains non audités — et c'est écrit noir sur blanc dans la carte des domaines et le registre des chantiers.
+**Pas un système uniformément abouti.** Des chantiers sont clos, d'autres en cours, certains domaines n'ont jamais été audités — et c'est écrit noir sur blanc dans la carte des domaines et le registre des chantiers.
 
 ---
 
