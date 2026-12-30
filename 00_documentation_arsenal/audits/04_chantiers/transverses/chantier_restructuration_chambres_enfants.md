@@ -2,13 +2,13 @@
 
 | Champ | Valeur |
 |---|---|
-| **Chantier** | Restructuration des pièces enfants suite au déménagement : la chambre d'Arnaud devient la **Chambre Enfants** (partagée), la chambre de Matthieu devient une **Salle de Jeux**, la Chambre Parents est inchangée. Passage de **3 chambres → 2 chambres + 1 salle de jeux** dans toute la logique. Dé-identification des prénoms enfants obtenue **en sous-produit**. |
+| **Chantier** | Restructuration des pièces enfants suite au déménagement : la chambre de l'enfant A devient la **Chambre Enfants** (partagée), celle de l'enfant B devient une **Salle de Jeux**, la Chambre Parents est inchangée. Passage de **3 chambres → 2 chambres + 1 salle de jeux** dans toute la logique. Dé-identification des prénoms enfants obtenue **en sous-produit**. |
 | **Domaine** | TRANSVERSE (Météo/température intérieure ↔ Chauffage/vannes thermostatiques ↔ Sommeil/réveils ↔ Volets ↔ Aération ↔ UI Lovelace ↔ Doctrine de nommage ↔ Publication/confidentialité). |
-| **Statut** | **ACTIF — L0 à L8 livrés ; L6 (migration instance) soldé le 2026-07-20 ; L9 en première passe. Reste L6c (résorption au 2026-07-21) puis L10 (clôture).** Lot 8 : contrôle **S7** (prénoms enfants `arnaud`/`matthieu`) dans `audit_publication_git.py` (script v1.5.0) + contrat `securite_publication_git.md` v1.4 — `CRITICAL` en runtime (anti-retour), `WARNING` en doc active, hors historique gelé. **Runtime déjà propre ⇒ scan `PASS`.** Reste **L6** (migration des entités physiques côté instance — voir §Suivi L6) et L9/L10.** Lots 0–4 acquis + L5a (présence → `presence_enfants` unique) + L5b (sommeil : `babyphone`, `reveils_nocturnes`, `reveils_heures` uniques ; 6 automations → 3, IDs arnaud conservés / matthieu retirés ; cartes sommeil ; contrat `reveils.md` v1.1). **Dé-identification runtime TERMINÉE** : plus **aucun** prénom d'enfant dans le runtime ni les contrats actifs (seul l'historique Git subsiste → S7 `--history` / L8). **⚠️ Migration instance (L6) au déploiement** (z2m + registre + recorder). |
+| **Statut** | **ACTIF — L0 à L8 livrés ; L6 (migration instance) soldé le 2026-07-20 ; L9 en première passe. Reste L6c (résorption au 2026-07-21) puis L10 (clôture).** Lot 8 : contrôle **S7** (prénoms des enfants) dans `audit_publication_git.py` (script v1.5.0) + contrat `securite_publication_git.md` v1.4 — `CRITICAL` en runtime (anti-retour), `WARNING` en doc active, hors historique gelé. **Runtime déjà propre ⇒ scan `PASS`.** Reste **L6** (migration des entités physiques côté instance — voir §Suivi L6) et L9/L10.** Lots 0–4 acquis + L5a (présence → `presence_enfants` unique) + L5b (sommeil : `babyphone`, `reveils_nocturnes`, `reveils_heures` uniques ; 6 automations → 3, IDs enfant_a conservés / enfant_b retirés ; cartes sommeil ; contrat `reveils.md` v1.1). **Dé-identification runtime TERMINÉE** : plus **aucun** prénom d'enfant dans le runtime ni les contrats actifs (seul l'historique Git subsiste → S7 `--history` / L8). **⚠️ Migration instance (L6) au déploiement** (z2m + registre + recorder). |
 | **Priorité** | **P2** (proposée) — voir §Priorité. |
 | **Ouvert le** | 2026-07-19. |
-| **Preuve de départ** | Besoin propriétaire (déménagement physique **à venir** : enfants regroupés dans l'ex-chambre Arnaud ; ex-chambre Matthieu → salle de jeux) + **inventaire d'impact en lecture seule** consigné §3. Aucun rapport d'audit préalable mergé — l'inventaire est la preuve de départ. |
-| **Prochain jalon** | **L9 — validation terrain (première passe faite, 2026-07-20).** **L6 soldé** : toutes les sources physiques (Netatmo/HomeKit + Zigbee) sont alignées, le dernier résidu (`prise_chambre_enfants_2`) ayant été renommé le 2026-07-20 à 17:10 ; **0 entité `unavailable`** sur l'instance. **L6b vérifié** (les 6 capteurs dérivés sont alimentés ; erreurs `temperature_source` réduites à 221 ms au démarrage). Restent : **L6c** (20 filtres de période encore `unknown`, résorption attendue le **2026-07-21 au matin**) puis **L10** (clôture). Scénarios non observables sans action **restants** : ~~reboot de remédiation Netatmo~~ **✅ observé naturellement le 2026-09-18 (L4, ci-dessous)**, babyphone (**groupe volets étage ✅ validé terrain le 2026-07-24**). **Constat L4 du 2026-10-12** (`recorder_20261012.db`, analyse `arsenal-runtime/analyses/c42_c45_c50_c47_c32_c19_c25_preuves_l4_20261012`) : le 2026-09-18 à 03:03:11, les capteurs de la station passent `unavailable` ; 100 ms plus tard, l'automation lance sans utilisateur `script.reboot_netatmo` sur `switch.prise_chambre_enfants` (Innr, IEEE `0xa4c138c2e05f38ce` — pas la SONOFF `0xa4c138110c58ffff` de la lampe, arrivée le 2026-09-29) ; coupure, rallumage à 03:03:19, notification « Netatmo – Redémarrage » ; mesures revenues à 03:03:53, valeurs normales à 03:05:39. Effet de bord relevé : fausse alerte « Batterie faible » à 03:06:02 sur `sensor.netatmo_homekit_chambre_parents_batterie` (0 % transitoire au redémarrage). **Babyphone** : 12 franchissements nocturnes du seuil de bruit, babyphone inactif à chaque fois ; scénario non exercé, acte opérateur. |
+| **Preuve de départ** | Besoin propriétaire (déménagement physique **à venir** : enfants regroupés dans l'ex-chambre de l'enfant A ; ex-chambre de l'enfant B → salle de jeux) + **inventaire d'impact en lecture seule** consigné §3. Aucun rapport d'audit préalable mergé — l'inventaire est la preuve de départ. |
+| **Prochain jalon** | **L9 — validation terrain (première passe faite, 2026-07-20).** **L6 soldé** : toutes les sources physiques (Netatmo/HomeKit + Zigbee) sont alignées, le dernier résidu (`prise_chambre_enfants_2`) ayant été renommé le 2026-07-20 à 17:10 ; **0 entité `unavailable`** sur l'instance. **L6b vérifié** (les 6 capteurs dérivés sont alimentés ; erreurs `temperature_source` réduites à 221 ms au démarrage). Restent : **L6c** (20 filtres de période encore `unknown`, résorption attendue le **2026-07-21 au matin**) puis **L10** (clôture). Scénarios non observables sans action **restants** : ~~reboot de remédiation Netatmo~~ **✅ observé naturellement le 2026-09-18 (L4, ci-dessous)**, babyphone (**groupe volets étage ✅ validé terrain le 2026-07-24**). **Constat L4 du 2026-10-12** (`recorder_20261012.db`, analyse `arsenal-runtime/analyses/c42_c45_c50_c47_c32_c19_c25_preuves_l4_20261012`) : le 2026-09-18 à 03:03:11, les capteurs de la station passent `unavailable` ; 100 ms plus tard, l'automation lance sans utilisateur `script.reboot_netatmo` sur `switch.prise_chambre_enfants` (Innr, distinguée par son adresse matérielle — pas la SONOFF de la lampe, arrivée le 2026-09-29) ; coupure, rallumage à 03:03:19, notification « Netatmo – Redémarrage » ; mesures revenues à 03:03:53, valeurs normales à 03:05:39. Effet de bord relevé : fausse alerte « Batterie faible » à 03:06:02 sur `sensor.netatmo_homekit_chambre_parents_batterie` (0 % transitoire au redémarrage). **Babyphone** : 12 franchissements nocturnes du seuil de bruit, babyphone inactif à chaque fois ; scénario non exercé, acte opérateur. |
 
 > **⚠️ Portée de l'ouverture.** L'ouverture de C32 **consigne les décisions propriétaire déjà rendues**
 > (A1–A3, §Décisions) et l'**inventaire d'impact** (§3). Elle **ne crée aucun contrat, aucun runtime,
@@ -16,6 +16,12 @@
 > `sed` : une partie des occurrences relève d'un changement de logique (agrégats, besoin de chauffe,
 > suivi sommeil) et non d'un renommage. Le présent dossier est **descriptif** ; les changements
 > normatifs et runtime relèvent des lots suivants, sous barrière (§Barrières).
+
+> **Lecture (2026-12-30).** Les deux enfants sont désignés par `enfant_a` et `enfant_b`, y compris dans
+> les anciens identifiants, chemins et libellés cités. Ce sont des conventions de lecture : elles n'ont
+> jamais existé au runtime et ne modifient pas le canon (`enfants`, collectif). Quelques valeurs de
+> contexte ont été retirées ou rendues relatives ; l'ordre, les comptages, les constats et les décisions
+> sont inchangés (décision du propriétaire, [C33](chantier_desidentification_surface_exposee.md) §12).
 
 ---
 
@@ -33,8 +39,8 @@ priorité définitive relève de l'arbitrage propriétaire.
 
 Restructurer, de la **doctrine** au **runtime**, la représentation des pièces enfants après déménagement :
 
-- **Chambre Arnaud → Chambre Enfants** (pièce conservée, désormais partagée par les deux enfants) ;
-- **Chambre Matthieu → Salle de Jeux** (pièce qui **change de fonction** : elle sort de la logique
+- **Chambre Enfant A → Chambre Enfants** (pièce conservée, désormais partagée par les deux enfants) ;
+- **Chambre Enfant B → Salle de Jeux** (pièce qui **change de fonction** : elle sort de la logique
   « chambre / sommeil ») ;
 - **Chambre Parents** inchangée ;
 - **logique « chambres » : 3 → 2** (Enfants, Parents), la Salle de Jeux étant traitée **à part**.
@@ -73,9 +79,9 @@ Trois couches sont à gouverner, à ne pas confondre :
   de Jeux**. Le script n'aurait pas dû être **vidé** mais **adapté** — le regroupement des volets de
   l'étage reste pertinent, seul son nom était devenu faux. Renommé en conséquence :
   `commandes_groupees/chambres.yaml` → `etage.yaml`, `ouvrir/fermer_volets_enfants` →
-  `ouvrir/fermer_volets_etage`. **Périmètre physique** : l'installation compte 4 volets automatisés, tous
-  côté jardin — Séjour gauche et droit au RDC, Chambre Enfants et Salle de Jeux à l'étage ; « étage »
-  désigne donc exactement ces deux volets.
+  `ouvrir/fermer_volets_etage`. **Périmètre physique** : l'installation compte 4 volets
+  automatisés, deux au séjour (RDC) et deux à l'étage, Chambre Enfants et Salle de Jeux ; « étage »
+  désigne donc exactement ces deux derniers.
 
   **Motif.** L'application de la clause en L4a a produit une **régression** : ces scripts ne servent pas
   qu'au dashboard, ils sont la **seule brique appelée par `ouvrir/fermer_tous_les_volets`** pour l'étage.
@@ -89,7 +95,7 @@ Trois couches sont à gouverner, à ne pas confondre :
   besoin de chauffe, hors de la garde anti-gel COOL et hors du verdict collectif des vannes.
 
 - **A3 — Renommage `entity_id` avec migration d'historique (CAT-A/B).** Les `entity_id` sont renommés
-  proprement (`…_chambre_arnaud → …_chambre_enfants` ; `…_chambre_matthieu → …_salle_de_jeux`) **et**
+  proprement (`…_chambre_enfant_a → …_chambre_enfants` ; `…_chambre_enfant_b → …_salle_de_jeux`) **et**
   l'historique (recorder / statistics / LTS) est **migré** côté instance pour préserver les séries des
   pièces. Motif : cohérence avec C27/C28/C29 qui viennent de durcir précisément ces agrégats chambres —
   l'historique long a de la valeur.
@@ -98,7 +104,7 @@ Trois couches sont à gouverner, à ne pas confondre :
 
 ## 3. État réel synthétique — inventaire d'impact (lecture seule)
 
-~1272 occurrences de `arnaud`/`matthieu` sur ~235 fichiers. Le nom d'entité canonique
+~1272 occurrences des deux prénoms sur ~235 fichiers. Le nom d'entité canonique
 `…_chambre_<prénom>` sert **à la fois** d'index de **pièce** (température, CO₂, volet…) **et** d'index
 d'**enfant** (réveils, babyphone, présence) : cette **double fonction** rend le renommage non mécanique.
 `17_zones/` **n'est pas concerné** (zones GPS `maison_securite`/`approche_securite`) — la notion de
@@ -106,9 +112,9 @@ d'**enfant** (réveils, babyphone, présence) : cette **double fonction** rend l
 
 | Cat. | Nature | Emplacements représentatifs | Traitement |
 |---|---|---|---|
-| **A** | Entités **de pièce** Arnaud → Enfants | `01_customize/meteo/*`, `01_customize/{batteries,connectivite/*}`, `13_sensor_platforms/statistics/**`, `12_template_sensors/couleurs/meteo/*`, `12_template_sensors/meteo/mesures/**`, volet/contact de pièce | Renommage `entity_id`+libellé (**L3**) + migration historique (**L6**) |
-| **B** | Entités **de pièce** Matthieu → Salle de Jeux | mêmes patterns, brin `matthieu` | Renommage (**L3**) **+ sortie des agrégats/logique** (**L4**, cf. A2) |
-| **C** | Entités **par enfant** | `11_automations/reveils/{babyphone,compteurs,reset}/{arnaud,matthieu}.yaml`, `03_input_numbers/reveils/compteurs.yaml`, `04_input_texts/reveils/recap.yaml`, `05_input_booleans/{babyphone/*,presence/enfants.yaml}`, `12_template_sensors/presence/enfants.yaml`, `12_template_sensors/couleurs/meteo/bruit_chambres.yaml`, `11_automations/meteo/reboot_station/{arnaud,matthieu}.yaml` | **Fusion pièce** (**L5**, cf. A1). Les entités lisent `sensor.bruit_chambre_<prénom>` (**pièce**) |
+| **A** | Entités **de pièce** Enfant A → Enfants | `01_customize/meteo/*`, `01_customize/{batteries,connectivite/*}`, `13_sensor_platforms/statistics/**`, `12_template_sensors/couleurs/meteo/*`, `12_template_sensors/meteo/mesures/**`, volet/contact de pièce | Renommage `entity_id`+libellé (**L3**) + migration historique (**L6**) |
+| **B** | Entités **de pièce** Enfant B → Salle de Jeux | mêmes patterns, brin `enfant_b` | Renommage (**L3**) **+ sortie des agrégats/logique** (**L4**, cf. A2) |
+| **C** | Entités **par enfant** | `11_automations/reveils/{babyphone,compteurs,reset}/{enfant_a,enfant_b}.yaml`, `03_input_numbers/reveils/compteurs.yaml`, `04_input_texts/reveils/recap.yaml`, `05_input_booleans/{babyphone/*,presence/enfants.yaml}`, `12_template_sensors/presence/enfants.yaml`, `12_template_sensors/couleurs/meteo/bruit_chambres.yaml`, `11_automations/meteo/reboot_station/{enfant_a,enfant_b}.yaml` | **Fusion pièce** (**L5**, cf. A1). Les entités lisent `sensor.bruit_chambre_<prénom>` (**pièce**) |
 | **D** | Agrégats **énumérant/comptant les 3 chambres** | `12_template_sensors/meteo/mesures/temperature/chambres/{min,max}/**` (**besoin de chauffe**), `humidex/chambre_max.yaml`, `humidite_relative/max_chambres.yaml`, `chauffage/vannes_thermostatiques/{plateaux_stricts,affichage_plateau,stabilite_globale}.yaml`, `11_automations/chauffage/update_plateaux_thermostatiques.yaml`, `03_input_numbers/chauffage/plateau_temperature.yaml`, `06_input_selects/chauffage/piece_analyse_vanne.yaml`, `10_scripts/volets/commandes_groupees/chambres.yaml`, `12_template_sensors/statistiques/{filtres,seuils_dynamiques/**}`, `12_template_sensors/aeration/*` | **Logique** 3→2 + Salle de Jeux exclue (**L2** contrat, **L4** runtime) |
 | **E** | Documentation / changelog / audits | `00_documentation_arsenal/**` (~240 occ.) | Contrats **actifs** mis à jour (**L7**) ; **changelog/audits historiques gelés** |
 | **F** | Doctrine & canon des pièces | `00_documentation_arsenal/architecture/03_doctrines/nommage_entites.md`, `18_lovelace/includes/section_headers/*` (`chambre_enfants.yaml` + `salle_de_jeux.yaml`), `02_groups/integrations/{homekit,netatmo}.yaml` (câblage capteur↔pièce), `02_groups/{batteries,connectivite/*}` | Doctrine + headers **L1 (fait)** ; `02_groups` câblage → **L3** (couplé aux `entity_id`) |
@@ -163,7 +169,7 @@ contrôle CI S7 (confidentialité prénoms) **non bloquant**.
 - **Renommage à l'aveugle.** CAT-C/D ne sont **pas** mécaniques ; un `sed` global casserait la logique
   (double fonction pièce/enfant).
 - **Divergence registre ↔ index ↔ source.** Co-commit obligatoire ; la source prime.
-- **Perte de la surveillance nocturne** de l'ex-chambre Matthieu : **assumée** par A1 (pièce devenue
+- **Perte de la surveillance nocturne** de l'ex-chambre de l'enfant B : **assumée** par A1 (pièce devenue
   salle de jeux, sans occupant nocturne).
 
 ---
@@ -188,10 +194,10 @@ contrôle CI S7 (confidentialité prénoms) **non bloquant**.
 | **L0** | Ouverture documentaire (ce dossier + registre + index) + consignation A1–A3 | descriptif | — |
 | **L1** | Canon des pièces : `nommage_entites.md` (zones), section headers (réutiliser `chambre_enfants`, créer `salle_de_jeux`) | normatif / définition | L0 |
 | **L2** | Amendement du **périmètre thermique « chambres »** (3→2, Salle de Jeux exclue, A2) : `bornes_thermiques_chambres_etage.md` + `restitution_chambres_etage.md` + `temperature_interieure/README.md` + `tendance_temperature.md`. Contrats chauffage (plateaux) / aération / réveils **voyagent avec leur runtime** (L3/L4/L5) — cf. §Suivi L2 | normatif | L1 |
-| **L3** | Renommage des entités **de pièce** CAT-A/B (`entity_id`+libellé+chemins) : Arnaud→Enfants, Matthieu→Salle de Jeux (customize, statistics, couleurs, mesures, volets/contacts) **+ `02_groups` câblage capteur↔pièce** (couplé au renommage des `entity_id`) | runtime | L2 |
+| **L3** | Renommage des entités **de pièce** CAT-A/B (`entity_id`+libellé+chemins) : Enfant A→Enfants, Enfant B→Salle de Jeux (customize, statistics, couleurs, mesures, volets/contacts) **+ `02_groups` câblage capteur↔pièce** (couplé au renommage des `entity_id`) | runtime | L2 |
 | **L4a** | Retrait Salle de Jeux des agrégats **sommeil/besoin** (temp min/max chambres, humidex/humidité max, garde anti-gel COOL, groupe volets « chambres ») — **fait**. Reste dans les agrégats multi-pièces (ouvertures, aération, capteurs, statistiques) — elle a capteurs/fenêtres | runtime | L2, L3 |
 | **L4b** | Vannes/plateaux : arbitrage vanne de chauffage Salle de Jeux, puis alignement plateaux (`plateaux_stricts`, `stabilite_globale`, `affichage_plateau`, contrat `vannes_thermostatiques_plateaux`) | runtime | L4a |
-| **L5a** | Fusion **présence** : `presence_arnaud`+`presence_matthieu` → `presence_enfants` unique ; babysitting + `binary_sensor.presence_enfants` recâblés — **fait** | runtime + helpers | L3 |
+| **L5a** | Fusion **présence** : `presence_enfant_a`+`presence_enfant_b` → `presence_enfants` unique ; babysitting + `binary_sensor.presence_enfants` recâblés — **fait** | runtime + helpers | L3 |
 | **L5b** | Fusion **sommeil** : `babyphone`, `reveils_nocturnes`, `reveils_heures` uniques ; 6 automations → 3 (IDs conservés) ; cartes sommeil ; contrat `reveils.md` v1.1 — **fait** | runtime + helpers | L3 |
 | **L6** | Migration d'historique HA (recorder / statistics / LTS) selon A3 | opérationnel (instance) | L3 |
 | **L6b** | **Correctif d'amorçage** des capteurs dérivés (humidex / point de rosée / humidité absolue) : dérivation de repli `this.entity_id` dans les 3 ancres, pour l'amorçage à froid d'une entité **neuve** (`unique_id` renommé en L3) — défaut révélé par L6 | runtime | L3 |
@@ -219,7 +225,7 @@ contrôle CI S7 (confidentialité prénoms) **non bloquant**.
   Parents` ; headers ; groups capteur↔pièce).
 - **Contrat C27 amendé** (périmètre 2 chambres, `INV-BTE-*` réalignés) + contrats chauffage/réveils
   impactés à jour.
-- **Aucune occurrence `arnaud`/`matthieu`** dans les `entity_id`, libellés, chemins et contrats
+- **Aucune occurrence des deux prénoms** dans les `entity_id`, libellés, chemins et contrats
   **actifs** (hors historique `changelog/`/`audits/` et hors historique Git).
 - **Salle de Jeux** hors des 5 agrégats chambres et du besoin de chauffe ; **vanne/consigne propre**.
 - **Suivi sommeil** fusionné au niveau « Chambre Enfants » ; Salle de Jeux hors surveillance nocturne.
@@ -244,13 +250,13 @@ L1 (canon des pièces).**
 
 Le **vocabulaire canonique** des zones est aligné sur la cible, **avant** tout renommage runtime :
 
-- **Doctrine `nommage_entites.md`** : liste des zones et exemples migrés `Chambre Arnaud → Chambre
-  Enfants` / `Chambre Matthieu → Salle de Jeux` (`Chambre Parents` inchangée). Aucun checker n'enchaîne
+- **Doctrine `nommage_entites.md`** : liste des zones et exemples migrés `Chambre Enfant A → Chambre
+  Enfants` / `Chambre Enfant B → Salle de Jeux` (`Chambre Parents` inchangée). Aucun checker n'enchaîne
   cette doctrine à des entités runtime — le canon peut donc précéder le renommage sans faux positif CI.
 - **Section headers** : header `salle_de_jeux.yaml` créé (`🧸 Salle de jeux`) ; header
   `chambre_enfants.yaml` **déjà présent** (`🛏️ Chambre enfants`, référencé par
   `dashboards/ouvertures/principal.yaml` — migration réellement amorcée côté ouvertures). Les headers
-  `chambre_arnaud`/`chambre_matthieu` **subsistent** (encore référencés par des dashboards) ; leur
+  `chambre_enfant_a`/`chambre_enfant_b` **subsistent** (encore référencés par des dashboards) ; leur
   retrait relève de **L3/L4**.
 
 **Raffinement de périmètre** : le câblage capteur↔pièce de `02_groups` (listes d'`entity_id`) est
@@ -272,7 +278,7 @@ Contrats amendés :
 - `restitution_chambres_etage.md`, `temperature_interieure/README.md`, `meteo/tendance_temperature.md` :
   mentions « trois chambres » → « deux chambres » alignées.
 
-**`entity_id` conservés en forme historique** dans les contrats (`…_chambre_arnaud` = future Chambre
+**`entity_id` conservés en forme historique** dans les contrats (`…_chambre_enfant_a` = future Chambre
 Enfants) : le **renommage** est porté par L3, l'**alignement runtime** (retrait de la Salle de Jeux des
 agrégats) par L4. Vérifié : **aucun checker ne fige l'énumération** de `temperature_min_chambres`
 (`check_ui_runtime_colors` contrôle la consommation et l'anti-cross-entity, pas le compte de façades) —
@@ -285,7 +291,7 @@ répartissent en trois familles ; seule (a) relève de L2) :
 - **(b) Références d'`entity_id` par pièce** → **L3** (renommage, avec le runtime) : `homekit_diagnostic.md`,
   `volets_pluie.md`, `aeration_blocage_chauffage/**` (deltat, snapshots, interfaces), `chauffage/15_capteurs/**`,
   `chauffage/46_aeration_observation_thermique.md`, `meteo/axe_temperature.md`, `meteo/extrema_jour_courant.md`.
-- **(c) Par enfant** → **L5** (fusion) : `reveils.md`, `notifications.md` (`👶 Matthieu`).
+- **(c) Par enfant** → **L5** (fusion) : `reveils.md`, `notifications.md` (`👶 Enfant B`).
 - **Vannes / plateaux** (`chauffage/vannes_thermostatiques_plateaux.md`) → **L4** : la Salle de Jeux sort
   des plateaux mais **garde sa vanne/consigne propre** (A2) ; changement co-localisé avec le runtime vannes.
 
@@ -307,27 +313,27 @@ du contrat sûr côté CI. **Aucun runtime/checker touché.** `docs_lint` + chec
 **Aucun `entity_id` renommé, aucun runtime/template/checker touché.** `docs_lint` + checkers docs verts.
 **C32 actif ; prochain jalon L3 (renommage des entités de pièce).**
 
-### Lot 3a — renommage Chambre Enfants (`chambre_arnaud → chambre_enfants`) (terminé, 2026-07-19)
+### Lot 3a — renommage Chambre Enfants (`chambre_enfant_a → chambre_enfants`) (terminé, 2026-07-19)
 
-Renommage **behavior-preserving** de la pièce ex-Arnaud en **Chambre Enfants** (~167 fichiers). La
+Renommage **behavior-preserving** de la pièce ex-Enfant A en **Chambre Enfants** (~167 fichiers). La
 distinction pièce/enfant (double fonction du prénom) est le cœur du lot :
 
-- **Renommé (pièce)** : tout `chambre_arnaud` (sous-chaîne non ambiguë) → `chambre_enfants` (température,
+- **Renommé (pièce)** : tout `chambre_enfant_a` (sous-chaîne non ambiguë) → `chambre_enfants` (température,
   humidité, CO₂, humidex, bruit, contact, volet, prise, plateau, deltat, ref_temp, stats/filtres/seuils,
   couleurs, façades multi-capteurs, recorder, groups, dashboards) ; devices à radical nu de la pièce
-  (`netatmo_arnaud`, `ouvrir/fermer_volet_arnaud`, `fenetres_ouvertes_arnaud`, `graph_bruit_arnaud`) ;
-  libellés nus « Arnaud » des devices de pièce ; **checkers aération** (`check_aeration_m1/m2/m3`) ;
+  (`netatmo_enfant_a`, `ouvrir/fermer_volet_enfant_a`, `fenetres_ouvertes_enfant_a`, `graph_bruit_enfant_a`) ;
+  libellés nus « Enfant A » des devices de pièce ; **checkers aération** (`check_aeration_m1/m2/m3`) ;
   contrats à réf. d'entité (`homekit_diagnostic`, `volets_pluie`, aération socle, capteurs chauffage,
   `vannes_thermostatiques_plateaux`, `axe/extrema_temperature`) ; exemple Zigbee2MQTT ; doc archi.
-- **Intact (per-child → L5)** : `reveils_nocturnes_arnaud`, `reveils_arnaud_heures`, `babyphone_arnaud`,
-  `presence_arnaud`, cartes/automations `reveils`/`sommeil`, `contrats/reveils.md`. Leurs **références** au
-  capteur de pièce (`bruit_chambre_arnaud`) ont été **repointées** vers `bruit_chambre_enfants` (aucune
+- **Intact (per-child → L5)** : `reveils_nocturnes_enfant_a`, `reveils_enfant_a_heures`, `babyphone_enfant_a`,
+  `presence_enfant_a`, cartes/automations `reveils`/`sommeil`, `contrats/reveils.md`. Leurs **références** au
+  capteur de pièce (`bruit_chambre_enfant_a`) ont été **repointées** vers `bruit_chambre_enfants` (aucune
   référence pendante), **sans** fusionner la logique enfant.
 
-Fichiers renommés / supprimés : `git mv reboot_station/arnaud.yaml → enfants.yaml`,
-`statistics/.../vannes.../chambre_arnaud.yaml → chambre_enfants.yaml`,
-`cartes/meteo/graph_bruit_arnaud.yaml → graph_bruit_enfants.yaml` ;
-`git rm section_headers/chambre_arnaud.yaml` (doublon — `chambre_enfants.yaml` créé en L1).
+Fichiers renommés / supprimés : `git mv reboot_station/enfant_a.yaml → enfants.yaml`,
+`statistics/.../vannes.../chambre_enfant_a.yaml → chambre_enfants.yaml`,
+`cartes/meteo/graph_bruit_enfant_a.yaml → graph_bruit_enfants.yaml` ;
+`git rm section_headers/chambre_enfant_a.yaml` (doublon — `chambre_enfants.yaml` créé en L1).
 
 Validation : **~80 checkers de contrats + docs verts (0 échec)**, includes Lovelace/config résolus, YAML
 parsé, section headers conformes. Bandeaux d'amendement L2/L2b des contrats bornes/intensite recalés
@@ -335,40 +341,40 @@ parsé, section headers conformes. Bandeaux d'amendement L2/L2b des contrats bor
 
 **⚠️ Dépendance opérationnelle (L6) — le merge du repo NE SUFFIT PAS.** Les `entity_id` Zigbee (prise,
 contact, `meteo_zigbee`) dérivent des `friendly_name` **Zigbee2MQTT** ; l'historique est indexé par
-`entity_id`. Au déploiement, **en lockstep** : (1) renommer les `friendly_name` z2m `*_chambre_arnaud →
+`entity_id`. Au déploiement, **en lockstep** : (1) renommer les `friendly_name` z2m `*_chambre_enfant_a →
 *_chambre_enfants` sur l'instance ; (2) renommer les entités dans le **registre HA** ; (3) migrer
 recorder/statistics/LTS (`states_meta`/`statistics_meta`) pour préserver l'historique (A3). Sans cela, les
 entités renommées seront `unavailable` après reload.
 
-**Aucune modification de comportement.** Per-child et Salle de Jeux (`matthieu`) inchangés. **C32 actif ;
-prochain jalon L3b (`chambre_matthieu → salle_de_jeux`).**
+**Aucune modification de comportement.** Per-child et Salle de Jeux (`enfant_b`) inchangés. **C32 actif ;
+prochain jalon L3b (`chambre_enfant_b → salle_de_jeux`).**
 
-### Lot 3b — renommage Salle de Jeux (`chambre_matthieu → salle_de_jeux`) (terminé, 2026-07-19)
+### Lot 3b — renommage Salle de Jeux (`chambre_enfant_b → salle_de_jeux`) (terminé, 2026-07-19)
 
-Renommage **behavior-preserving** de la pièce ex-Matthieu en **Salle de Jeux** (~166 fichiers), méthode
+Renommage **behavior-preserving** de la pièce ex-Enfant B en **Salle de Jeux** (~166 fichiers), méthode
 symétrique à L3a avec une **asymétrie** : l'entité **perd le préfixe « chambre »** (ce n'est plus une
-chambre) — `chambre_matthieu → salle_de_jeux` (et « chambre matthieu » → « salle de jeux » dans les
+chambre) — `chambre_enfant_b → salle_de_jeux` (et « chambre enfant_b » → « salle de jeux » dans les
 libellés), pas `chambre_salle_de_jeux`.
 
-- **Renommé (pièce)** : tout `chambre_matthieu` → `salle_de_jeux` (mêmes familles qu'en L3a) ; devices à
-  radical nu (`netatmo_matthieu`, `ouvrir/fermer_volet_matthieu`, `fenetres_ouvertes_matthieu`,
-  `graph_bruit_matthieu`) ; libellés « Matthieu » des devices de pièce ; checkers aération ; contrats à
+- **Renommé (pièce)** : tout `chambre_enfant_b` → `salle_de_jeux` (mêmes familles qu'en L3a) ; devices à
+  radical nu (`netatmo_enfant_b`, `ouvrir/fermer_volet_enfant_b`, `fenetres_ouvertes_enfant_b`,
+  `graph_bruit_enfant_b`) ; libellés « Enfant B » des devices de pièce ; checkers aération ; contrats à
   réf. d'entité ; exemple z2m ; doc archi. Vannes/plateaux : entité `plateau_salle_de_jeux` /
   `plateau_thermostatique_salle_de_jeux` (contrat `vannes_thermostatiques_plateaux.md` §3 recalé — la
   notation `{}` ne pouvait pas porter le préfixe mixte).
-- **Intact (per-child → L5)** : `reveils_nocturnes_matthieu`, `reveils_matthieu_heures`,
-  `babyphone_matthieu`, `presence_matthieu`, cartes/automations `reveils`/`sommeil`, `👶 Matthieu` de
+- **Intact (per-child → L5)** : `reveils_nocturnes_enfant_b`, `reveils_enfant_b_heures`,
+  `babyphone_enfant_b`, `presence_enfant_b`, cartes/automations `reveils`/`sommeil`, `👶 Enfant B` de
   `notifications.md`. Leurs références au capteur de pièce ont été repointées (`bruit_salle_de_jeux`),
   sans fusionner la logique enfant.
 
-Fichiers : `git mv reboot_station/matthieu.yaml → salle_de_jeux.yaml`,
-`statistics/.../vannes.../chambre_matthieu.yaml → salle_de_jeux.yaml`,
-`cartes/meteo/graph_bruit_matthieu.yaml → graph_bruit_salle_de_jeux.yaml` ;
-`git rm section_headers/chambre_matthieu.yaml` (doublon — `salle_de_jeux.yaml` créé en L1).
+Fichiers : `git mv reboot_station/enfant_b.yaml → salle_de_jeux.yaml`,
+`statistics/.../vannes.../chambre_enfant_b.yaml → salle_de_jeux.yaml`,
+`cartes/meteo/graph_bruit_enfant_b.yaml → graph_bruit_salle_de_jeux.yaml` ;
+`git rm section_headers/chambre_enfant_b.yaml` (doublon — `salle_de_jeux.yaml` créé en L1).
 
-Recalages contrats : bandeaux L2/L2b (bornes/intensite) — mentions historiques « ex-Chambre Matthieu »
+Recalages contrats : bandeaux L2/L2b (bornes/intensite) — mentions historiques « ex-Chambre Enfant B »
 restaurées (écrasées par le renommage) ; **INV-BTE-1** nettoyé (résidu L3a `chambre_enfants →
-chambre_enfants` corrigé en `ex-chambre_arnaud`).
+chambre_enfants` corrigé en `ex-chambre_enfant_a`).
 
 Validation : **~80 checkers de contrats + docs verts (0 échec)**, includes Lovelace/config résolus, YAML
 parsé. **Les deux pièces sont désormais renommées** (Chambre Enfants + Salle de Jeux). **C32 actif ;
@@ -432,7 +438,7 @@ Validation : **~80 checkers + docs verts (0 échec)**, YAML parsé.
 ### Lot 5a — fusion de la présence enfants (terminé, 2026-07-19)
 
 Application de A1 (volet présence) : **arbitrage propriétaire** → **une seule présence**. Les deux
-`input_boolean.presence_arnaud` / `presence_matthieu` sont remplacés par **`input_boolean.presence_enfants`**
+`input_boolean.presence_enfant_a` / `presence_enfant_b` sont remplacés par **`input_boolean.presence_enfants`**
 (unique) :
 
 - `12_template_sensors/presence/enfants.yaml` (`binary_sensor.presence_enfants`) : l'état passe de l'OR
@@ -441,7 +447,7 @@ Application de A1 (volet présence) : **arbitrage propriétaire** → **une seul
 - Mode **babysitting** (5 automations : activation + 4 désactivations) recâblé sur le booléen unique
   (déclencheur et remises à OFF).
 
-**Premiers prénoms per-child dé-identifiés.** Aucun `presence_arnaud/matthieu` résiduel. Validation :
+**Premiers prénoms per-child dé-identifiés.** Aucun `presence_enfant_a/enfant_b` résiduel. Validation :
 **~80 checkers + docs verts (0 échec)** (dont `check_presence`, `check_babysitting`, `check_input_booleans`,
 `check_automation_ids`). **C32 actif ; prochain jalon L5b (fusion sommeil : babyphone + réveils).**
 
@@ -450,23 +456,23 @@ Application de A1 (volet présence) : **arbitrage propriétaire** → **une seul
 Application de A1 (volet sommeil) : le suivi passe de **deux jeux par enfant à un jeu unique** « Chambre
 Enfants » (un seul capteur de bruit → distinguer les enfants est physiquement impossible).
 
-- **Helpers fusionnés** : `babyphone_arnaud`/`_matthieu` → **`input_boolean.babyphone`** ;
-  `reveils_nocturnes_arnaud`/`_matthieu` → **`input_number.reveils_nocturnes`** ;
-  `reveils_arnaud_heures`/`_matthieu_heures` → **`input_text.reveils_heures`**.
+- **Helpers fusionnés** : `babyphone_enfant_a`/`_enfant_b` → **`input_boolean.babyphone`** ;
+  `reveils_nocturnes_enfant_a`/`_enfant_b` → **`input_number.reveils_nocturnes`** ;
+  `reveils_enfant_a_heures`/`_enfant_b_heures` → **`input_text.reveils_heures`**.
 - **Automations 6 → 3** (babyphone, compteur, reset), lisant `sensor.bruit_chambre_enfants` : les **IDs
-  arnaud sont conservés** (`…005`/`…001`/`…003`), les **matthieu retirés** (`…006`/`…002`/`…004`) —
+  enfant_a sont conservés** (`…005`/`…001`/`…003`), les **enfant_b retirés** (`…006`/`…002`/`…004`) —
   conforme `check_automation_ids` (AID-005 unicité, aucune réutilisation). Notif babyphone → titre
   `👶 Enfants`.
 - **Lovelace** : cartes sommeil (compteur + détail heures) fusionnées ; `cartes/sommeil/reveils.yaml`
-  (ex-`reveils_arnaud`), `reveils_matthieu` supprimée, include unique.
+  (ex-`reveils_enfant_a`), `reveils_enfant_b` supprimée, include unique.
 - **Customize** : `input_boolean.babyphone` → « Babyphone » (tout court, ratifié).
 - **Contrats** : `reveils.md` **v1.0 → v1.1** (domaine réécrit « jeu unique Chambre Enfants », entités et
-  invariants alignés) ; `notifications.md` (exemple `👶 Matthieu` → `👶 Enfants`).
-- **`logbook.yaml`** : références d'automations babyphone alignées (`…_arnaud` → `…_enfants`, `…_matthieu`
+  invariants alignés) ; `notifications.md` (exemple `👶 Enfant B` → `👶 Enfants`).
+- **`logbook.yaml`** : références d'automations babyphone alignées (`…_enfant_a` → `…_enfants`, `…_enfant_b`
   retirée).
 
-**Dé-identification runtime TERMINÉE** : `grep -riE 'arnaud|matthieu'` sur le runtime + contrats actifs ne
-renvoie plus que les mentions **historiques « ex- »** (intentionnelles) des contrats bornes/intensite. Il
+**Dé-identification runtime TERMINÉE** : la recherche des deux prénoms (`grep -riE`) sur le runtime +
+contrats actifs ne renvoie plus que les mentions **historiques « ex- »** (intentionnelles) des contrats bornes/intensite. Il
 ne subsiste des prénoms que dans l'**historique Git** (S7 `--history` — L8 ; `git filter-repo` = arbitrage
 séparé). Validation : **~80 checkers + docs verts (0 échec)**, includes résolus, YAML parsé.
 
@@ -475,7 +481,7 @@ séparé). Validation : **~80 checkers + docs verts (0 échec)**, includes réso
 ### Lot 8 — contrôle CI S7 (verrou dé-identification) (terminé, 2026-07-19)
 
 Implémentation du contrôle **S7** annoncé en § 9 « prévu » du contrat de publication : détection des
-prénoms enfants `arnaud`/`matthieu` dans `scripts/security/audit_publication_git.py` (script v1.4.0 →
+prénoms des enfants dans `scripts/security/audit_publication_git.py` (script v1.4.0 →
 **v1.5.0**), contrat `securite_publication_git.md` **v1.3 → v1.4** (§ 5/S7 + journal + § 9 « implémenté »).
 
 - **Runtime** (YAML/code) → `CRITICAL` : verrou anti-retour (un prénom qui revient dans la config bloque).
@@ -491,19 +497,19 @@ directement au constat de départ (« le checker ne s'occupe pas du tout de ça 
 **Constat terrain (redémarrage HA avant migration)** : les pièces renommées (Chambre Enfants, Salle de
 Jeux) apparaissent **`Indisponible`** sur température/humidité/CO₂/pression. Cause : la config référence
 `…_chambre_enfants` / `…_salle_de_jeux`, mais les entités **physiques** (Netatmo via HomeKit, Zigbee via
-z2m) portent encore `…_chambre_arnaud` / `…_chambre_matthieu` côté instance. Les entités **définies par la
+z2m) portent encore `…_chambre_enfant_a` / `…_chambre_enfant_b` côté instance. Les entités **définies par la
 config** (templates, helpers, automations) ont pris les nouveaux noms ; seules les **sources physiques**
 restent à aligner.
 
 **Règle uniforme** (préserve l'historique via le renommage du registre HA) :
-`*_chambre_arnaud* → *_chambre_enfants*` · `*_chambre_matthieu* → *_salle_de_jeux*`.
+`*_chambre_enfant_a* → *_chambre_enfants*` · `*_chambre_enfant_b* → *_salle_de_jeux*`.
 
 - **Netatmo / HomeKit** — Paramètres → Entités → renommer l'`entity_id` (migre l'historique) :
-  `temperature_chambre_{arnaud,matthieu}_1`, `humidite_relative_…_1`, `co2_…`, `bruit_…`, `pression_…`,
+  `temperature_chambre_{enfant_a,enfant_b}_1`, `humidite_relative_…_1`, `co2_…`, `bruit_…`, `pression_…`,
   `air_quality_…`.
 - **Zigbee2MQTT** — renommer le `friendly_name` du device (source de l'`entity_id`) :
-  `prise_chambre_{arnaud}`(+`_2`), `contact_chambre_{arnaud,matthieu}_{1,2}`, `meteo_zigbee_chambre_…`,
-  `prise_chambre_matthieu`.
+  `prise_chambre_{enfant_a}`(+`_2`), `contact_chambre_{enfant_a,enfant_b}_{1,2}`, `meteo_zigbee_chambre_…`,
+  `prise_chambre_enfant_b`.
 
 Après renommage + reload, les consolidations retrouvent leurs sources. **Rien n'est perdu** : la config
 est saine (L0–L5 mergés, CI verte) ; il s'agit d'aligner les noms physiques. **L6 se clôt à la
@@ -530,7 +536,7 @@ consolidée, stabilisée, façades température **et** humidité = valeurs numé
 diagnostic), mais `sensor.humidex_*`, `sensor.point_de_rosee_*`, `sensor.humidite_absolue_*` des deux
 pièces restent **`unavailable` > 8 h**, avec attributs `*_source` = `None`.
 
-**Cause racine** : le renommage du `unique_id` en **L3** (`humidex_chambre_arnaud → humidex_chambre_enfants`,
+**Cause racine** : le renommage du `unique_id` en **L3** (`humidex_chambre_enfant_a → humidex_chambre_enfants`,
 etc.) a fait de ces capteurs des entités **neuves** pour HA (le `unique_id` **est** l'identité). Or ces
 trigger template sensors lisent leur source via `states(this.attributes.temperature_source)` ; sur une
 entité neuve, `this.attributes` est **vide** → `states(None)` → `state` rend `None` → HA **ne committe pas**
@@ -613,19 +619,18 @@ au vu du rayon d'impact fermé, mais à intégrer au cadrage de tout prochain ch
 | 2026-07-20 17:10 | **20** (10 par pièce) |
 | 2026-07-20 20:37 | **20** (10 par pièce) — `periode_meteo` = `jour` |
 
-Les 12 résorbés correspondent **exactement** à la période `jour`, atteinte à 13:55. Les 20 restants sont
+Les 12 résorbés correspondent **exactement** à la période `jour`, atteinte entre les deux relevés. Les 20 restants sont
 les périodes non encore atteintes — `crepuscule` (temp. / HR / hum. absolue et leurs `_moyenne`) — et
 `humidite_absolue` `aube` / `nuit`, en retard d'un cycle parce que sa source n'a été fiabilisée qu'en
 L6b, déployé après L3. Témoin `chambre_parents` : **0 KO / 156**. **Critère de clôture L6c inchangé :
 0 KO le 2026-07-21 au matin.**
 
 **Relevé complémentaire (2026-07-20, 20:37)** — comptage **inchangé à 20**, avec
-`sensor.periode_meteo` = `jour` (élévation 9,67°, azimut 289,5°) : la période `crepuscule` n'était
-**pas encore atteinte**. La stagnation depuis 17:10 est donc **conforme à la prévision**, et non un
-blocage. Éphémérides du soir, qui établissent que le critère reste tenable : coucher **21:41**,
-`crepuscule` (élévation 5° → -6°) ≈ **21:08 → 22:17**, `nuit` ≈ **22:17 → 06:00**, `aube`
-**06:00 → 06:36**. Les trois périodes manquantes sont toutes traversées avant le matin du
-2026-07-21. **Aucun correctif, critère de clôture L6c inchangé.**
+`sensor.periode_meteo` = `jour` (soleil encore au-dessus du seuil de 5°) : la période `crepuscule`
+n'était **pas encore atteinte**. La stagnation depuis 17:10 est donc **conforme à la prévision**, et non
+un blocage. Les éphémérides du soir établissent que le critère reste tenable : `crepuscule`
+(élévation 5° → -6°), `nuit` puis `aube` sont toutes traversées avant le matin du 2026-07-21.
+**Aucun correctif, critère de clôture L6c inchangé.**
 
 **Relevé de clôture (2026-07-21, 14:29:50, `periode_meteo = jour`) — critère SATISFAIT, L6c SOLDÉ :**
 
@@ -640,8 +645,8 @@ Vérification élargie au même relevé : **0 KO sur l'intégralité des capteur
 
 Trajectoire complète : **32** KO (20/07 09:42) → **20** (20/07 17:10) → **20** (20/07 20:37,
 `crepuscule` non encore atteinte) → **0** (21/07 14:29). Les 20 derniers se sont résorbés au passage de
-`crepuscule` (≈ 21:08 → 22:17), `nuit` (≈ 22:17 → 06:00) et `aube` (06:00 → 06:36) dans la nuit du 20 au
-21, **exactement la séquence prévue au constat du 2026-07-20**.
+`crepuscule`, `nuit` et `aube` dans la nuit du 20 au 21, **exactement la séquence prévue au constat du
+2026-07-20**.
 
 **La prévision est vérifiée sur les deux volets** : le défaut était bien transitoire et auto-réparable, et
 la décision de ne pas corriger était bonne — aucun correctif n'a été appliqué, la résorption s'est faite
@@ -651,7 +656,7 @@ intégrer au cadrage de tout prochain chantier de nommage.
 
 ### Lot 9 — validation terrain (partiel, 2026-07-20)
 
-Audit fonctionnel post-migration en lecture seule (17:05–17:25). **Ne solde pas L9** : il en constitue la
+Audit fonctionnel post-migration en lecture seule. **Ne solde pas L9** : il en constitue la
 première passe. **Mise à jour 2026-07-24** : le **groupe volets étage est validé terrain** (cf. « Reste à
 établir » ci-dessous) ; restent **deux scénarios** non observables sans action — remédiation Netatmo,
 babyphone — avant de solder L9 puis prononcer L10.
@@ -664,9 +669,10 @@ babyphone — avant de solder L9 puis prononcer L10.
   humidex (28,1) ; `temperature_max_chambres` = 24,6 (Chambre Parents) et `humidex_max_chambres` = 27,2.
   Si elle entrait encore dans les agrégats, les maxima vaudraient 25,4 et 28,1. Elle **conserve** vanne et
   plateau individuels (`plateau_salle_de_jeux` = 24,1, alimenté) — elle n'est pas orpheline.
-- **Suivi sommeil fusionné opérant** : `reveils_compteur_enfants` déclenchée le 2026-07-20 à 03:59 sur
-  `sensor.bruit_chambre_enfants`, sans erreur de trace. Les 3 automatisations sont chargées et actives.
-- **Présence enfants fusionnée** : cascade complète observée à 16:56:31 jusqu'à
+- **Suivi sommeil fusionné opérant** : `reveils_compteur_enfants` déclenchée la première nuit après le
+  déploiement sur `sensor.bruit_chambre_enfants`, sans erreur de trace. Les 3 automatisations sont
+  chargées et actives.
+- **Présence enfants fusionnée** : cascade complète observée jusqu'à
   `presence_famille_securite` (détail en C33/L6).
 - **L6b vérifié** : les 6 capteurs dérivés des 2 pièces sont alimentés. La seule salve d'erreurs
   `temperature_source` du journal dure **221 ms au démarrage** (08:40:00.249 → .470) — le repli
