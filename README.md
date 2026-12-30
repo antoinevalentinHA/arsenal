@@ -16,7 +16,7 @@
 
 It is a complete system, observable file by file — and governed like software.
 
-Everything rests on two notions. A **contract** is a document stating what a domain (heating, alarm…) must do, and what it must never do. A **checker** is a script that verifies the YAML against it.
+Everything rests on two notions. A **contract** is a document stating what a domain (heating, alarm…) must do, and what it must never do. A **checker** is a script that verifies part of those rules in the files.
 
 *As of 29 December 2026: 35 domains, 301 contract files, 91 checkers, about 80,000 lines of YAML excluding blanks and comments ([what these numbers count](#by-the-numbers)).*
 
@@ -129,7 +129,7 @@ Nothing on GitHub technically prevents merging on red CI: it is a rule, not a lo
     ▼
   block active ◄────────────────────────────────────────┐
     ├─ analysis due ──► M3  keeps or extends ───────────┤
-    ├─ reopening ─────► M5  freezes deadlines ──► M6 ───┘
+    ├─ reopening ─────► M5  pauses the timers ──► M6 ───┘
     │  deadline reached, windows closed
     ▼
    M4  lifts the block ──► idle
@@ -137,14 +137,14 @@ Nothing on GitHub technically prevents merging on red CI: it is a rule, not a lo
    M0  outside the flow: repairs an inconsistent state, one remediation at a time
 ```
 
-M6 restarts the deadlines once windows are closed. The analysis measures how far the rooms have cooled: the bigger the drop, the longer the block is extended.
+Once windows are closed again, M6 rearms the timers on the existing deadlines without redefining them, allowing at least the sensor settling time. The analysis measures how far the rooms have cooled: the bigger the drop, the longer the block is extended.
 
 - **One step sets the block, one lifts it.** M3 may extend, never release. The one exception, provided for in the contract: after a restart, a guard clears a block that has already expired.
 - **Deadlines only move later.** A block can be extended, never shortened.
-- **Nothing waits mid-run.** Everything is an event, a timer or a stored date, so a restart does not lose the episode.
+- **Nothing waits mid-run.** Everything is an event, a timer or a stored date, so that a restart should not lose the episode. This is a design intent, only partly tested: over a month of [real data](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six restarts in the middle of an episode were all followed by its closure. Resuming a block already in place has no dedicated evidence yet.
 - **No order is sent to heating.** Airing publishes a fact — "block active" — and the central decision takes it into account.
 
-Each step has its own checker, which reads the YAML without running it. The test bench loads the pipeline but does not yet play a full episode through it. Read the [contract](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), the [full diagram](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md) and the [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
+Each step has its own checker: it reads the YAML without running it, and only checks the rules it encodes. The test bench loads the pipeline but does not yet play a full episode through it. Read the [contract](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), the [full diagram](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md) and the [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
 
 ---
 
@@ -154,12 +154,14 @@ Each step has its own checker, which reads the YAML without running it. The test
 
 | Stage | What it establishes | What it does not |
 |---|---|---|
-| **Static analysis** — scripts read the repository | The structures required by the contracts are present; forbidden forms are absent | That the behaviour is right: apart from some templates evaluated in isolation, nothing is run |
+| **Static analysis** — scripts read the repository | The invariants actually checked, and only those, hold in the files | Rules no checker covers: having a checker does not mean the whole contract is covered. Nor behaviour: apart from some templates evaluated in isolation, nothing is run |
 | **Simulated execution** — the Home Assistant test bench | The versioned YAML reacts as expected, in a real engine, for the scenarios written | Hardware, network, integrations, screens, missing scenarios, or what is actually deployed |
-| **Field validation** — observing the house | What happened, with the loaded version, in that day's conditions | What has not happened yet. And traces fade: the live history keeps 30 days |
+| **Field validation** — observing the house | What happened, with the loaded version, in that day's conditions | What has not happened yet. And traces fade: the Recorder keeps 30 days of history |
 | **Audit and closure** — a written human judgement | The gap, the decision, the evidence retained and the reservations | Nothing beyond its evidence: a closure creates none, and can be retracted |
 
-The last row is not theoretical. A work item on hot-water disinfection after a holiday was closed, then [reopened](00_documentation_arsenal/audits/04_chantiers/ecs/chantier_desinfection_hebdo_et_retour.md): the field evidence it relied on was impossible. It was closed 18 minutes after the last change, but this disinfection only triggers after six days away.
+Those 30 days are the live state history. The NAS keeps something else: successive versions of the configuration and documentation, without the Recorder database. An older state can only be found in a full Home Assistant backup, if it was recorded and if a backup covers the period.
+
+The last row of the table is not theoretical. A work item on hot-water disinfection after a holiday was closed, then [reopened](00_documentation_arsenal/audits/04_chantiers/ecs/chantier_desinfection_hebdo_et_retour.md): the field evidence it relied on was impossible. It was closed 18 minutes after the last change, but this disinfection only triggers after six days away.
 
 **The test bench.** The [test bench](tools/banc_ha/README.md) (*banc d'essai*, hence the "Banc HA" badge) loads the repository's real automations, scripts, templates and helpers into a pinned Home Assistant core, then replays outages, restarts and reloads on a controlled clock: 72 hours go by in seconds. It runs on every YAML change. It first checks that they all load, because an invalid automation does not fail loudly — it simply never runs. Then come outage and recovery scenarios, for part of the domains: 892 tests as of 29 December 2026. MQTT, the alarm panel and the dashboards are not loaded, and hardware commands are recorded, never executed: a green test is simulated evidence, not field validation.
 
@@ -187,7 +189,7 @@ One principle throughout: **Arsenal decides; satellites carry, measure or execut
 - [`rainbird-esp32-elegoo`](https://github.com/antoinevalentinHA/rainbird-esp32-elegoo) — ESP32 firmware to the Rain Bird controller, derived from [`rainbird-esp32`](https://github.com/antoinevalentinHA/rainbird-esp32), itself based on [`maillme/rainbird-esp32`](https://github.com/maillme/rainbird-esp32).
 - Four ESP32 Bluetooth gateways, whose ESPHome configuration lives [in this repository](esphome/).
 
-**Infrastructure** — a NAS pipeline extracts Home Assistant backups, keeps their history and compares versions. Its repository is private; its contract and documentation are here: [`outils_externes/`](00_documentation_arsenal/outils_externes/README.md).
+**Infrastructure** — a NAS pipeline extracts the configuration from Home Assistant backups, keeps its successive versions and compares them. Its repository is private; its contract and documentation are here: [`outils_externes/`](00_documentation_arsenal/outils_externes/README.md).
 
 **Contribution forks** — used to propose fixes upstream; Arsenal does not run them: [`bluetti-bt-lib`](https://github.com/antoinevalentinHA/bluetti-bt-lib) and [`audi_connect_ha`](https://github.com/antoinevalentinHA/audi_connect_ha).
 

@@ -11,7 +11,7 @@ Arsenal est une configuration Home Assistant **utilisée en production dans une 
 
 C'est un système complet, observable fichier par fichier — et gouverné comme un logiciel.
 
-Tout repose sur deux notions. Un **contrat** est un document qui dit ce qu'un domaine (chauffage, alarme…) doit faire, et ce qu'il ne doit jamais faire. Un **checker** est un script qui vérifie que le YAML le respecte.
+Tout repose sur deux notions. Un **contrat** est un document qui dit ce qu'un domaine (chauffage, alarme…) doit faire, et ce qu'il ne doit jamais faire. Un **checker** est un script qui vérifie, dans les fichiers, une partie de ces règles.
 
 *Au 29 décembre 2026 : 35 domaines, 301 fichiers de contrat, 91 checkers, environ 80 000 lignes de YAML hors vides et commentaires ([ce que ces nombres comptent](#ordres-de-grandeur)).*
 
@@ -141,7 +141,7 @@ Rien, côté GitHub, n'empêche techniquement une fusion en CI rouge : c'est une
 
 ### Premier exemple : le chauffage
 
-Le [contrat](00_documentation_arsenal/contrats/chauffage/README.md) dit ce que le domaine doit faire ; un [script unique](10_scripts/chauffage/decision_centrale.yaml) décide. Quand un fichier concerné change, une [série d'analyseurs](.github/workflows/arsenal-ci-chauffage.yml) confronte l'implémentation au contrat.
+Le [contrat](00_documentation_arsenal/contrats/chauffage/README.md) dit ce que le domaine doit faire ; un [script unique](10_scripts/chauffage/decision_centrale.yaml) décide. Quand un fichier concerné change, une [série d'analyseurs](.github/workflows/arsenal-ci-chauffage.yml) confronte l'implémentation à certaines règles du contrat.
 
 L'**audit** voit ce que la CI ne voit pas. En juin 2026, il a relevé que l'ajustement automatique de la courbe de chauffe calculait bien si les conditions étaient représentatives… mais ne lisait jamais le résultat avant d'agir. Une trace réelle l'a confirmé : le 16 juin, un réglage avait été appliqué en conditions non représentatives. Depuis, l'automatisation s'abstient dans ce cas. La [clôture](00_documentation_arsenal/audits/05_clotures/chauffage/cloture_verrou_representativite_courbe.md) consigne l'écart, la correction et sa preuve, rejouée hors de la maison ; elle dit aussi ce qui reste ouvert, la qualité du signal mesuré.
 
@@ -163,7 +163,7 @@ Tant que la fenêtre est ouverte, c'est la décision centrale qui met le chauffa
     ▼
   blocage actif ◄───────────────────────────────────────┐
     ├─ analyse due ──► M3  maintient ou prolonge ───────┤
-    ├─ réouverture ──► M5  gèle les échéances ──► M6 ───┘
+    ├─ réouverture ──► M5  suspend les timers ──► M6 ───┘
     │  échéance atteinte, fenêtres fermées
     ▼
    M4  lève le blocage ──► repos
@@ -171,16 +171,16 @@ Tant que la fenêtre est ouverte, c'est la décision centrale qui met le chauffa
    M0  hors du flux : répare un état incohérent, une remédiation à la fois
 ```
 
-M6 relance les échéances à la refermeture. L'analyse mesure de combien les pièces ont refroidi : plus la baisse est forte, plus le blocage est prolongé.
+À la refermeture, M6 réarme les timers sur les échéances existantes, sans les redéfinir, avec au moins le délai de stabilisation des capteurs. L'analyse mesure de combien les pièces ont refroidi : plus la baisse est forte, plus le blocage est prolongé.
 
 Ce qui rend ce pipeline lisible, ce sont ses invariants plus que son dessin :
 
 - **Une seule étape pose le blocage, une seule le lève.** M3 peut prolonger, jamais libérer. Seule exception, prévue au contrat : au redémarrage, un garde-fou coupe un blocage déjà périmé.
 - **L'échéance ne peut qu'être repoussée.** Un blocage peut être prolongé, jamais raccourci.
-- **Aucune attente en cours d'exécution.** Tout est événement, minuterie ou date enregistrée ; un redémarrage n'efface pas l'épisode.
+- **Aucune attente en cours d'exécution.** Tout est événement, timer ou date enregistrée, pour qu'un redémarrage ne fasse pas perdre l'épisode. C'est une intention de conception, éprouvée en partie : sur un mois de [données réelles](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six redémarrages en plein épisode ont tous été suivis de sa clôture. La reprise d'un blocage déjà posé n'a pas encore de preuve dédiée.
 - **Aucun ordre au chauffage.** L'aération publie un fait — « blocage actif » — et la décision centrale en tient compte.
 
-Chaque étape a son checker, qui lit le YAML sans l'exécuter. Le banc d'essai charge le pipeline, mais n'y déroule pas encore un épisode complet.
+Chaque étape a son checker : il lit le YAML sans l'exécuter, et ne contrôle que les règles qu'il encode. Le banc d'essai charge le pipeline, mais n'y déroule pas encore un épisode complet.
 
 À lire : le [contrat](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), le [schéma complet](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md), le [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
 
@@ -198,12 +198,14 @@ C'est ce qui distingue Arsenal d'une configuration soignée : la rigueur n'y rep
 
 | Étage | Ce qu'il établit | Ce qu'il n'établit pas |
 |---|---|---|
-| **Analyse statique** — des scripts lisent le dépôt | Les structures exigées par les contrats sont présentes, les formes interdites absentes | Que le comportement est le bon : sauf certains gabarits évalués isolément, rien n'est exécuté |
+| **Analyse statique** — des scripts lisent le dépôt | Les invariants effectivement contrôlés, et eux seuls, sont respectés dans les fichiers | Les règles qu'aucun checker ne contrôle : avoir un checker ne veut pas dire que tout le contrat est couvert. Ni le comportement : sauf certains gabarits évalués isolément, rien n'est exécuté |
 | **Exécution simulée** — le banc d'essai Home Assistant | Le YAML versionné réagit comme prévu, dans un vrai moteur, pour les scénarios écrits | Le matériel, le réseau, les intégrations, les écrans, les scénarios absents, ni ce qui est réellement déployé |
-| **Validation terrain** — l'observation de la maison | Ce qui s'est produit, avec la version chargée, dans les conditions du jour | Ce qui ne s'est pas encore produit. Et la trace s'efface : l'historique courant garde 30 jours |
+| **Validation terrain** — l'observation de la maison | Ce qui s'est produit, avec la version chargée, dans les conditions du jour | Ce qui ne s'est pas encore produit. Et la trace s'efface : le Recorder garde 30 jours d'historique |
 | **Audit et clôture** — un jugement humain, écrit | L'écart, la décision, les preuves retenues et les réserves | Rien de plus que ses preuves : une clôture n'en crée aucune, et peut être rétractée |
 
-La dernière ligne n'est pas théorique. Un chantier sur la désinfection de l'eau chaude au retour de vacances a été clos, puis [rouvert](00_documentation_arsenal/audits/04_chantiers/ecs/chantier_desinfection_hebdo_et_retour.md) : la preuve terrain invoquée était impossible. La clôture suivait de 18 minutes la dernière modification, alors que cette désinfection ne se déclenche qu'après six jours d'absence.
+Ces 30 jours sont ceux de l'historique courant des états. Le NAS conserve autre chose, le patrimoine : les versions successives de la configuration et de la documentation, sans la base du Recorder. Un état plus ancien ne se retrouve que dans une sauvegarde complète de Home Assistant, s'il était enregistré et si une sauvegarde couvre la période.
+
+La dernière ligne du tableau n'est pas théorique. Un chantier sur la désinfection de l'eau chaude au retour de vacances a été clos, puis [rouvert](00_documentation_arsenal/audits/04_chantiers/ecs/chantier_desinfection_hebdo_et_retour.md) : la preuve terrain invoquée était impossible. La clôture suivait de 18 minutes la dernière modification, alors que cette désinfection ne se déclenche qu'après six jours d'absence.
 
 ### Le banc d'essai Home Assistant
 
@@ -305,7 +307,7 @@ Arsenal ne vit pas seul. Le principe est constant : **Arsenal décide ; les sate
 - [`rainbird-esp32-elegoo`](https://github.com/antoinevalentinHA/rainbird-esp32-elegoo) — firmware ESP32 vers le contrôleur Rain Bird, dérivé de [`rainbird-esp32`](https://github.com/antoinevalentinHA/rainbird-esp32), lui-même issu de [`maillme/rainbird-esp32`](https://github.com/maillme/rainbird-esp32).
 - Quatre passerelles Bluetooth ESP32, dont la configuration ESPHome vit [dans ce dépôt](esphome/).
 
-**Infrastructure** — une chaîne sur NAS extrait les sauvegardes de Home Assistant, les historise et compare les versions. Son dépôt est privé ; son contrat et sa documentation sont ici : [`outils_externes/`](00_documentation_arsenal/outils_externes/README.md).
+**Infrastructure** — une chaîne sur NAS extrait la configuration des sauvegardes de Home Assistant, en historise les versions et les compare. Son dépôt est privé ; son contrat et sa documentation sont ici : [`outils_externes/`](00_documentation_arsenal/outils_externes/README.md).
 
 **Forks de contribution** — ils servent à proposer des correctifs en amont ; Arsenal ne les exécute pas : [`bluetti-bt-lib`](https://github.com/antoinevalentinHA/bluetti-bt-lib) et [`audi_connect_ha`](https://github.com/antoinevalentinHA/audi_connect_ha).
 
