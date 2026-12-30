@@ -29,7 +29,8 @@ Ils ne décident rien.
 
 ## input_boolean.aeration_pipeline_arme
 - Signifie : pipeline autorisé à exécuter M2/M3/M4
-- Écrit par : M1 (ON), M4 (OFF), mini-guard (OFF)
+- Écrit par : M1 (ON), M4 (OFF), M0 pipeline zombie (OFF),
+  mini-guard (OFF), sécurité démarrage (OFF)
 - Rôle : verrou structurel
 
 ## input_boolean.chauffage_blocage_aeration
@@ -47,10 +48,11 @@ Ils ne décident rien.
 ## input_boolean.aeration_suspension_active
 - Signifie : suspension active des échéances (M5→M6)
 - Rôle : verrou structurel anti-reprise pendant enveloppe ouverte
-- Écrit par : M5 (ON), M6 (OFF)
+- Écrit par : M5 (ON), M6 (OFF), M4 (OFF, clôture totale)
 - Lu par : pipeline (autorisation M6), guards, détecteur cohérence KO
 - Ne déclenche aucune action thermique
-- Ne doit jamais être manipulé en dehors de M5/M6
+- Ne doit jamais être manipulé en dehors de M4/M5/M6.
+  Conséquence : la [sécurité démarrage](06_securite_demarrage.md) ne le remet pas à OFF
 
 ## input_boolean.aeration_recover_requested
 - Signal de remédiation
@@ -69,13 +71,13 @@ Ils ne décident rien.
 ## input_datetime.chauffage_fin_blocage_aeration
 - Échéance théorique de fin blocage
 - Écrit par : M2, M3_prolonger
-- Neutralisé par : M4
+- Neutralisé par : M4, mini-guard, sécurité démarrage
 - Jamais raccourci (monotone)
 
 ## input_datetime.analyse_deltat_disponible
 - Trace disponibilité analyse
 - Écrit par : M2
-- Neutralisé par : M3_maintenir, M4
+- Neutralisé par : M3_maintenir, M4, mini-guard, sécurité démarrage
 
 ## input_datetime.aeration_reouverture_last
 - Trace réouverture pendant blocage
@@ -87,7 +89,8 @@ Ils ne décident rien.
 
 ## input_number.delai_stabilisation_capteurs
 - Paramètre utilisateur (minutes)
-- Lu par : M2, M3 (garde-fou délai)
+- Lu par : M2 (échéances), M6 (durées de reprise),
+  pipeline maître (garde-fou de M3) ; M5 aussi, pour un calcul sans effet
 - Jamais modifié par script
 
 ## input_number.aeration_m3_seuil_tiny

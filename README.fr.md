@@ -171,16 +171,16 @@ Tant que la fenêtre est ouverte, c'est la décision centrale qui met le chauffa
    M0  hors du flux : répare un état incohérent, une remédiation à la fois
 ```
 
-À la refermeture, M6 réarme les timers sur les échéances existantes, sans les redéfinir, avec au moins le délai de stabilisation des capteurs. L'analyse mesure de combien les pièces ont refroidi : plus la baisse est forte, plus le blocage est prolongé.
+À la refermeture, M6 relance l'analyse pour un délai de stabilisation complet : une mesure trop proche d'une réouverture serait refusée. Le blocage reprend jusqu'à son échéance, ou un peu au-delà, le temps que l'analyse ait lieu. L'analyse mesure de combien les pièces ont refroidi : plus la baisse est forte, plus le blocage est prolongé.
 
 Ce qui rend ce pipeline lisible, ce sont ses invariants plus que son dessin :
 
 - **Une seule étape pose le blocage, une seule le lève.** M3 peut prolonger, jamais libérer. Seule exception, prévue au contrat : au redémarrage, un garde-fou coupe un blocage déjà périmé.
 - **L'échéance ne peut qu'être repoussée.** Un blocage peut être prolongé, jamais raccourci.
-- **Aucune attente en cours d'exécution.** Tout est événement, timer ou date enregistrée, pour qu'un redémarrage ne fasse pas perdre l'épisode. C'est une intention de conception, éprouvée en partie : sur un mois de [données réelles](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six redémarrages en plein épisode ont tous été suivis de sa clôture. La reprise d'un blocage déjà posé n'a pas encore de preuve dédiée.
+- **Aucune attente en cours d'exécution.** Tout est événement, timer ou date enregistrée, pour qu'un redémarrage ne fasse pas perdre l'épisode. C'est une intention de conception, éprouvée en partie : sur un mois de [données réelles](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six redémarrages en plein épisode ont tous été suivis de sa clôture. La reprise d'un blocage déjà posé est vérifiée au banc d'essai, pas encore sur le terrain.
 - **Aucun ordre au chauffage.** L'aération publie un fait — « blocage actif » — et la décision centrale en tient compte.
 
-Chaque étape a son checker : il lit le YAML sans l'exécuter, et ne contrôle que les règles qu'il encode. Le banc d'essai charge le pipeline, mais n'y déroule pas encore un épisode complet.
+Chaque étape a son checker : il lit le YAML hors de Home Assistant, et ne contrôle que les règles qu'il encode. Le banc d'essai, lui, déroule des épisodes complets, avec une fenêtre rouverte puis refermée pendant le blocage.
 
 À lire : le [contrat](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), le [schéma complet](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md), le [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
 

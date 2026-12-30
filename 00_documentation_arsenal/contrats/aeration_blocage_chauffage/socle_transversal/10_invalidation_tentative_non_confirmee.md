@@ -98,7 +98,7 @@ Il est strictement interdit :
 Ce mécanisme :
 
 - agit en amont de M2,
-- ne fait pas partie des branches M1..M5,
+- ne fait pas partie des branches M1..M6,
 - garantit qu’un épisode ne peut exister sans confirmation.
 
 Il prévient :

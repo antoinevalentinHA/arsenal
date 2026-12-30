@@ -111,7 +111,7 @@ Toute prolongation est :
 - comparée à l’échéance actuelle,
 - incapable de raccourcir le blocage.
 
-La levée du blocage reste exclusivement sous contrôle de M4.
+M3 ne lève jamais le blocage : la levée relève de M4.
 
 ---
 

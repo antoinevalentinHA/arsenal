@@ -43,7 +43,7 @@ Cette délégation vise à restaurer un état canon :
 
 - Exception contrôlée :
   M0 n’exécute pas directement la levée du blocage,
-  il délègue à l’unique mécanisme normatif autorisé (M4).
+  il délègue à M4.
 - Traçabilité :
   M0 demeure responsable de l’ACK du signal recover.
 

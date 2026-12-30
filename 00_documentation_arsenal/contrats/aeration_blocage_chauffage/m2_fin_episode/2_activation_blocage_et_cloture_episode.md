@@ -27,12 +27,13 @@ M2 active immédiatement :
 Ce blocage :
 
 - interdit toute reprise thermique,
-- reste sous contrôle exclusif de M4 pour sa levée,
-- peut voir ses échéances gelées (M5) ou relancées (M6),
+- reste sous contrôle de M4 pour sa levée, hors exception au redémarrage
+  ([`06`](../socle_transversal/06_securite_demarrage.md)),
+- peut voir ses timers suspendus (M5) ou relancés (M6),
 - peut être prolongé par M3 (mais jamais raccourci).
 
 M5 et M6 ne modifient jamais l’état du blocage.
-Ils agissent uniquement sur les échéances associées.
+Ils agissent uniquement sur l’exécution des timers associés.
 
 ---
 

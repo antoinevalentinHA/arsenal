@@ -24,6 +24,27 @@ Elle est un mécanisme de **cohérence post-boot**, pas un mécanisme métier.
 
 ---
 
+## ⚖️ EXCEPTION À LA LEVÉE PAR M4
+
+En fonctionnement, seul M4 lève le blocage. Ce garde-fou est la
+**seule exception** :
+
+- il coupe `chauffage_blocage_aeration` directement,
+  sans passer par M4 ni par le pipeline maître,
+- uniquement au passage de `systeme_stable` à `on`,
+  et sous toutes les conditions ci-dessous,
+- parce que le timer qui aurait déclenché M4 a pu être perdu à l’arrêt.
+
+Il ne mène aucune analyse ΔT.
+
+Après une reprise par M6, le blocage peut courir au-delà de l’échéance
+enregistrée ([`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md)).
+Un redémarrage dans cet intervalle lève donc le blocage
+sans l’analyse que M6 avait réarmée. C’est la conséquence directe de l’objet
+de ce garde-fou : ne jamais conserver un blocage à tort.
+
+---
+
 ## 🚫 CE QUE CE GARDE-FOU NE FAIT PAS
 
 - n’initie aucune aération,

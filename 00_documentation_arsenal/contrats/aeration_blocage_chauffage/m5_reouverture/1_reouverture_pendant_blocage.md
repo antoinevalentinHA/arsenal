@@ -6,7 +6,7 @@ Définir le comportement normatif de M5 :
 
 - tracer une réouverture d’ouvrant
   survenant pendant un blocage chauffage actif,
-- suspendre / repousser l’exécution des échéances
+- suspendre l’exécution des échéances
   liées à l’épisode en cours.
 
 M5 n’est pas une nouvelle entrée d’épisode.
@@ -51,7 +51,8 @@ En plus de l’horodatage :
 Ce booléen matérialise l’état de suspension
 des échéances temporelles.
 
-Il est exclusivement géré par M5 et M6.
+Il est posé uniquement par M5.
+Il est retiré par M6 (reprise) ou par M4 (clôture totale).
 
 ---
 
@@ -68,26 +69,21 @@ au garde-fou post-réouverture (M3).
 
 ---
 
-### 2️⃣ Suspension / Réarmement temporel (monotone)
+### 2️⃣ Suspension des timers
 
-M5 peut :
+M5 annule :
 
-- recalculer une durée minimale basée sur
-  `input_number.delai_stabilisation_capteurs`,
-- redémarrer les timers :
-  - `timer.aeration_analyse_delta_t`
-  - `timer.aeration_blocage`
+- `timer.aeration_analyse_delta_t`
+- `timer.aeration_blocage`
 
-uniquement de manière monotone :
-
-- jamais de réduction,
-- jamais de levée,
-- jamais de déclenchement immédiat.
+M5 n’en redémarre aucun.
+La reprise et ses durées relèvent exclusivement de M6
+([`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md)).
 
 Objectif :
 
 > Empêcher l’exécution de M3 ou M4
-> tant que l’enveloppe n’est pas stabilisée.
+> tant que l’enveloppe n’est pas refermée.
 
 ---
 
@@ -112,6 +108,7 @@ M5 ne doit jamais :
 - désarmer le pipeline,
 - initier une action thermique,
 - créer un nouvel épisode,
+- redémarrer un timer,
 - réduire une échéance existante.
 
 La reprise normale des échéances relève de M6.

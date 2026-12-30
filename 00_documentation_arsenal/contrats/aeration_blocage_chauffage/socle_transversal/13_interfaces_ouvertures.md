@@ -41,6 +41,13 @@ telles que définies par le contrat Ouvertures :
 ### Ouvertures — état qualifié avec temporisation
 - `binary_sensor.fenetre_ouverte_maison_avec_delai`
 
+### Ouvertures — contact agrégé et fermeture stable
+- `binary_sensor.contact_fenetres_maison`
+  (enveloppe ouverte ou fermée : gardes de M1, M3, M4, M5 et M6,
+  blocage orphelin de M0, détecteur de cohérence)
+- `binary_sensor.fenetres_maison_fermees_stable`
+  (fermeture stable : M2 et M6)
+
 ### Tentative en grâce (pré-qualification N0)
 - `binary_sensor.tentative_aeration_en_grace`
 
@@ -57,8 +64,8 @@ Rôle :
 - Signal métier unique de **réouverture bloquante**
 - Frontière contractuelle utilisée par :
   - M1 (qualification du fait métier)
-  - M3 (garde-fou structurel ΔT)
-  - M5 (suspension pendant blocage)
+  - M5 (suspension pendant blocage ; l’horodatage qu’il pose
+    alimente le garde-fou de M3)
 
 Ce capteur constitue l’interface normative entre le
 sous-système *Ouvertures* et le domaine

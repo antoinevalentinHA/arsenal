@@ -4,7 +4,7 @@
 
 Ce dossier contient la documentation normative dédiée au domaine :
 
-- épisode d’aération (cycle de vie M1..M5)
+- épisode d’aération (cycle de vie M1..M6)
 - blocage chauffage associé
 - analyse ΔT (prolongation/maintien)
 - cohérence / remédiation / anti-zombie / post-boot
@@ -57,18 +57,25 @@ Hors périmètre du présent domaine :
 - `m1_debut_episode/` : démarrage épisode + snapshots T_REF
 - `m2_fin_episode/` : clôture + blocage + programmation monotone (timers/datetimes)
 - `m3_analyse_delta_t/` : calcul ΔT + prolongation/maintien
-- `m4_fin_blocage/` : levée unique + clôture totale (timers/datetimes/pipeline)
-- `m5_reouverture/` : trace réouverture pendant blocage
-- `m6_refermeture/` : refermeture après réouverture pendant blocage
+- `m4_fin_blocage/` : levée du blocage + clôture totale (timers/datetimes/pipeline)
+- `m5_reouverture/` : trace réouverture pendant blocage + suspension des timers
+- `m6_refermeture/` : refermeture après réouverture pendant blocage + reprise des timers
 
 ---
 
 ## 🛑 INVARIANTS ABSOLUS (RÉSUMÉ)
 
-- Levée du blocage uniquement en M4.
-- Monotonicité : aucune échéance (timer/datetime) ne peut être avancée.
+- Levée du blocage uniquement en M4. Seule exception : la sécurité démarrage,
+  au redémarrage ([`06`](socle_transversal/06_securite_demarrage.md)).
+- Monotonicité : la fin du blocage n’est jamais avancée, et une échéance
+  enregistrée ne l’est que par sa neutralisation. Seul le timer d’analyse peut
+  expirer avant sa date, si le délai a été réduit
+  ([`m6/1`](m6_refermeture/1_refermeture_apres_reouverture.md)).
 - Aucun pilotage thermique direct dans ce domaine.
-- Cohérence : toute remédiation transite par le pipeline maître.
+- Cohérence : toute remédiation transite par le pipeline maître, hors les trois
+  garde-fous à correction directe ([`06`](socle_transversal/06_securite_demarrage.md),
+  [`09`](socle_transversal/09_mini_guard_pipeline_anti_zombie.md),
+  [`10`](socle_transversal/10_invalidation_tentative_non_confirmee.md)).
 - Zéro wait (réaction événementielle uniquement).
 - Post-boot safe : aucun blocage ne doit survivre sans mécanisme temporel.
 

@@ -55,7 +55,7 @@ LÉGENDE
    |   maison fermée)                                       |
    |       |                                                |
    |       v                                                |
-   |    [M4] fin blocage ...... LEVÉE UNIQUE du blocage     |
+   |    [M4] fin blocage ...... LEVÉE du blocage            |
    |       |                    timers cancel, traces       |
    |       |                    neutralisées, pipeline OFF  |
    |       v                                                |
@@ -66,11 +66,12 @@ LÉGENDE
    |       |                                                |
    |       v                                                |
    |    [M5] réouverture ...... suspension_active ON,       |
-   |       |                    M3 gelé / M4 différé        |
+   |       |                    timers annulés              |
    |       | (contact_fenetres_maison = OFF, M5 tracé)      |
    |       v                                                |
-   |    [M6] refermeture ...... reprise des échéances       |
-   |       |                    (monotone), suspension OFF  |
+   |    [M6] refermeture ...... analyse : délai complet,    |
+   |       |                    blocage repris (monotone),  |
+   |       |                    suspension OFF              |
    |       +-----------------------------------> BLOCAGE ACTIF
    +========================================================+
 
@@ -81,6 +82,11 @@ LÉGENDE
                (pipeline zombie / confirmee orpheline / blocage orphelin -> M4)
             -> ACK : aeration_recover_requested = OFF
             -> ramène le système vers un état canon
+
+         [SÉCURITÉ DÉMARRAGE] (automation 10010000000022, hors pipeline)
+            (systeme_stable -> ON ; blocage ON ; épisode OFF ;
+             fenetre_ouverte_maison = OFF ; échéance de fin dépassée)
+            -> SEULE EXCEPTION à la levée par M4 : coupe le blocage
 
 ======================================================================
                           ÉTATS CANONS
@@ -100,7 +106,7 @@ BLOCAGE ACTIF (post-M2)
 
 BLOCAGE SUSPENDU (post-M5)
   = BLOCAGE ACTIF + aeration_suspension_active=on
-  échéances gelées ; M3/M4 interdits tant que non refermé + non stabilisé
+  timers=idle ; échéances conservées ; M3/M4 impossibles jusqu'à la reprise (M6)
 
 ======================================================================
                     ÉTAPES (déclencheur / effets)
@@ -139,7 +145,7 @@ BLOCAGE SUSPENDU (post-M5)
   (timer.finished sur timer.aeration_blocage ;
    blocage=on, pipeline_arme=on, timer.aeration_analyse_delta_t NON actif,
    contact_fenetres_maison=OFF)
-  {chauffage_blocage_aeration -> OFF}     <- LEVÉE UNIQUE du blocage
+  {chauffage_blocage_aeration -> OFF}     <- LEVÉE du blocage
   {cancel timer.aeration_blocage + timer.aeration_analyse_delta_t}
   {neutralise chauffage_fin_blocage_aeration, analyse_deltat_disponible}
   {aeration_pipeline_arme -> OFF}         <- désarmement / clôture totale
@@ -149,17 +155,21 @@ BLOCAGE SUSPENDU (post-M5)
   (blocage=on, pipeline_arme=on, binary_sensor.ouverture_qualifiee_maison=ON)
   {input_datetime.aeration_reouverture_last = now()}
   {aeration_suspension_active -> ON}
-  effet : gèle M3 (et diffère M4) tant que la maison reste ouverte OU que le
-          délai input_number.delai_stabilisation_capteurs n'est pas écoulé
+  {cancel timer.aeration_blocage + timer.aeration_analyse_delta_t}
+  effet : ni M3 ni M4 tant que M6 n'a pas relancé les timers ; de plus, M3 est
+          refusé moins de C après la réouverture (C = délai de stabilisation,
+          input_number.delai_stabilisation_capteurs)
   ✗ pas une nouvelle entrée d'épisode ; ne lève / ne raccourcit aucun blocage ;
     ne programme aucun déclenchement différé
 
-[M6] REFERMETURE APRÈS RÉOUVERTURE — script.aeration_m6_refermeture
+[M6] REFERMETURE APRÈS RÉOUVERTURE — script.aeration_m6_fermeture_post_reouverture
   (blocage=on, pipeline_arme=on, contact_fenetres_maison=OFF,
-   >=1 réouverture tracée ; exécute seulement si suspension_active=ON, sinon no-op)
-  {relit échéances existantes : chauffage_fin_blocage_aeration,
-   analyse_deltat_disponible}
-  {reprise des timers selon échéances existantes (MONOTONE, aucun recalcul)}
+   suspension_active=ON ; sinon le pipeline ne l'appelle pas)
+  {timer.aeration_analyse_delta_t : C en entier, jamais le temps restant
+   (sinon le garde-fou de M3 refuserait l'analyse)}
+  {timer.aeration_blocage : max(C + 1 min, temps restant avant
+   chauffage_fin_blocage_aeration)}
+  ✗ ne déplace aucune échéance ; n'avance jamais la fin du blocage
   {aeration_suspension_active -> OFF}
   => retour BLOCAGE ACTIF (non suspendu)
 
@@ -175,14 +185,17 @@ BLOCAGE SUSPENDU (post-M5)
 ======================================================================
                           INVARIANTS CLÉS
 ======================================================================
-- Blocage chauffage : posé UNIQUEMENT en M2, levé UNIQUEMENT en M4.
+- Blocage chauffage : posé UNIQUEMENT en M2, levé UNIQUEMENT en M4 ; seule
+  exception, la sécurité démarrage (10010000000022) sur échéance dépassée.
 - Échéances M3/M4 : programmées UNIQUEMENT en M2.
-- Monotonicité absolue : aucune échéance (timer/datetime) n'est jamais avancée
-  ni raccourcie ; M3 ne fait que prolonger ; M5 gèle, M6 reprend sans recalcul.
+- Monotonicité : la fin du blocage n'est jamais avancée ; M3 ne fait que
+  prolonger ; M5 suspend ; M6 reprend, au besoin un peu au-delà de l'échéance
+  pour laisser l'analyse se faire avant la levée.
 - M3 et M4 ne s'exécutent JAMAIS fenêtre ouverte.
-- aeration_suspension_active est géré EXCLUSIVEMENT par M5 (ON) et M6 (OFF).
+- aeration_suspension_active : ON par M5 seul ; OFF par M6, ou par M4 à la clôture.
 - Réaction événementielle uniquement (zéro wait).
 - Aucun pilotage thermique direct ; la reprise chauffage = décision centrale.
 - Post-boot safe : aucun blocage ne survit sans mécanisme temporel ; toute
-  remédiation transite par le pipeline maître (M0).
+  remédiation transite par le pipeline maître (M0), hors sécurité démarrage
+  et mini-guard, qui corrigent directement.
 ======================================================================

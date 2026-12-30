@@ -17,7 +17,7 @@ Le pipeline impose, avant exécution de M3 :
 
 - `chauffage_blocage_aeration = on`
 - `aeration_pipeline_arme = on`
-- `binary_sensor.ouverture_qualifiee_maison = off`
+- `binary_sensor.contact_fenetres_maison = off`
 
 2️⃣ Condition temporelle :
 
@@ -46,6 +46,21 @@ Une réouverture récente :
 M5 ne programme aucun déclenchement différé.
 Il modifie uniquement l’état permettant ou non
 l’exécution de M3.
+
+---
+
+## 🔗 ARTICULATION AVEC M6
+
+Le garde-fou **refuse** M3, il ne le diffère pas.
+L’événement `timer.finished` refusé est consommé, et rien ne le rejoue.
+
+M6 relance donc toujours l’analyse pour un délai de stabilisation complet :
+c’est ce qui garantit que le garde-fou est satisfait à l’expiration.
+Règle et justification :
+[`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md).
+
+Les deux règles sont solidaires. Changer la durée de reprise de l’analyse,
+ou l’instant de référence du garde-fou, impose de revoir l’autre.
 
 ---
 

@@ -40,6 +40,7 @@ Applicable à :
 
 - M2 (programmation initiale)
 - M3_prolonger (extension)
+- M6 (reprise du blocage, sur datetime cible : voir §9)
 
 ---
 
@@ -137,22 +138,24 @@ La reprise relève exclusivement de M6.
 
 # 🔁 9️⃣ REPRISE CONTRÔLÉE (M6)
 
-Lors de la refermeture après suspension :
+Lors de la refermeture après suspension, M6 relance les deux timers :
 
-- les timers peuvent être redémarrés,
-- uniquement sur la base des échéances datetime existantes,
-- avec une durée calculée comme :
-  max(0, échéance - now).
+- **analyse ΔT** : toujours pour un délai de stabilisation complet,
+  jamais pour le temps qui restait,
+- **blocage** : pour le temps restant avant l’échéance enregistrée,
+  avec un minimum d’un délai de stabilisation + 1 minute.
+
+Durées exactes, justification et conséquences :
+[`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md),
+qui fait foi sur ce point.
 
 La reprise :
 
-- ne peut jamais créer une nouvelle échéance,
-- ne peut jamais prolonger une échéance,
-- ne peut jamais réduire une échéance,
+- ne modifie aucune échéance datetime,
+- ne peut jamais avancer la fin du blocage,
+- peut la retarder au-delà de l’échéance enregistrée,
+  uniquement pour laisser l’analyse se faire avant la levée,
 - ne peut jamais lever le blocage.
-
-M6 restaure l’exécution.
-Il ne modifie jamais la cible normative.
 
 ---
 

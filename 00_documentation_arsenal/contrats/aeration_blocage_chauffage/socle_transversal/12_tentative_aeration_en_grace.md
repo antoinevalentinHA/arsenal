@@ -74,12 +74,7 @@ Condition Parents :
 
 ## 🔗 UTILISATIONS STRUCTURELLES
 
-Ce signal est consommé par :
-
-1) Pipeline maître (M1) :
-- trigger `ouverture_grace` sur passage `off -> on`
-
-2) Garde-fou d’invalidation tentative :
+Ce signal est consommé par le garde-fou d’invalidation tentative :
 - Automation ID `10010000000031`
 - trigger `on -> off` (fermeture avant confirmation)
 

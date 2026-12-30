@@ -137,14 +137,14 @@ Nothing on GitHub technically prevents merging on red CI: it is a rule, not a lo
    M0  outside the flow: repairs an inconsistent state, one remediation at a time
 ```
 
-Once windows are closed again, M6 rearms the timers on the existing deadlines without redefining them, allowing at least the sensor settling time. The analysis measures how far the rooms have cooled: the bigger the drop, the longer the block is extended.
+Once windows are closed again, M6 restarts the analysis for a full settling delay: a measurement taken too soon after a reopening would be refused. The block resumes until its deadline, or slightly beyond it, so that the analysis can take place. The analysis measures how far the rooms have cooled: the bigger the drop, the longer the block is extended.
 
 - **One step sets the block, one lifts it.** M3 may extend, never release. The one exception, provided for in the contract: after a restart, a guard clears a block that has already expired.
 - **Deadlines only move later.** A block can be extended, never shortened.
-- **Nothing waits mid-run.** Everything is an event, a timer or a stored date, so that a restart should not lose the episode. This is a design intent, only partly tested: over a month of [real data](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six restarts in the middle of an episode were all followed by its closure. Resuming a block already in place has no dedicated evidence yet.
+- **Nothing waits mid-run.** Everything is an event, a timer or a stored date, so that a restart should not lose the episode. This is a design intent, only partly tested: over a month of [real data](00_documentation_arsenal/audits/01_rapports/aeration/audit_cloture_episode_bloquee_front_fugitif.md), six restarts in the middle of an episode were all followed by its closure. Resuming a block already in place is checked on the test bench, not yet in the field.
 - **No order is sent to heating.** Airing publishes a fact — "block active" — and the central decision takes it into account.
 
-Each step has its own checker: it reads the YAML without running it, and only checks the rules it encodes. The test bench loads the pipeline but does not yet play a full episode through it. Read the [contract](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), the [full diagram](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md) and the [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
+Each step has its own checker: it reads the YAML outside Home Assistant, and only checks the rules it encodes. The test bench plays full episodes, with a window reopened and closed again during the block. Read the [contract](00_documentation_arsenal/contrats/aeration_blocage_chauffage/README.md), the [full diagram](00_documentation_arsenal/schemas_ascii/pipeline_aeration.md) and the [pipeline](11_automations/aeration/blocage_chauffage/pipeline.yaml).
 
 ---
 
