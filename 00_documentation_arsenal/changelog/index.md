@@ -1780,6 +1780,70 @@ Chaîne préhistorique complète jusqu’aux bases `2025_08_final` (puis G1 2025
 - CI — contrat de déploiement des Pull Requests (`pr_deployment_contract.yml`, DEP-001 à DEP-006) ; contrôle REG-3 du registre des chantiers (clôture effective interdite en ① Actifs).
 - Registre / doctrine — retrait anticipé du microscope B05 arrosage (C44) ; conventions Git formalisées (commits, branches, worktrees) ; rédaction rétroactive des changelogs v17.3 à v18.0.2.
 
+---
+
+## 🧠 ARSENAL HA — [v18.0.5](changelogs/v18/v18_0_5.md) — STABLE — 2026-10-04
+**Tags :** alarme, sirene, volets, volets_pluie, imprimerie, aspirateur, notifications, lovelace, ci, contrats
+
+**Signal net :**
+- Alarme (C54, lot 1) — la commande d'arrêt sirène, sonore, n'est plus envoyée au désarmement que si le panneau est `triggered` ; les quatre scripts sirène sonores sont muets en mode test. Validation terrain en attente.
+- Volets — `script.volets_fermeture_execute` envoie l'ordre de fermeture sans regarder l'état affiché du volet ; les notifications de pluie annoncent un ordre transmis, sans affirmer que les volets sont fermés (contrat `volets_pluie.md` v2.3.0).
+- Imprimerie — ajout de l'automatisation `10180000000007` : alerte si la température ou l'humidité d'un stock reste hors plage 24 h d'affilée.
+- Aspirateur (UI) — raccourcis et lancement remontés en haut du panneau, avec un récapitulatif de la composition au-dessus du bouton de lancement.
+- Système — notification dédiée pour `release_diff_partial`, distincte de l'échec.
+- CI — `check_alarme_contracts.py` : S3, S4, S5 ; `check_volets_pluie_contracts.py` : T13, T14.
+
+---
+
+## 🧠 ARSENAL HA — [v18.0.6](changelogs/v18/v18_0_6.md) — STABLE — 2026-11-23
+**Tags :** resilience, presence, bssid, climatisation, ecs, netatmo, recorder, audits, contrats, ci
+
+**Signal net :**
+- Résilience des intégrations (C55) — `script.resilience_integration_recover` recharge les entrées une à une par `entry_id`, avant le retrait du rechargement par cible en Home Assistant 2027.4 ; les relances sont reprises après un redémarrage et le blocage au 5ᵉ échec est notifié (contrat v3.5).
+- Électroménager (C57) — la fin de cycle est portée par `binary_sensor.lave_vaisselle_fin_cycle_etablie` et `binary_sensor.buanderie_fin_cycle_etablie` ; un redémarrage ne laisse plus un cycle « en cours ». Validation terrain à faire.
+- Présence — `binary_sensor.presence_wifi_maison` compare deux BSSID au même format (C58, lot 1 non déployé) ; la notification de présence `10210000000001` ne se relance plus à chaque position reçue.
+- Climatisation et ECS — aucune commande de vitesse en mode `dry` ; une publication MQTT refusée ne bloque plus les consignes ECS suivantes (C59).
+- Netatmo — `10160000000007` et `10160000000008` rattrapent une station muette depuis 30 min et ne rallument plus une prise coupée.
+- Recorder — 363 → 360 entités historisées ; CI — ajout de `check_electromenager_contracts.py`, checkers 88 → 89.
+
+---
+
+## 🧠 ARSENAL HA — [v18.1.0](changelogs/v18/v18_1_0.md) — STABLE — 2026-12-04
+**Tags :** zigbee2mqtt, resilience, alarme, bouclage, recorder, lovelace, ci, contrats, registres
+
+**Signal net :**
+- Zigbee2MQTT (C60, lot 3a) — ajout d'une sonde toutes les 60 s et de `sensor.zigbee2mqtt_communication_effective` (`verifiee`, `perdue`, `indeterminee`), avec journal, moyen d'essai et carte de diagnostic. Observation seule, sans remédiation.
+- Zigbee2MQTT (lot 0) — l'automatisation `10120000000010` redémarre l'add-on installé (`45df7312_zigbee2mqtt`) ; l'ancien identifiant ne lui correspondait pas.
+- Alarme (lot 2-A) — un contact d'entrée ou de garage indisponible garde sa dernière valeur valide ; une coupure MQTT ne provoque plus de faux délai d'entrée.
+- Contrats — `resilience_integrations.md` v3.8 (communication avec le pont) et `bouclage.md` v2.4.1 (réévaluation au rétablissement, non implémentée).
+- CI — contrôles R21 (communication Zigbee2MQTT) et N8 (signaux d'ouverture d'entrée).
+
+---
+
+## 🧠 ARSENAL HA — [v18.2.0](changelogs/v18/v18_2_0.md) — STABLE — 2026-12-26
+**Tags :** presence, bssid, ecs, chauffage, meteo, resilience, notifications, checkers, contrats, audits
+
+**Signal net :**
+- Présence (C58, L7) — ajout de `binary_sensor.telephone_incoherent_parent_1` / `_2` et de l'automatisation `10120000000035` ; le Wi-Fi d'un téléphone incohérent ne compte plus, un BSSID n'est appris que s'il est apparu après l'arrivée dans la zone et resté stable 2 minutes.
+- ECS et chauffage — désinfection de retour soldée seulement si la cible est atteinte (C46) ; cycle vaisselle non refusé après un changement d'année ; retry chauffage armé même si le pont chaudière ne répond pas.
+- Correctifs runtime — arrosage (secours Rain Bird rendu actif si Arsenal ne peut pas arroser), volets du séjour sous pluie après `template.reload`, retry du déshumidificateur, alerte VMC, palmarès et humidité relative du jardin, éclairage du jardin le soir.
+- Système — retour d'intégration conditionné à la disponibilité (6 chaînes), passage du Bluetti à `offline` notifié, passerelle BLE absente et niveaux de batterie décimaux pris en compte ; notification NAS Imprimerie sous contrat, avec rétablissement (C47).
+- Contrats — auto-ajustement de la courbe de chauffe mis à jour d'après le runtime, sans changement de code (`75` v3.0, `76` v1.1).
+- CI et audit — contrôles de comportement ajoutés (alarme, UPS, BSSID, ECS, éclairage), lignes commentées ignorées par 7 checkers ; ajout de l'audit transverse du 2026-12-24 (21 arbitrages listés).
+
+---
+
+## 🧠 ARSENAL HA — [v19.0.0](changelogs/v19/v19_0_0.md) — STABLE — 2026-12-30
+**Tags :** resilience, panne_secteur, zigbee2mqtt, ecs, boiler, climatisation, vmc, deshumidificateur, netatmo, timers, notifications, presence, ble, ci, contrats
+
+**Signal net :**
+- Résilience et pannes — une tentative inhibée par une panne secteur ou un WAN indisponible est reportée de 10 minutes (C56) ; un pont Zigbee2MQTT déjà hors ligne au démarrage est relancé (C60) ; une panne secteur se ferme même si son signal est passé par `unavailable` ; une panne Internet déjà présente au démarrage est traitée.
+- ECS et chaudière — cycle interrompu par un arrêt clos au démarrage, retry de consigne corrigé (C59), gardien de consigne réessayé après une panne secteur ou une perte du pont (C61) ; ajout des alertes `10250000000034`, `10250000000035` et `10120000000036`, sans commande.
+- Redémarrages — les échéances tombées pendant un arrêt sont reprises (poêle, pluie, alarme, fenêtres, chauffe-eau Petite Maison) ; climatisation, VMC et déshumidificateur relisent la décision courante au retour des équipements ou du courant.
+- Netatmo, iDiamant et notifications — rallumage de prise répété jusqu'à cinq fois, redémarrage annoncé seulement s'il est constaté ; les actions passent avant les notifications.
+- Présence (C58) — commandes aux téléphones en priorité haute (L8) ; capteurs de mesure (L9) et pilote d'observation BLE (L10, contrat `ble_observation.md`), non lus par la présence ni par l'alarme.
+- CI — ajout de `banc_ha.yml`, qui exécute le YAML du dépôt dans un cœur Home Assistant ; checkers 89 → 91. Effets en conditions réelles non constatés pour C56, C59, C60 et C61.
+
 ==================================================
 FIN INDEX
 ==================================================
