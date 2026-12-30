@@ -10,14 +10,19 @@ Définir le comportement normatif de M4 :
 - désarmer le pipeline (clôture totale),
 - assurer une trace runtime par écritures terminales.
 
-M4 constitue l’unique mécanisme normatif de levée du blocage thermique.
+M4 est le seul mécanisme de levée du blocage thermique en fonctionnement.
+
+Seule exception : au redémarrage, la
+[sécurité démarrage](../socle_transversal/06_securite_demarrage.md)
+coupe directement un blocage dont l’échéance est dépassée.
 
 ---
 
 ## 🧩 AUTORITÉ
 
 - Script exécuté : `script.aeration_m4_fin_blocage_horaire`
-- Appelé exclusivement par le pipeline maître lorsque M4 est autorisé.
+- Appelé exclusivement par le pipeline maître lorsque M4 est autorisé,
+  ou par M0, lui-même lancé par le pipeline, pour un blocage orphelin.
 
 Le pipeline impose notamment :
 
@@ -64,7 +69,7 @@ M4 n’intervient jamais pendant une suspension M5.
 
 Si une réouverture survient avant l’expiration du blocage :
 
-- le timer peut être gelé,
+- le timer est annulé par M5,
 - la levée est différée,
 - M4 n’est autorisé qu’après fermeture stable.
 

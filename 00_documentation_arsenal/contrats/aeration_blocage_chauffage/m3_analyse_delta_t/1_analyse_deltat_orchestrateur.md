@@ -51,11 +51,12 @@ M3 ne s’exécute jamais si une fenêtre est ouverte.
 
 Si une réouverture survient pendant blocage :
 
-- M5 peut suspendre l’analyse,
-- les timers peuvent être gelés,
+- M5 suspend l’analyse en annulant les timers,
 - M3 est neutralisé tant que la maison reste ouverte.
 
-M6 réarme l’exécution des timers après fermeture stable.
+Après fermeture stable, M6 relance l’analyse pour un délai de
+stabilisation complet, même si M3 s’est déjà exécuté pendant ce blocage
+([`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md)).
 
 Les échéances définies en M2 restent monotones ;
 M3 ne modifie jamais rétroactivement une cible.

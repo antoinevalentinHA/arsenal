@@ -12,7 +12,7 @@
 #
 # Autorité d’exécution :
 #   - Automation pipeline maître (ID 10010000000023)
-#   - Scripts M0..M5 associés
+#   - Scripts M0..M6 associés
 #
 # Hiérarchie :
 #   Subordonné à :
@@ -44,7 +44,7 @@ Il ne pilote jamais directement le chauffage.
 
 Le domaine couvre :
 
-1. La machine à états M0 → M5
+1. La machine à états M0 → M6
 2. Les timers aération (blocage + analyse ΔT)
 3. Les snapshots thermiques (T_REF)
 4. Les règles de monotonicité
@@ -82,14 +82,21 @@ Un épisode d’aération est :
 - suivi d’un blocage monotone
 
 La levée du blocage est autorisée uniquement en M4.
+Seule exception : la sécurité démarrage, au redémarrage, pour un blocage
+dont l’échéance est dépassée ([`06`](06_securite_demarrage.md)).
 
 
 ## 🛑 PRINCIPES STRUCTURELS NON NÉGOCIABLES
 
 - Aucune reprise thermique n’est exécutée ici.
-- Aucune échéance ne peut être raccourcie.
+- La fin du blocage n’est jamais avancée, et une échéance enregistrée
+  n’est jamais raccourcie, hors neutralisation.
 - Aucun état implicite n’est toléré.
-- Toute remédiation transite par le pipeline maître.
+- Toute remédiation transite par le pipeline maître, hors les trois
+  garde-fous qui corrigent directement, chacun dans les limites de son
+  contrat : sécurité démarrage ([`06`](06_securite_demarrage.md)),
+  mini-guard ([`09`](09_mini_guard_pipeline_anti_zombie.md)) et
+  invalidation de tentative ([`10`](10_invalidation_tentative_non_confirmee.md)).
 - Aucun timer ne constitue une vérité métier.
 
 

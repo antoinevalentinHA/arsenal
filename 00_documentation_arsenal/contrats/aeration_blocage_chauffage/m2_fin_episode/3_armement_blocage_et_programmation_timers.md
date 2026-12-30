@@ -7,7 +7,9 @@ Programmer deux échéances :
 - Analyse ΔT (M3)
 - Fin de blocage (M4)
 
-Ces échéances sont strictement monotones.
+Une fois enregistrées, ces échéances sont strictement monotones.
+M6 peut relancer le timer d’analyse sans déplacer sa date
+([`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md)).
 
 M2 constitue le point unique de définition
 des échéances initiales du blocage.

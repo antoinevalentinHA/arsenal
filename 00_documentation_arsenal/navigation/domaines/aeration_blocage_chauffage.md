@@ -5,7 +5,7 @@
 
 ## Orientation
 
-Machine d'état normative (V3 PRO) gérant le cycle de vie d'un épisode d'aération (M1..M5) et le blocage chauffage associé. Timers V3 PRO : monotonicité et anti-triggers fantômes. **Périmètre strict** : la reprise thermique (redémarrage chauffage) appartient exclusivement à la `décision_centrale` chauffage — hors scope de ce domaine. Aucune architecture-famille dédiée. Audit minimal (un rapport, classé sous chauffage).
+Machine d'état normative (V3 PRO) gérant le cycle de vie d'un épisode d'aération (M1..M6) et le blocage chauffage associé. Timers V3 PRO : monotonicité et anti-triggers fantômes. **Périmètre strict** : la reprise thermique (redémarrage chauffage) appartient exclusivement à la `décision_centrale` chauffage — hors scope de ce domaine. Aucune architecture-famille dédiée. Audit minimal (un rapport, classé sous chauffage).
 
 ## Contrat — « ce que le système doit faire »
 

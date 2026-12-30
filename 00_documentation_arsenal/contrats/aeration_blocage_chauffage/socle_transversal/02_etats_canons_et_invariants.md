@@ -77,7 +77,8 @@ Signification :
 
 - épisode clôturé
 - blocage en cours
-- sortie exclusivement temporelle (M4)
+- sortie temporelle, par M4 (exception au redémarrage :
+  voir « Invariants absolus »)
 
 Invariant :
 
@@ -97,14 +98,14 @@ Condition :
 - binary_sensor.contact_fenetres_maison = on
 - input_boolean.aeration_suspension_active = on
 - input_datetime.aeration_reouverture_last valide
-- timer.aeration_blocage = active OU idle (selon suspension)
-- timer.aeration_analyse_delta_t = active OU idle (selon suspension)
+- timer.aeration_blocage = idle (annulé par M5)
+- timer.aeration_analyse_delta_t = idle (annulé par M5)
 
 Signification :
 
 - blocage actif
 - réouverture qualifiée détectée
-- exécution temporelle suspendue ou réarmable
+- exécution temporelle suspendue, jusqu’à la reprise par M6
 - aucune levée possible
 
 Invariants :
@@ -232,7 +233,10 @@ Captation — **distincte** du chemin recover :
 
 # 🛑 INVARIANTS ABSOLUS
 
-- Levée du blocage uniquement en M4.
+- Levée du blocage uniquement en M4. **Seule exception** : la sécurité
+  démarrage (automation `10010000000022`), au passage de `systeme_stable`
+  à `on`, pour un blocage dont l’échéance est dépassée. Conditions et
+  effets : [`06`](06_securite_demarrage.md).
 - Monotonicité stricte des échéances.
 - Aucun redémarrage thermique direct.
 - Aucune dépendance circulaire avec la décision centrale.
@@ -251,6 +255,7 @@ Tout ajout futur :
 
 - doit préserver ces états canons,
 - ne peut introduire un nouvel état implicite,
-- ne peut contourner M4 pour lever un blocage.
+- ne peut contourner M4 pour lever un blocage,
+- ne peut ajouter une seconde exception sans amender cet invariant.
 
 # ==========================================================

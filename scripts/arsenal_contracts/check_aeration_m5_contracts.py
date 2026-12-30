@@ -11,6 +11,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 ERRORS = []
 
@@ -127,28 +129,51 @@ def test_m5_horodate_reouverture():
           "set_datetime + aeration_reouverture_last absents ou trop éloignés dans m5_reouverture_pendant_blocage.yaml")
 
 
-def test_m5_reference_timer_analyse():
-    """T08 — M5 référence timer.aeration_analyse_delta_t (redémarrage monotone attendu)."""
+def _cibles(action: str, partout: bool = False) -> set[str] | None:
+    """Entités visées par une action dans le script M5 (None si le script manque).
+
+    Par défaut, seules comptent les étapes exécutées à coup sûr : au premier niveau,
+    et non désactivées. `partout` : toutes les étapes, quelles que soient leurs conditions.
+    """
     f = ROOT / "10_scripts/aeration/m5_reouverture_pendant_blocage.yaml"
     if not f.is_file():
-        ERRORS.append("T08: script M5 introuvable, test ignoré")
-        return
-    content = f.read_text(encoding="utf-8", errors="ignore")
-    check("T08 — M5 référence timer.aeration_analyse_delta_t",
-          "timer.aeration_analyse_delta_t" in content,
-          "entité absente de m5_reouverture_pendant_blocage.yaml")
+        return None
+    cibles: set[str] = set()
+
+    def parcourir(noeud, profondeur: bool) -> None:
+        if isinstance(noeud, list):
+            for element in noeud:
+                parcourir(element, profondeur)
+        elif isinstance(noeud, dict):
+            if (action in (noeud.get("action"), noeud.get("service"))
+                    and (partout or noeud.get("enabled", True) is True)):
+                for bloc in (noeud, noeud.get("target") or {}, noeud.get("data") or {}):
+                    entites = bloc.get("entity_id") or []
+                    if isinstance(entites, str):
+                        entites = [e.strip() for e in entites.split(",")]
+                    cibles.update(entites)
+            if profondeur:
+                for valeur in noeud.values():
+                    parcourir(valeur, profondeur)
+
+    script = yaml.safe_load(f.read_text(encoding="utf-8", errors="ignore")) or {}
+    for objet in script.values():
+        parcourir(objet.get("sequence"), partout)
+    return cibles
 
 
-def test_m5_reference_timer_blocage():
-    """T09 — M5 référence timer.aeration_blocage (redémarrage monotone attendu)."""
-    f = ROOT / "10_scripts/aeration/m5_reouverture_pendant_blocage.yaml"
-    if not f.is_file():
-        ERRORS.append("T09: script M5 introuvable, test ignoré")
-        return
-    content = f.read_text(encoding="utf-8", errors="ignore")
-    check("T09 — M5 référence timer.aeration_blocage",
-          "timer.aeration_blocage" in content,
-          "entité absente de m5_reouverture_pendant_blocage.yaml")
+def test_m5_annule_timer_analyse():
+    """T08 — M5 annule timer.aeration_analyse_delta_t (timer.cancel)."""
+    check("T08 — M5 annule timer.aeration_analyse_delta_t",
+          "timer.aeration_analyse_delta_t" in (_cibles("timer.cancel") or ()),
+          "timer.cancel absent sur cette entité dans m5_reouverture_pendant_blocage.yaml")
+
+
+def test_m5_annule_timer_blocage():
+    """T09 — M5 annule timer.aeration_blocage (timer.cancel)."""
+    check("T09 — M5 annule timer.aeration_blocage",
+          "timer.aeration_blocage" in (_cibles("timer.cancel") or ()),
+          "timer.cancel absent sur cette entité dans m5_reouverture_pendant_blocage.yaml")
 
 
 # ===========================================================================
@@ -218,18 +243,15 @@ def test_m5_interdit_appel_m3():
           "appel direct à un script m3_* détecté dans m5_reouverture_pendant_blocage.yaml")
 
 
-def test_m5_consomme_delai_stabilisation():
-    """T13 — M5 consomme delai_stabilisation_capteurs (lecture attendue par contrat 2).
-    Vérifie la présence de l'entity_id dans le fichier M5.
+def test_m5_interdit_demarrage_timer():
+    """T13 — M5 ne redémarre aucun timer.
+    La reprise et ses durées relèvent exclusivement de M6 : elles sont contrôlées,
+    avec le garde-fou de M3, par check_aeration_m6_contracts.py.
     """
-    f = ROOT / "10_scripts/aeration/m5_reouverture_pendant_blocage.yaml"
-    if not f.is_file():
-        ERRORS.append("T13: script M5 introuvable, test ignoré")
-        return
-    content = f.read_text(encoding="utf-8", errors="ignore")
-    check("T13 — M5 consomme delai_stabilisation_capteurs",
-          "delai_stabilisation_capteurs" in content,
-          "entité absente de m5_reouverture_pendant_blocage.yaml")
+    cibles = _cibles("timer.start", partout=True)
+    check("T13 — M5 ne redémarre aucun timer",
+          cibles is not None and not cibles,
+          f"timer.start présent dans m5_reouverture_pendant_blocage.yaml : {sorted(cibles or [])}")
 
 
 # ===========================================================================
@@ -244,12 +266,12 @@ TESTS = [
     test_script_m5_existe,
     test_m5_active_suspension,
     test_m5_horodate_reouverture,
-    test_m5_reference_timer_analyse,
-    test_m5_reference_timer_blocage,
+    test_m5_annule_timer_analyse,
+    test_m5_annule_timer_blocage,
     test_m5_interdit_ecriture_blocage,
     test_m5_interdit_ecriture_pipeline_arme,
     test_m5_interdit_appel_m3,
-    test_m5_consomme_delai_stabilisation,
+    test_m5_interdit_demarrage_timer,
 ]
 
 if __name__ == "__main__":

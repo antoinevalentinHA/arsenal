@@ -11,7 +11,15 @@ Les effets complets et l'ordre de M2 restent prouvés par
 `scripts/arsenal_contracts/check_aeration_m2_contracts.py` sur le vrai script —
 cet oracle ne simule aucun effet P2.
 """
-from arsenal_ci.behavior.m2_gate import evaluate_gate, find_m2_branch
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+from arsenal_ci.behavior.m2_gate import PIPELINE_FILE, evaluate_gate, find_m2_branch
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOW = ROOT / ".github" / "workflows" / "arsenal-ci-climatisation.yml"
 
 # État « fenêtres fermées, épisode ouvert, prêt pour clôture M2 ».
 CLOSED_READY = {
@@ -40,6 +48,21 @@ def test_oracle_locates_m2_branch():
         for s in branch["sequence"]
     )
     assert any(c.get("condition") == "or" for c in branch["conditions"])
+
+
+def _surveille(motif: str, chemin: str) -> bool:
+    """Comme GitHub : `*` ne traverse pas les dossiers, `**` si."""
+    regex = "".join({"**": ".*", "*": "[^/]*"}.get(m, re.escape(m))
+                    for m in re.split(r"(\*\*|\*)", motif))
+    return re.fullmatch(regex, chemin) is not None
+
+
+@pytest.mark.parametrize("evenement", ["push", "pull_request"])
+def test_modifier_le_pipeline_declenche_cet_essai(evenement):
+    """Le workflow qui lance ces essais surveille le fichier qu'ils lisent (I-14)."""
+    declencheurs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))[True]  # clé `on`
+    pipeline = PIPELINE_FILE.relative_to(ROOT).as_posix()
+    assert any(_surveille(chemin, pipeline) for chemin in declencheurs[evenement]["paths"])
 
 
 # ------------------------------------------------------------------ B1 (reboot)

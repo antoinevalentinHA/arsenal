@@ -39,7 +39,9 @@ Il reste actif même si les échéances sont temporairement gelées (M5).
 `aeration_pipeline_arme` est :
 
 - activé exclusivement en M1,
-- désactivé exclusivement en fin de cycle (M4),
+- désactivé en fin de cycle par M4, ou par l’une des corrections listées
+  au [socle `03`](../socle_transversal/03_helpers_du_domaine.md)
+  (M0, mini-guard, sécurité démarrage),
 - jamais modifié par M5 ou M6.
 
 Toute modification hors de ce cadre constitue

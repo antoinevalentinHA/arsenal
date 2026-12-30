@@ -7,8 +7,8 @@ name: "Arsenal CI — Climatisation (oracle politique d'absence COOL)"
 # dérive du runtime hors du contrat 15 échoue le job.
 #
 # Porte aussi le déclenchement des tests arsenal_ci des autres domaines rendus
-# depuis le runtime (présence, BSSID, ECS, déshumidificateur), et les essais de
-# l'outil hors ligne tools/autonomie.
+# depuis le runtime (présence, BSSID, ECS, déshumidificateur, aération), et les
+# essais de l'outil hors ligne tools/autonomie.
 #
 # Orchestrateur (n'appelle aucun scripts/arsenal_contracts/check_*.py) — cf.
 # 00_documentation_arsenal/audits/REGISTRE_COUVERTURE_VERIFICATION.md §3.
@@ -24,7 +24,7 @@ on:
       - "11_automations/climatisation/**"
       - "03_input_numbers/climatisation/**"
       - "07_input_datetimes/climatisation/**"
-      # Tests rendant le runtime presence, bssid, ecs et deshumidificateur :
+      # Tests rendant le runtime presence, bssid, ecs, deshumidificateur, aeration :
       # sans ces chemins, modifier ce qu'ils testent ne les executait pas.
       - "12_template_sensors/presence/**"
       - "12_template_sensors/system/bssid/**"
@@ -33,6 +33,7 @@ on:
       - "11_automations/ecs/**"
       - "10_scripts/deshumidificateur/**"
       - "11_automations/deshumidificateur/**"
+      - "11_automations/aeration/**"
       - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
       # Bilan d'autonomie : l'outil, et les fichiers que son catalogue recopie.
       - "tools/autonomie/**"
@@ -48,7 +49,7 @@ on:
       - "11_automations/climatisation/**"
       - "03_input_numbers/climatisation/**"
       - "07_input_datetimes/climatisation/**"
-      # Tests rendant le runtime presence, bssid, ecs et deshumidificateur :
+      # Tests rendant le runtime presence, bssid, ecs, deshumidificateur, aeration :
       # sans ces chemins, modifier ce qu'ils testent ne les executait pas.
       - "12_template_sensors/presence/**"
       - "12_template_sensors/system/bssid/**"
@@ -57,6 +58,7 @@ on:
       - "11_automations/ecs/**"
       - "10_scripts/deshumidificateur/**"
       - "11_automations/deshumidificateur/**"
+      - "11_automations/aeration/**"
       - "00_documentation_arsenal/contrats/deshumidificateur/autorite_de_domaine.md"
       # Bilan d'autonomie : l'outil, et les fichiers que son catalogue recopie.
       - "tools/autonomie/**"

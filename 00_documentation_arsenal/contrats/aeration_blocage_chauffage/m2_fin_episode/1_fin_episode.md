@@ -80,9 +80,11 @@ M2 est le seul point légitime :
 - d’activation initiale du blocage chauffage,
 - de programmation initiale des échéances M3 et M4.
 
-M5 peut geler ces échéances.
-M6 peut les relancer.
-M4 est le seul point autorisé de levée du blocage.
+M5 peut suspendre leur exécution.
+M6 la relance, selon les durées fixées par
+[`m6/1`](../m6_refermeture/1_refermeture_apres_reouverture.md).
+M4 est le seul point de levée du blocage, hors exception au redémarrage
+([`06`](../socle_transversal/06_securite_demarrage.md)).
 
 ---
 

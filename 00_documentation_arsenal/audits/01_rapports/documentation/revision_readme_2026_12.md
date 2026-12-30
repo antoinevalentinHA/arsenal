@@ -397,3 +397,38 @@ Aucun des dix-sept constats n'établit un dysfonctionnement en cours. La gravit�
 - **C.** I-10, I-12 et I-13 sont mécaniques. I-16 vient en dernier : un relevé rapide trouve 14 liens morts sur 5 180 liens relatifs du corpus, et un contrôle bloquant serait rouge dès sa création. Ce contrôle ne verrait pas les noms de workflows de I-10, écrits en texte simple. Rattachement possible : C14.
 - **D.** I-7 avant I-4 : fixer le statut de l'aspirateur, puis l'inscrire à la carte. I-4 change le nombre de domaines annoncé dans les README. I-9 demande d'ouvrir les dépôts satellites.
 - **E.** Le plus long, sans urgence. Il peut avancer par domaine.
+
+---
+
+## 9. Suite du 30 décembre 2026 — lot A traité
+
+> **Arbitrage rendu : option a du §7.7.** Le comportement actuel de M6 est celui voulu ; les contrats sont amendés pour le décrire. Aucun fichier du runtime n'est modifié, aucun déploiement n'est nécessaire. ARB-2 reste distinct et non tranché. Les §4, §7 et §8 décrivent l'état d'avant ce lot et ne sont pas réécrits.
+
+| Constat | Traitement |
+|---|---|
+| **I-17** | [`m6/1`](../../../contrats/aeration_blocage_chauffage/m6_refermeture/1_refermeture_apres_reouverture.md) fixe les deux durées de reprise et explique pourquoi le garde-fou de M3 impose un délai complet. Les autres contrats du domaine, le schéma ASCII et les deux README racine sont mis en accord |
+| **I-3** | La [sécurité démarrage](../../../contrats/aeration_blocage_chauffage/socle_transversal/06_securite_demarrage.md) est nommée partout comme seule exception à la levée par M4 |
+| **I-11** | Le nom réel du script de M6 est rétabli dans le contrat et dans le schéma ASCII |
+| **I-14** | Modifier `11_automations/aeration/` déclenche désormais l'essai de l'entrée de M2. Un essai vérifie ce déclenchement |
+
+**Contrôles ajoutés**
+
+| Contrôle | Ce qu'il apporte |
+|---|---|
+| `check_aeration_m6_contracts.py` | Rend les gabarits réels de M6 et du garde-fou de M3 : analyse = C, blocage = le plus long de C + 1 min et du temps restant, M3 refusé avant C et accepté à C. Vérifie aussi que M3 et M6 n'ont, dans le pipeline, que les conditions de leur contrat. 34 altérations refusées en `--selftest` |
+| `check_aeration_m4_contracts.py` | Seuls M4 et la sécurité démarrage coupent le blocage, sans condition interne ; seuls le pipeline et M0 appellent M4 ; la sécurité reste dans les bornes de son contrat. 27 altérations refusées |
+| `check_aeration_m5_contracts.py` | M5 annule les deux timers et n'en redémarre aucun |
+| `test_aeration_reprise_m6.py` (banc) | Déroule des épisodes complets, de l'ouverture à la levée : 17 essais, dont 6 négatifs et 3 redémarrages |
+
+Les trois copies du §7.6 qui laissaient les 91 checkers verts, dont celle aux deux timers à une seconde, sont maintenant refusées par le checker de M6 et par le banc. L'essai du §7.8 est remplacé par celui du banc.
+
+**Reste ouvert, non traité par ce lot**
+
+- **ARB-2** : les trois cas de l'[audit transverse](../transverses/audit_transverse_domaines_20261224.md) §4.1, inchangés.
+- **Analyse réarmée mais perdue** : C augmenté avant la fin de l'analyse, ou Home Assistant arrêté quand le timer expire. Limites inscrites dans `m6/1`.
+- **Fuseau horaire** : M6 et le garde-fou de M3 relisent des dates sans fuseau, à l'heure du processus. Si ce fuseau diffère de celui de Home Assistant, les durées sont décalées. Limite inscrite dans `m6/1` ; le banc force `Europe/Paris`.
+- **Résidu de la sécurité démarrage** : elle ne remet pas `aeration_suspension_active` à OFF.
+- **Journalisation** : les contrats `06` et `09` demandent une entrée logbook que les deux garde-fous n'écrivent pas.
+- **Calculs inutilisés** : quatre variables dans M6, et tout le calcul de durées de M5. À retirer lors d'un prochain déploiement.
+- **Essais `arsenal_ci` qui parcourent tout le dépôt** (`test_bascule_c40.py`, `test_lot3_verrou_ci_parametres_invalides.py`) : ils ne se lancent que si un chemin surveillé change.
+- **I-6** reste rattaché au lot D. Les lots B à E ne sont pas engagés.

@@ -92,6 +92,20 @@ Finalité :
 
 ---
 
+### E) Suspension manquante
+Définition :
+
+- `chauffage_blocage_aeration = on`
+- `binary_sensor.contact_fenetres_maison = on`
+- `aeration_suspension_active = off`
+
+Finalité :
+
+- détecter un blocage dont M5 n’a pas suspendu les timers
+  alors qu’une fenêtre est ouverte.
+
+---
+
 ## 🧠 NEUTRALISATION DES DATETIMES — RÈGLE CANON
 
 Le système utilise `YYYY-MM-DD 00:00:00` comme marqueur canon de neutralisation

@@ -103,6 +103,6 @@ Un ΔT inférieur au seuil *tiny* :
 - ne peut jamais forcer une reprise thermique,
 - ne peut jamais modifier la date de fin vers le passé.
 
-La levée reste exclusivement de compétence M4.
+M3 ne lève jamais le blocage : la levée relève de M4.
 
 # ==========================================================

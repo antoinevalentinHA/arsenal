@@ -202,7 +202,7 @@ sur un fichier voisin ou une intuition.** Selon ce qu'on modifie, lire d'abord :
 | [`doctrine.yml`](../.github/workflows/doctrine.yml) | les deux interdits de forme sur `11_` et `12_` | `11_` ou `12_` modifié |
 | [`docs.yml`](../.github/workflows/docs.yml) | les gates `docs_*` | corpus modifié |
 | [`arsenal-ci-chauffage.yml`](../.github/workflows/arsenal-ci-chauffage.yml) | les trois analyseurs du chauffage : leurs essais bloquent, leur verdict sur le runtime est **informatif** | chauffage ou `tools/arsenal_ci/` modifié |
-| [`arsenal-ci-climatisation.yml`](../.github/workflows/arsenal-ci-climatisation.yml) | les essais `tools/arsenal_ci/` et `tools/autonomie/`, **bloquants** | climatisation, mais aussi présence, BSSID, ECS, déshumidificateur, `recorder.yaml` |
+| [`arsenal-ci-climatisation.yml`](../.github/workflows/arsenal-ci-climatisation.yml) | les essais `tools/arsenal_ci/` et `tools/autonomie/`, **bloquants** | climatisation, mais aussi présence, BSSID, ECS, déshumidificateur, aération, `recorder.yaml` |
 
 S'y ajoutent l'audit de publication (`security_publication_audit.yml`, bloquant sur un
 constat critique) et le contrôle du corps de PR (`pr_deployment_contract.yml`).
