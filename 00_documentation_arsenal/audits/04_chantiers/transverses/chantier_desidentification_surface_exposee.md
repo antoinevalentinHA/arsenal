@@ -2,13 +2,13 @@
 
 | Champ | Valeur |
 |---|---|
-| **Chantier** | Retirer les **prénoms adultes** (`antoine`, `valentin`, `constance`) de la **surface exposée** du dépôt public : runtime, libellés UI, contrats actifs. Canon retenu : **`parent_1` / `parent_2`**. Solde des annotations transitoires « ex-… » héritées de C32. Extension du verrou CI **S7** aux prénoms adultes. **Le résidu historique Git est assumé et non traité** (voir D1). |
+| **Chantier** | Retirer les **désignations nominatives des adultes** (trois motifs) de la **surface exposée** du dépôt public : runtime, libellés UI, contrats actifs. Canon retenu : **`parent_1` / `parent_2`**. Solde des annotations transitoires « ex-… » héritées de C32. Extension du verrou CI **S7** aux prénoms adultes. **Le résidu historique Git est assumé et non traité** (voir D1). |
 | **Domaine** | TRANSVERSE (Présence ↔ Sécurité/Alarme ↔ Notifications mobiles ↔ BSSID/Wi-Fi ↔ UI Lovelace ↔ Doctrine de nommage ↔ Publication/confidentialité). |
 | **Statut** | **CLOS (2026-09-18) — L0 à L7 livrés.** Runtime dé-identifié (L2 + correctif L2b), documentation active soldée (L2c, L3a, L3c), instance migrée (L5), verrou S7 étendu aux adultes (L4, mergé en dernier), validation terrain (L6) soldée sous critère 4 requalifié. **Les 5 critères de clôture du §10 sont satisfaits.** Voir [`05_clotures/transverses/cloture_c33_desidentification_surface_exposee.md`](../../05_clotures/transverses/cloture_c33_desidentification_surface_exposee.md). |
 | **Priorité** | **P2** (proposée) — voir §Priorité. |
 | **Ouvert le** | 2026-07-20. |
 | **Clos le** | 2026-09-18. |
-| **Preuve de départ** | Décision propriétaire (le dépôt **reste public**, sa surface exposée doit être assainie) + **inventaire d'impact en lecture seule** §3 + rapport `audit_publication_git.py` du 2026-07-20 (0 `CRITICAL`, 3 `WARNING` S7 en documentation active) + **constat d'exposition** : dépôt public depuis le 2026-05-23, **fork tiers** (`kloggy`, 2026-06-08), star tierce (`aruesberg`). |
+| **Preuve de départ** | Décision propriétaire (le dépôt **reste public**, sa surface exposée doit être assainie) + **inventaire d'impact en lecture seule** §3 + rapport `audit_publication_git.py` du 2026-07-20 (0 `CRITICAL`, 3 `WARNING` S7 en documentation active) + **constat d'exposition** : dépôt public depuis le 2026-05-23, **fork tiers** (2026-06-08), star tierce. |
 
 > **⚠️ Portée de l'ouverture.** Le présent dossier est **descriptif**. Il consigne la décision
 > propriétaire (§2) et l'inventaire (§3). Il **ne crée aucun contrat, aucun runtime, aucun template,
@@ -52,15 +52,14 @@ Trois couches, à ne pas confondre :
   `git filter-repo`, aucun force-push, aucune réécriture d'historique. **Motif** : la réécriture
   casserait les **1440 SHA** et, avec eux, tout l'appareil de traçabilité du dépôt (liens
   `Claude-Session`, renvois inter-documents, citations de commits dans les audits) — pour un bénéfice
-  **partiel par construction** : le fork tiers du 2026-06-08 contient déjà les prénoms enfants et
-  échappe à toute réécriture, de même que les objets GitHub adressables par SHA et tout clone réalisé
+  **partiel par construction** : les copies déjà diffusées (fork tiers du 2026-06-08)
+  échappent à toute réécriture, de même que les objets GitHub adressables par SHA et tout clone réalisé
   depuis mai. **La dé-identification porte donc sur l'état courant et l'avenir, pas sur le passé
   publié.** Cette décision **confirme et étend** l'arbitrage déjà inscrit au script S7 (« leur purge
   relève d'un `git filter-repo`, hors état courant »).
 - **D2 — Canon adultes : `parent_1` / `parent_2`.** Cohérent avec le canon maison existant
   (`chambre_parents`, `sdb_parents`, `presence_enfants`). Corrige **au passage** l'incohérence
-  actuelle : `person.valentin` désigne le téléphone d'**Antoine** (patronyme pour l'un, prénom pour
-  l'autre).
+  actuelle : l'une des deux entités `person.*` porte un patronyme, l'autre un prénom.
 - **D3 — Périmètre : A + B + C** (runtime adultes, solde des annotations « ex-… », extension du verrou
   S7). **Hors périmètre** : entités issues d'intégrations et d'appareils (hostname NAS `valentin`,
   intégration `linky_antoine_fork`), compte et URL GitHub. Voir §5.
@@ -95,18 +94,18 @@ Trois couches, à ne pas confondre :
 
 ## 3. État réel synthétique — inventaire d'impact (lecture seule)
 
-**Occurrences dans le dépôt** (`\b(antoine|valentin|constance)\b`) : `constance` 54 (dont 27 runtime),
-`valentin` 35 (19), `antoine` 40 (17).
+**Occurrences dans le dépôt** (trois motifs, à frontières de mot `\b`) : 54 (dont 27 runtime) pour
+l'adulte qui n'est pas l'auteur, `valentin` 35 (19), `antoine` 40 (17).
 
 **Entités définies par le dépôt** — périmètre du renommage :
 
 | Domaine | Entités | Fichiers porteurs |
 |---|---|---|
-| `person` | `valentin` *(= Antoine)*, `constance` | référencées seulement (storage-managed, voir R3) |
-| `input_text` | `telephone_{antoine,constance}` + suffixes `_notify`, `_tracker`, `_wifi_bssid` (8) | `11_automations/system/telephones_synchro_helpers.yaml`, `presence/high_accuracy_on.yaml` |
-| `sensor` | `telephone_{antoine,constance}_bssid_dynamic` | `12_template_sensors/system/bssid/nouveau.yaml` |
-| `binary_sensor` | `approche_securite_{antoine,constance}` | `12_template_sensors/presence/securite/approche.yaml` |
-| Libellés UI | « 👤 Présence Antoine », « Téléphone Constance », « 💤 Antoine » | `18_lovelace/dashboards/{sommeil/principal,systeme/telephones}.yaml` |
+| `person` | 2 entités nominatives | référencées seulement (storage-managed, voir R3) |
+| `input_text` | `telephone_<prénom>` (×2) + suffixes `_notify`, `_tracker`, `_wifi_bssid` (8) | `11_automations/system/telephones_synchro_helpers.yaml`, `presence/high_accuracy_on.yaml` |
+| `sensor` | `telephone_<prénom>_bssid_dynamic` (×2) | `12_template_sensors/system/bssid/nouveau.yaml` |
+| `binary_sensor` | `approche_securite_<prénom>` (×2) | `12_template_sensors/presence/securite/approche.yaml` |
+| Libellés UI | « 👤 Présence `<prénom>` », « Téléphone `<prénom>` », « 💤 `<prénom>` » | `18_lovelace/dashboards/{sommeil/principal,systeme/telephones}.yaml` |
 
 **15 fichiers porteurs** :
 
@@ -130,7 +129,7 @@ Trois couches, à ne pas confondre :
 > **11 → 15 fichiers** (dont 1 exclu).
 
 **Documentation active porteuse** (hors historique gelé) : `contrats/arrosage/18_notification_batterie.md`
-(2 occurrences « Antoine ») + les **3 annotations transitoires C32** (`contrats/climatisation/13_intensite_besoin_froid.md`,
+(2 occurrences nominatives) + les **3 annotations transitoires C32** (`contrats/climatisation/13_intensite_besoin_froid.md`,
 `contrats/meteo/temperature_interieure/bornes_thermiques_chambres_etage.md`) — seuls `WARNING` S7 restants.
 
 **Hors périmètre, pour mémoire** : 34 entités live `nas_valentin_*` (hostname Synology) et
@@ -144,7 +143,7 @@ participent donc pas à la surface exposée.
 C33 **solde** ce que C32 laisse ouvert côté confidentialité :
 
 - C32 a dé-identifié les **enfants** ; C33 traite les **adultes**, non couverts.
-- C32/L8 a créé le verrou S7 sur `(arnaud|matthieu)` ; C33 l'**étend** aux adultes (même gradation).
+- C32/L8 a créé le verrou S7 sur les prénoms des enfants ; C33 l'**étend** aux adultes (même gradation).
 - C32 a introduit des annotations « ex-… » **transitoires** en documentation active ; C33 les **solde**
   à la clôture de C32.
 
@@ -157,7 +156,7 @@ de ≤ 24 h sur les filtres de période).
 ## 5. Périmètre / Hors périmètre
 
 **Dans le périmètre** — A : runtime adultes (11 fichiers, ~20 entités) · B : solde des annotations
-« ex-… » + occurrences « Antoine » en documentation active · C : extension du verrou S7.
+« ex-… » + occurrences nominatives en documentation active · C : extension du verrou S7.
 
 **Hors périmètre, explicitement** :
 
@@ -200,7 +199,7 @@ de ≤ 24 h sur les filtres de période).
 n'est introduit qu'**une fois le runtime propre**, faute de quoi la CI casse pendant le chantier.
 
 **R3 impose** que le renommage d'instance (L5) précède l'activation du verrou : tant que
-`person.valentin` existe côté instance, le dépôt doit pouvoir le référencer.
+les entités `person.*` nominatives existent côté instance, le dépôt doit pouvoir les référencer.
 
 ---
 
@@ -211,7 +210,7 @@ n'est introduit qu'**une fois le runtime propre**, faute de quoi la CI casse pen
 | **L0** | Ouverture documentaire (ce document) | doc |
 | **L1** | Canon des personnes : `parent_1` / `parent_2` inscrit à la doctrine de nommage | doc normatif |
 | **L2** | Renommage runtime adultes — 11 fichiers, **behavior-preserving** | runtime |
-| **L3** | Solde des annotations « ex-… » C32 + occurrences « Antoine » en documentation active | doc |
+| **L3** | Solde des annotations « ex-… » C32 + occurrences nominatives en documentation active | doc |
 | **L4** | Verrou S7 étendu aux adultes (`CRITICAL` runtime / `WARNING` doc active / exempt historique gelé) + contrat `securite_publication_git.md` | script + contrat |
 | **L5** | Migration instance : `entity_id` renommés au registre HA (historique préservé) | instance |
 | **L6** | Validation terrain : chaîne alarme + réception des notifications sur les deux téléphones | terrain |
@@ -232,7 +231,7 @@ n'est introduit qu'**une fois le runtime propre**, faute de quoi la CI casse pen
 
 1. `audit_publication_git.py` : **0 `CRITICAL`** et **0 `WARNING` S7** (enfants **et** adultes) hors
    historique gelé.
-2. Recherche `antoine|valentin|constance` — **sans frontières de mot** — sur `01_` à `19_`, `scripts/`
+2. Recherche des trois motifs adultes — **sans frontières de mot** — sur `01_` à `19_`, `scripts/`
    et la racine : le résultat doit être **exactement** la liste d'exclusions ci-dessous, **ni plus, ni
    moins**.
 
@@ -249,8 +248,8 @@ n'est introduit qu'**une fois le runtime propre**, faute de quoi la CI casse pen
 4. **R1 levé** : `presence_famille_securite` réagit correctement aux deux personnes. **✅ Satisfait par preuve de repli (2026-09-18)** — voir correction ci-dessous.
 5. **R4 levé** : notification effectivement **reçue** sur le téléphone `parent_1` (preuve terrain).
 
-> **⚠️ Correction du critère 2 (2026-07-20).** Sa rédaction initiale — `\b(antoine|valentin|constance)\b`,
-> restreinte à `05_`, `11_`–`14_`, `18_`, `19_` — était **intestable** : dans `telephone_antoine_notify`
+> **⚠️ Correction du critère 2 (2026-07-20).** Sa rédaction initiale — motifs à frontières de mot `\b`,
+> restreinte à `05_`, `11_`–`14_`, `18_`, `19_` — était **intestable** : dans `telephone_<prénom>_notify`
 > le prénom est encadré d'**underscores**, caractères de mot, donc **sans frontière `\b`** ; le motif ne
 > matche pas. Ce critère aurait été déclaré **satisfait** alors que **50 fichiers** portaient encore
 > l'ancien nommage et que les notifications étaient rompues (L2b). Le critère est réécrit **sans
@@ -299,8 +298,8 @@ dashboard, helper ni checker créé ou modifié.**
 
 Section **PERSONNES** ajoutée à `architecture/03_doctrines/nommage_entites.md`, absente jusqu'ici : la
 doctrine ne gouvernait que les **ZONES** (lieux), aucune règle ne portait sur les entités désignant un
-**SUJET** — d'où la dérive constatée (prénoms en clair, `person.valentin` désignant le téléphone d'un
-autre). Canon `parent_1` / `parent_2` (individuel, index **stable et opaque**) et `enfants`
+**SUJET** — d'où la dérive constatée (prénoms en clair, entité nommée autrement que la personne
+désignée). Canon `parent_1` / `parent_2` (individuel, index **stable et opaque**) et `enfants`
 (**collectif**, conséquence physique de C32/A1). Règle capitale : **la correspondance index → personne
 n'est pas documentée dans le dépôt** — un canon non nominatif publié avec sa table de correspondance ne
 dé-identifie rien. **Aucun checker n'ancre cette doctrine au runtime** (vide déjà consigné au
@@ -311,7 +310,7 @@ corollaire assumé, **rien ne signale une divergence canon/runtime**.
 
 15 fichiers. `person.*`, `input_text.telephone_*` (définitions + 3 suffixes), `sensor.*_bssid_dynamic`,
 `binary_sensor.approche_securite_*`, `id:` de trigger, littéraux Jinja, `notification_id`, libellés UI.
-Accord grammatical **neutralisé** (« est présente » → « est présent ») : l'accord suivait le prénom et
+Accord grammatical **neutralisé** (« est présent » pour tous) : l'accord suivait le prénom et
 reconduisait un marqueur de genre. **Incomplet — voir L2b.**
 
 ### Lot 2b — 50 fichiers manqués (correctif urgent, terminé, 2026-07-20, #462)
@@ -320,10 +319,10 @@ reconduisait un marqueur de genre. **Incomplet — voir L2b.**
 **50 fichiers qui les consomment** : **toutes les notifications mobiles du système ont cessé**, sans
 erreur ni entité indisponible — R4 réalisé exactement comme il était décrit.
 
-**Cause racine — motif d'inventaire défaillant.** Le balayage utilisait
-`\b(antoine|valentin|constance)\b`. Dans `telephone_antoine_notify`, le prénom est encadré
-d'**underscores**, qui sont des **caractères de mot** : il n'existe donc **aucune frontière `\b`** et le
-motif **ne matche pas**. Seuls les fichiers contenant *par ailleurs* un « Antoine » isolé ont été vus ;
+**Cause racine — motif d'inventaire défaillant.** Le balayage utilisait des motifs à
+frontières de mot `\b`. Dans `telephone_<prénom>_notify`, le prénom est encadré d'**underscores**, qui
+sont des **caractères de mot** : il n'existe donc **aucune frontière `\b`** et le motif **ne matche
+pas**. Seuls les fichiers contenant *par ailleurs* un prénom isolé ont été vus ;
 ceux ne portant que des formes encapsulées sont restés **invisibles** — dont
 `12_template_sensors/system/bssid/telephones_dynamiques.yaml`, qui **définit** les deux capteurs
 `*_bssid_dynamic`, absents du runtime depuis L2.
@@ -332,7 +331,7 @@ ceux ne portant que des formes encapsulées sont restés **invisibles** — dont
 input_text.telephone_parent_1_notify` — **62 références**, soit la quasi-totalité de la couche d'alerte
 (alarme, arrosage, ECS, panne secteur, coupure internet, Zigbee, électroménager, météo, cumulus, santé,
 voiture). Également `presence/securite/wifi.yaml` (variables Jinja) et `notification_id:
-presence_valentin`.
+presence_<nom>`.
 
 **Leçon opposable** : les vérifications post-déploiement affichaient `automations_ko: 0` et une chaîne
 de présence saine — **aucun indicateur ne signale une notification qui ne part pas**. Une couche dont la
@@ -343,7 +342,7 @@ d'erreur.
 
 Les deux dettes ouvertes par le défaut d'inventaire de L2b sont soldées, dans le dossier lui-même :
 
-- **Critère de clôture 2 — était intestable.** Rédigé `\b(antoine|valentin|constance)\b` sur un périmètre
+- **Critère de clôture 2 — était intestable.** Rédigé avec des motifs à frontières de mot, sur un périmètre
   partiel, il aurait été déclaré **satisfait** alors que 50 fichiers portaient encore l'ancien nommage et
   que les notifications étaient rompues. Réécrit **sans frontières de mot**, sur le dépôt complet, et
   surtout en **liste positive d'exclusions attendues** plutôt qu'en « 0 occurrence » : un compteur nul se
@@ -360,15 +359,15 @@ un cas connu positif** avant d'être opposé.
 ### Lot 3a — réparation des références mortes (terminé, 2026-07-20, #464)
 
 **25 références mortes** introduites par L2/L2b dans la documentation active : les contrats et documents
-d'architecture continuaient de citer les anciens `entity_id` (`telephone_antoine_*`,
-`sensor.telephone_constance_bssid_dynamic`…) alors que le runtime portait déjà le canon
+d'architecture continuaient de citer les anciens `entity_id` (`telephone_<prénom>_*`,
+`sensor.telephone_<prénom>_bssid_dynamic`…) alors que le runtime portait déjà le canon
 `parent_1`/`parent_2`. Cinq fichiers réalignés — `architecture/notifications_mobiles.md`,
 `contrats/bssid.md`, `contrats/arrosage/18_notification_batterie.md`, `contrats/electromenager.md`,
 `contrats/reveils.md`.
 
 ### Lot 3c — solde des annotations transitoires « ex-… » de C32 (terminé, 2026-07-20, #465)
 
-Retrait des **7 dernières annotations** « ex-Chambre Matthieu » / « ex-chambre_arnaud » des 2 contrats
+Retrait des **7 dernières annotations** `ex-Chambre <prénom>` / `ex-chambre_<prénom>` des 2 contrats
 actifs (`bornes_thermiques_chambres_etage.md`, `climatisation/13_intensite_besoin_froid.md`). Elles ont
 servi la migration C32 ; le canon étant établi, elles n'ont plus d'objet — c'est le **périmètre B** de D3.
 
@@ -385,7 +384,7 @@ Exécuté sur l'instance, dans l'ordre imposé par R2/R3/R4 :
 
 1. **Capture** préalable des 8 valeurs d'`input_text` (hors dépôt — elles portent la correspondance
    index → personne).
-2. **Registre HA** : `person.valentin` → `person.parent_1`, `person.constance` → `person.parent_2` via
+2. **Registre HA** : les deux entités `person.*` → `person.parent_1` et `person.parent_2` via
    `config/entity_registry/update`, **`entity_id` seul, libellés conservés** — le dépôt voit
    `parent_1`, l'instance affiche le prénom. C'est la frontière prévue au canon L1.
 3. **Déploiement** (`git pull` dans `/config`) + `ha core check` **successful** + reload ciblé
@@ -404,12 +403,12 @@ renommage au registre **préserve** l'historique.
 Extension du contrôle **S7** créé par C32/L8 : aux prénoms enfants s'ajoutent les **adultes**, avec la
 **frontière sujets / auteur** posée par D4.
 
-- **Sujets** (`arnaud`, `matthieu`, `constance`) : sans exclusion.
+- **Sujets** (les enfants et l'adulte qui n'est pas l'auteur) : sans exclusion.
 - **Auteur** (`antoine`, `valentin`) : neutralisation des usages légitimes — `nas_valentin*`,
   `linky_antoine*`, compte GitHub, `LICENSE`.
 - **Détection** : abandon de `\b…\b` au profit d'une **frontière de lettre**. `\b` laissait passer
-  `telephone_arnaud_notify`, l'underscore étant un caractère de mot — c'est la cause racine de L2b,
-  désormais verrouillée en CI. Sous-chaîne nue écartée (`constance` est un nom commun).
+  `telephone_<prénom>_notify`, l'underscore étant un caractère de mot — c'est la cause racine de L2b,
+  désormais verrouillée en CI. Sous-chaîne nue écartée (faux positifs sur des mots courants).
 - **Gradation** conservée : `CRITICAL` en runtime, `WARNING` en documentation active, hors périmètre pour
   l'historique gelé.
 
@@ -421,24 +420,24 @@ le runtime propre (L2/L2b) et l'instance migrée (L5), faute de quoi la CI casse
 
 | Critère | État |
 |---|---|
-| **R4 — réception d'alerte** | ✅ **levé** — notification de test émise sur `parent_1` et **réception confirmée par le propriétaire**. Les 62 automatisations d'alerte partageant cette cible unique, le canal est rétabli dans son ensemble. |
-| **R1 — chaîne d'alarme** | ⏳ partiel — `presence_famille_securite` = `on`, 0 automatisation et 0 script indisponible, `sensor.telephone_parent_1_bssid_dynamic` = BSSID nominal. **Manque** l'observation d'une transition de présence réelle. **✅ Levé le 2026-07-20 à 19:03 — voir infra.** |
+| **R4 — réception d'alerte** | ✅ **levé** — notification de test émise sur `parent_1` et **réception confirmée par constat humain**. Les 62 automatisations d'alerte partageant cette cible unique, le canal est rétabli dans son ensemble. |
+| **R1 — chaîne d'alarme** | ⏳ partiel — `presence_famille_securite` = `on`, 0 automatisation et 0 script indisponible, `sensor.telephone_parent_1_bssid_dynamic` = BSSID nominal. **Manque** l'observation d'une transition de présence réelle. **✅ Levé le 2026-07-20 — voir infra.** |
 | Entités portant un prénom | ✅ **0** hors `nas_valentin*` / `linky_antoine*` (D3) |
 
 **L6 reste ouvert** jusqu'à observation d'une transition `not_home → Maison securite` confirmant la
 chaîne présence → alarme de bout en bout. **Aucune panne fabriquée** : attendre une occurrence
 naturelle.
 
-#### Apport de l'audit fonctionnel post-migration v17 (2026-07-20, 17:05–17:25)
+#### Apport de l'audit fonctionnel post-migration v17 (2026-07-20)
 
 Audit en lecture seule sur l'instance. Ce qu'il **ajoute** à L6 :
 
-- **Sens sortant de la chaîne observé de bout en bout**, à 16:56:31, en millisecondes :
+- **Sens sortant de la chaîne observé de bout en bout**, dans la même seconde (fractions entre parenthèses) :
   `timer.babysitting → idle` (.001) · `mode_babysitting → off` (.006) · `presence_enfants → off` (.009) ·
   `binary_sensor.presence_enfants → off` (.010) · `presence_famille → off` (.010) ·
   **`presence_famille_securite → off`** (.010). L'agrégat de sécurité retombe correctement quand son
   dernier contributeur se libère, `person.parent_1` et `person.parent_2` étant déjà `not_home`.
-- **Transition `person.*` réelle post-migration** : `person.parent_1 → not_home` à 14:06, sur l'entité
+- **Transition `person.*` réelle post-migration** : `person.parent_1 → not_home`, sur l'entité
   renommée au registre en L5.
 - **Cibles de notification** : les 6 helpers téléphone sont correctement restaurés et les deux services
   `notify.mobile_app_*` **existent** — la restauration L5 étape 4 est vérifiée.
@@ -450,16 +449,16 @@ Audit en lecture seule sur l'instance. Ce qu'il **ajoute** à L6 :
 le relâchement l'a été. R1 reste donc `⏳ partiel` et **L6 n'est pas soldé**. La distinction est
 délibérée — un agrégat qui retombe correctement ne prouve pas qu'il se lève correctement.
 
-#### Observation du sens entrant (2026-07-20, 19:00→19:03) — R1 levé
+#### Observation du sens entrant (2026-07-20, après l'audit) — R1 levé
 
 **Occurrence naturelle, aucune panne fabriquée.** Relevé en lecture seule de la base recorder :
 
-| Heure | Entité | Transition |
+| Temps relatif | Entité | Transition |
 |---|---|---|
-| 19:00:43 | `binary_sensor.presence_famille_unifiee` | `off` → `on` |
-| **19:02:37** | `binary_sensor.presence_famille_securite` | `off` → **`on`** |
-| 19:02:43 | `binary_sensor.presence_famille_securite` | `on` → `off` (6 s) |
-| **19:03:12** | `binary_sensor.presence_famille_securite` | `off` → **`on`** (stable) |
+| T0 | `binary_sensor.presence_famille_unifiee` | `off` → `on` |
+| **T0 + 1 min 54 s** | `binary_sensor.presence_famille_securite` | `off` → **`on`** |
+| T0 + 2 min 00 s | `binary_sensor.presence_famille_securite` | `on` → `off` (6 s) |
+| **T0 + 2 min 29 s** | `binary_sensor.presence_famille_securite` | `off` → **`on`** (stable) |
 
 Le sens **entrant** est donc observé : l'agrégat de sécurité **se lève**, et pas seulement
 il retombe. **Arbitrage propriétaire (2026-07-20) : R1 est levé.**
@@ -468,10 +467,10 @@ il retombe. **Arbitrage propriétaire (2026-07-20) : R1 est levé.**
 `presence_famille_securite` et `presence_famille_unifiee` ; `presence_enfants`,
 `presence_famille` et `presence_famille_securite_confirmee_alarme` **en sont absents**.
 L'établissement est donc établi **à son aboutissement**, et non maillon par maillon comme
-l'avait été le relâchement (cascade milliseconde du 16:56:31). Les deux preuves ne sont pas
+l'avait été le relâchement (cascade à la milliseconde). Les deux preuves ne sont pas
 de même nature ; celle-ci est jugée **suffisante par arbitrage propriétaire**.
 
-**Micro-oscillation notée, sans suite.** Le `on → off → on` de 6 s à 19:02:43 est le yoyo
+**Micro-oscillation notée, sans suite.** Le `on → off → on` de 6 s est le yoyo
 décrit en `D-PRES`, que `presence_famille_securite_confirmee_alarme` (`delay_on 15 s`)
 absorbe par construction — un pic de 6 s ne franchit pas 15 s. Ce capteur n'étant pas
 historisé, le fait est **attendu, non vérifié**. Aucun travail ouvert à ce titre.
@@ -480,7 +479,7 @@ historisé, le fait est **attendu, non vérifié**. Aucun travail ouvert à ce t
 
 **Constat.** Le critère de clôture 4 exigeait une preuve terrain sur les **deux**
 contributeurs ; seul `parent_1` avait déclenché une transition naturelle observable
-(19:03:12 le 2026-07-20). `parent_2` n'a déclenché aucune transition isolée depuis,
+(2026-07-20). `parent_2` n'a déclenché aucune transition isolée depuis,
 et rien n'impose d'en provoquer une (`aucune panne fabriquée`).
 
 **Examen de code** (lecture seule, aucun comportement modifié) : le template
@@ -512,3 +511,19 @@ voir Lot 6 ; les quatre autres acquis depuis 2026-07-20). **C33 est clos.**
 Document de clôture :
 [`05_clotures/transverses/cloture_c33_desidentification_surface_exposee.md`](../../05_clotures/transverses/cloture_c33_desidentification_surface_exposee.md).
 Registre des chantiers mis à jour dans le même commit (REG-3).
+
+---
+
+## 12. Suite du 2026-12-30 — neutralisation complémentaire
+
+Chantier inchangé : **C33 reste clos**. Décision du propriétaire du dépôt, qui précise D1 sans la
+remettre en cause :
+
+- **Portée** : l'état courant de documents de chantier et de contrat. C'est une exception ponctuelle au
+  gel de `audits/` ; l'historique Git n'est pas réécrit (D1).
+- **Règle** : une désignation de personne ou un détail de contexte qui ne sert pas la preuve est retiré
+  ou rendu relatif. Ce qui porte la preuve reste : ordre, durées, écarts, comptages, versions, décisions.
+- **R5** : [C32](chantier_restructuration_chambres_enfants.md) conserve la structure du renommage (pièce
+  d'origine → pièce cible), mais plus l'ancien nommage littéral. Les mentions contraires du §6 et du
+  Lot 3c valent à leur date.
+- **D4 inchangée** : le nom de l'auteur reste où il désigne l'auteur ou une entité d'intégration.
