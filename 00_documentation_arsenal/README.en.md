@@ -17,7 +17,7 @@ It describes:
 - how it **evolved** over time (changelog, history),
 - how it is **audited** and governed (audits),
 - how it **interfaces** with external tools,
-- how it is **navigated** transversally (navigation).
+- how it is **navigated** across domains (navigation).
 
 It is the system's **source of truth**.
 
@@ -41,11 +41,11 @@ The folder is organised into nine top-level zones, plus this README:
 | [`audits/`](./audits/index.md) | Per-domain audit life cycle: reports → arbitrations/analyses → action plans → work items → closures. |
 | [`changelog/`](./changelog/index.md) | Versioned evolution over time + retrospective history. |
 | [`contrats/`](./contrats/index.md) | Normative reference — what each subsystem **must do**. The contract precedes the implementation. |
-| [`evolutions_futures/`](./evolutions_futures/README.md) | Airlock for prospective notes not yet formalised. |
-| [`navigation/`](./navigation/README.md) | Cross-family orientation: domain map, hubs, thematic pivots. Non-normative. |
-| [`outils_externes/`](./outils_externes/README.md) | Supervision of tools outside Home Assistant (boiler bridge, NAS tooling). |
+| [`evolutions_futures/`](./evolutions_futures/README.md) | Holding area for ideas not yet formalised. |
+| [`navigation/`](./navigation/README.md) | Orientation across the corpus: domain map, hubs, topic pages. Non-normative. |
+| [`outils_externes/`](./outils_externes/README.md) | Supervision of tools outside Home Assistant (the former boiler bridge, whose watchdog is still in service, and NAS tooling). |
 | [`schemas_ascii/`](./schemas_ascii/README.md) | ASCII pipeline diagrams for quick plain-text reading. |
-| [`ui/`](./ui/README.md) | Colour charter and Lovelace card foundation. |
+| [`ui/`](./ui/README.md) | Colour guidelines and Lovelace card foundation. |
 
 ---
 
@@ -57,6 +57,8 @@ The folder is organised into nine top-level zones, plus this README:
 | "**How** is it implemented, and why?" | [`architecture/`](./architecture/index.md) |
 | "**What changed** and when?" | [`changelog/`](./changelog/index.md) |
 | "Has this been **audited**?" | [`audits/`](./audits/index.md) |
+| "What is **open** today?" | [`audits/REGISTRE_CHANTIERS.md`](./audits/REGISTRE_CHANTIERS.md) |
+| "Is this rule **checked in CI**?" | [`audits/REGISTRE_COUVERTURE_VERIFICATION.md`](./audits/REGISTRE_COUVERTURE_VERIFICATION.md) |
 | "How does Arsenal talk to an **external tool**?" | [`outils_externes/`](./outils_externes/README.md) |
 | "What does the **pipeline** look like?" | [`schemas_ascii/`](./schemas_ascii/README.md) |
 | "Which **colour / card** should the UI use?" | [`ui/`](./ui/README.md) |
@@ -81,4 +83,4 @@ The folder is organised into nine top-level zones, plus this README:
 - Authority: **functional contracts** (they take precedence over code)
 - Updates: deliberate, reasoned, traced in the changelog
 
-For the full detail — the nine zones described one by one, the "read before you modify" matrix for contributors and AI, and the CI gates that keep the corpus honest — read the **[French version](./README.md)**.
+For the full detail — the nine zones described one by one, the "read before you modify" matrix for contributors and AI, and the checks that apply to each kind of change — read the **[French version](./README.md)**.
