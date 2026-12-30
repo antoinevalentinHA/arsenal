@@ -235,7 +235,7 @@ Côté historisation, le [`recorder.yaml`](recorder.yaml) fonctionne en **allowl
 
 ### Aperçu de l'interface
 
-Quelques vues réelles, prises en juillet 2026 ; plusieurs écrans ont évolué depuis. Elles sont **denses par conception**.
+Quelques vues réelles, prises en juillet et en décembre 2026 ; plusieurs écrans de juillet ont évolué depuis. Elles sont **denses par conception**.
 
 <details>
 <summary>Voir les captures</summary>
@@ -249,17 +249,26 @@ Quelques vues réelles, prises en juillet 2026 ; plusieurs écrans ont évolué 
 ![Chauffage — reprise en main manuelle](00_documentation_arsenal/ui/captures/chauffage-autorite.png)<br>
 *Chauffage — reprise en main : même modèle d'autorité, contrôles propres au domaine (Confort / Réduit) ; ici « Réduit commandé ».*
 
+![Aération — diagnostic du blocage du chauffage](00_documentation_arsenal/ui/captures/aeration-diagnostic.png)<br>
+*Aération — diagnostic, ici au repos : le pipeline décrit plus haut, vu de l'écran. Blocage du chauffage, analyse de la chute thermique, synthèse.*
+
 ![Palmarès météo — top 10 persistant des records climatiques](00_documentation_arsenal/ui/captures/meteo-palmares.png)<br>
 *Palmarès météo : pas la météo du jour mais la mémoire climatique de la maison — un top 10 persistant (chaleur, froid, nuits chaudes, pluie), classé et daté côté backend, restitué en lecture seule. Les dates FR `DD/MM/YYYY` sont dérivées côté backend ; la carte n'applique aucun formatage. Le sélecteur est un pur contexte d'interface — il ne pilote rien.*
 
 ![Vue Climatisation — principal : état, décision et verdict](00_documentation_arsenal/ui/captures/climatisation-principal.png)<br>
 *Climatisation — principal (régime automatique) : autorité tenue par Arsenal ; le backend décide et affiche son verdict (ici « à l'arrêt ») ; l'UI observe.*
 
+![Vue Climatisation — diagnostic : décision, seuils, ventilation et blocages](00_documentation_arsenal/ui/captures/climatisation-diagnostic.png)<br>
+*Climatisation — diagnostic : décision, seuils et besoins, ventilation, blocages. Même domaine, deux profondeurs de lecture.*
+
 ![Vue Eau chaude sanitaire — température et historique](00_documentation_arsenal/ui/captures/ecs-principal.png)<br>
 *Eau chaude sanitaire : température, historique et état du bouclage.*
 
+![Vue Aspirateur — raccourcis, lancement et composition d'une mission](00_documentation_arsenal/ui/captures/aspirateur-principal.png)<br>
+*Aspirateur : l'écran compose une mission et transmet la demande ; le backend l'admet ou la refuse, et le dernier motif s'affiche en clair.*
+
 ![Vue Système — observabilité de l'infrastructure](00_documentation_arsenal/ui/captures/systeme.png)<br>
-*Système : observabilité de l'infra — Raspberry Pi, systèmes critiques, connectivité, intégrations. Capture non mise en scène : l'audit y signale 5 anomalies et deux liens dégradés. C'est précisément ce qu'on attend d'une vue dont le métier est de voir — une page d'observabilité qui n'a jamais rien détecté ne prouve rien.*
+*Système : observabilité de l'infra — Raspberry Pi, systèmes critiques, connectivité, intégrations. Capture non mise en scène : l'audit est nominal, mais le NAS, le Bluetooth et la RF sont dégradés, et le suivi des batteries signale un niveau faible. C'est précisément ce qu'on attend d'une vue dont le métier est de voir — une page d'observabilité qui n'a jamais rien détecté ne prouve rien.*
 
 ![Pont chaudière de juillet 2026 — combustion, transactions et supervision](00_documentation_arsenal/ui/captures/systeme-boiler-bridge.png)<br>
 *Pont chaudière, juillet 2026 : une vue de l'ancien pont, remplacé en septembre par Boilerack. La section « Transactions » n'existe plus à l'écran ; l'acquittement, lui, reste la règle ([`contrats/boiler/`](00_documentation_arsenal/contrats/boiler/README.md)).*

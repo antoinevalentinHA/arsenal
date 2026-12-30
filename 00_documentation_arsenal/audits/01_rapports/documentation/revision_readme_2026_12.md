@@ -432,3 +432,18 @@ Les trois copies du §7.6 qui laissaient les 91 checkers verts, dont celle aux d
 - **Calculs inutilisés** : quatre variables dans M6, et tout le calcul de durées de M5. À retirer lors d'un prochain déploiement.
 - **Essais `arsenal_ci` qui parcourent tout le dépôt** (`test_bascule_c40.py`, `test_lot3_verrou_ci_parametres_invalides.py`) : ils ne se lancent que si un chemin surveillé change.
 - **I-6** reste rattaché au lot D. Les lots B à E ne sont pas engagés.
+
+---
+
+## 10. Suite du 30 décembre 2026 — premières captures renouvelées
+
+Quatre captures de la liste du §3 sont publiées, avec leurs légendes en français et en anglais.
+
+| Fichier | Nature |
+|---|---|
+| `climatisation-diagnostic.png` | Remplacée : elle montre maintenant le bon écran, et revient dans les README |
+| `systeme.png` | Remplacée ; la légende décrit la nouvelle image |
+| `aspirateur-principal.png` | Nouvelle |
+| `aeration-diagnostic.png` | Nouvelle, prise au repos : aucun blocage actif |
+
+**Restent à reprendre** : `climatisation-principal.png`, `ecs-principal.png`, `systeme-boiler-bridge.png` et `navigation.png`. Les images de juillet restent en place, et les indications du §3 valent toujours pour elles.

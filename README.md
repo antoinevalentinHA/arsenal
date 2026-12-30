@@ -207,7 +207,7 @@ The reference on governed components and their boundaries is [`ecosysteme_depots
 
 ## Interface preview
 
-A few real views, captured in July 2026; several screens have changed since. They are **dense by design**: the UI observes states, it does not compute them.
+A few real views, captured in July and December 2026; several of the July screens have changed since. They are **dense by design**: the UI observes states, it does not compute them.
 
 <details>
 <summary>See the screenshots</summary>
@@ -221,17 +221,26 @@ A few real views, captured in July 2026; several screens have changed since. The
 ![Heating — manual takeover](00_documentation_arsenal/ui/captures/chauffage-autorite.png)<br>
 *Heating — manual mode: same authority model, domain-appropriate controls (Comfort / Reduced); here "Reduced" is selected.*
 
+![Window airing — heating block diagnostic](00_documentation_arsenal/ui/captures/aeration-diagnostic.png)<br>
+*Window airing — diagnostic, here idle: the pipeline described above, seen from the screen. Heating block, temperature-drop analysis, summary.*
+
 ![Weather leaderboard — persistent top-10 of climate records](00_documentation_arsenal/ui/captures/meteo-palmares.png)<br>
 *Weather leaderboard: not today's weather but the home's climate memory — a persistent top-10 (heat, cold, warm nights, rainfall), ranked and dated on the backend, rendered read-only. Dates are French display strings derived server-side; the card applies no formatting of its own. The selector is pure interface context — it drives nothing.*
 
 ![Air conditioning — main view: state, decision and verdict](00_documentation_arsenal/ui/captures/climatisation-principal.png)<br>
 *Air conditioning — main (automatic mode): authority held by Arsenal; the backend decides and shows its verdict (here "off"); the UI observes.*
 
+![Air conditioning — diagnostic: decision, thresholds, fan and blocks](00_documentation_arsenal/ui/captures/climatisation-diagnostic.png)<br>
+*Air conditioning — diagnostic: decision, thresholds and needs, fan, blocks. Same domain, two reading depths.*
+
 ![Domestic hot water — temperature and history](00_documentation_arsenal/ui/captures/ecs-principal.png)<br>
 *Domestic hot water: temperature, history and recirculation status.*
 
+![Robot vacuum — shortcuts, launch and mission setup](00_documentation_arsenal/ui/captures/aspirateur-principal.png)<br>
+*Robot vacuum: the screen composes a mission and sends the request; the backend accepts or refuses it, and the last reason is shown in plain words.*
+
 ![System view — infrastructure observability](00_documentation_arsenal/ui/captures/systeme.png)<br>
-*System: infrastructure observability — Raspberry Pi, critical systems, connectivity, integrations. Unstaged: the audit is flagging 5 anomalies and two degraded links. That is exactly what a view whose job is to see is supposed to do — an observability page that has never caught anything proves nothing.*
+*System: infrastructure observability — Raspberry Pi, critical systems, connectivity, integrations. Unstaged: the audit is clean, but the NAS, Bluetooth and RF are degraded, and battery monitoring reports a low level. That is exactly what a view whose job is to see is supposed to do — an observability page that has never caught anything proves nothing.*
 
 ![Boiler bridge in July 2026 — combustion, transactions and supervision](00_documentation_arsenal/ui/captures/systeme-boiler-bridge.png)<br>
 *Boiler bridge, July 2026: a view of the former bridge, replaced by Boilerack in September. The "Transactions" section is gone from the screen; acknowledgement itself remains the rule ([`contrats/boiler/`](00_documentation_arsenal/contrats/boiler/README.md)).*
